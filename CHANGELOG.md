@@ -7,6 +7,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-01
+
 ### Changed
 
 - Consolidated the compiler subtree into this repository under `compiler/`.
