@@ -35,15 +35,24 @@ Pause any other agent before allowing Codex to edit the same checkout.
 
 If you previously ran `system2 codex init`, remove those global hooks before updating or removing the native plugin. A native plugin operation does not touch the old hooks. The preview install record is `system2/system2-install.json` under `$CODEX_HOME` (default: `~/.codex`). Skip this section if you only installed the native plugin.
 
-Close Codex. From the System2 source checkout, fetch the `consolidation` branch if the revision below is missing, then run the previous revision's ownership-checking uninstaller in a separate worktree:
+Close Codex and open a terminal in your System2 source checkout. Run the previous revision's ownership-checking uninstaller in a separate worktree. If the pinned commit is missing, the block below fetches it from `main` and verifies it before creating the worktree.
 
 ```sh
-scratch=$(mktemp -d)
-legacy="$scratch/System2"
-git worktree add --detach "$legacy" cd009dd4f6506eae45767a1becf49a444dddd09f
+revision=cd009dd4f6506eae45767a1becf49a444dddd09f
+if ! git rev-parse --verify --quiet "$revision^{commit}" >/dev/null; then
+  if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+    git fetch --unshallow origin main
+  else
+    git fetch origin main
+  fi
+fi
 
-codex_home="${CODEX_HOME:-$HOME/.codex}" # Set to the original --codex-home if different.
-(cd "$legacy/compiler" && python3 -m system2_compiler.cli codex uninstall --codex-home "$codex_home" --dry-run)
+codex_home="${CODEX_HOME:-$HOME/.codex}" # Use the original --codex-home if different.
+git rev-parse --verify "$revision^{commit}" &&
+  scratch=$(mktemp -d) &&
+  legacy="$scratch/System2" &&
+  git worktree add --detach "$legacy" "$revision" &&
+  (cd "$legacy/compiler" && python3 -m system2_compiler.cli codex uninstall --codex-home "$codex_home" --dry-run)
 ```
 
 After reviewing the dry run, run the same command without `--dry-run`:

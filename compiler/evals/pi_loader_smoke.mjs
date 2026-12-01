@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -19,6 +20,7 @@ if (process.argv[2] === "--mode") {
   assert.match(skill, /Human communication policy/);
   assert.match(skill, /Test executor discipline/);
   assert.equal(path.basename(process.cwd()), "project");
+  fs.appendFileSync(process.env.SYSTEM2_TEST_CHILD_RECEIPTS, `${process.pid}\n`);
   console.log(JSON.stringify({ type: "message_end", message: {
     role: "assistant", content: [{ type: "text", text: `Specialist completed in process ${process.pid}` }],
     usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: { total: 0 }, totalTokens: 2 },
@@ -29,6 +31,11 @@ if (process.argv[2] === "--mode") {
 
 const [entry, packageRoot, legacyRoot, scratch] = process.argv.slice(2);
 const { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } = await import(pathToFileURL(entry).href);
+const coreManifest = createRequire(entry).resolve("@earendil-works/pi-agent-core/package.json");
+const { runToolCall } = await import(new URL("./dist/index.js", pathToFileURL(coreManifest)).href);
+const childReceipts = path.join(scratch, "child-receipts.txt");
+fs.writeFileSync(childReceipts, "");
+process.env.SYSTEM2_TEST_CHILD_RECEIPTS = childReceipts;
 const agentDir = path.join(scratch, "agent");
 const project = path.join(scratch, "project");
 const archive = path.join(scratch, "preview-backup");
@@ -87,6 +94,29 @@ assert.ok(loader.getAgentsFiles().agentsFiles.some((file) => file.path === path.
 const composedSkill = path.join(project, ".system2/pi/.pi/skills/system2-role-executor/SKILL.md");
 const carrierPath = path.join(agentDir, "agents/system2-specialist.md");
 const upstream = path.resolve(path.dirname(entry), "../examples/extensions/subagent/index.ts");
+const task = `Read this role skill and report its verification procedure:\n${composedSkill}`;
+const specialistCall = { agent: "system2-specialist", agentScope: "user", task };
+
+function callSubagent(session, args) {
+  const { state, beforeToolCall, afterToolCall } = session.agent;
+  const toolCall = { type: "toolCall", id: "test-delegation", name: "subagent", arguments: args };
+  return runToolCall(toolCall, {
+    tools: state.tools,
+    assistantMessage: { role: "assistant", content: [toolCall] },
+    context: state,
+    beforeToolCall,
+    afterToolCall,
+  });
+}
+
+async function assertBlocked(session, args, reason) {
+  const before = fs.readFileSync(childReceipts, "utf8");
+  const outcome = await callSubagent(session, args);
+  assert.equal(outcome.isError, true);
+  assert.match(outcome.result.content[0].text, reason);
+  assert.equal(fs.readFileSync(childReceipts, "utf8"), before);
+}
+
 for (const existing of [false, true]) {
   const resources = new DefaultResourceLoader({
     cwd: project, agentDir, settingsManager: settings,
@@ -122,35 +152,46 @@ for (const existing of [false, true]) {
         path.join(packageRoot, "evals/fixtures/test-overlay")], { cwd: project });
       await loadPackage(); // No duplicate commands/skills after composition.
     }
-    const subagent = session.getToolDefinition("subagent");
-    const result = await subagent.execute("test-delegation", {
-      agent: "system2-specialist", agentScope: "user",
-      task: `Read this role skill and report its verification procedure:\n${composedSkill}`,
-    }, undefined, undefined, { cwd: project });
-    assert.equal(result.details.isError, false, JSON.stringify(result.content));
+    const { isError, result } = await callSubagent(session, specialistCall);
+    assert.equal(isError, false, JSON.stringify(result.content));
     const childPid = Number(result.content[0].text.match(/^Specialist completed in process (\d+)$/)?.[1]);
     assert.ok(childPid > 0 && childPid !== process.pid);
 
-    if (!existing) {
-      fs.unlinkSync(carrierPath); // Cover a fresh install with an existing subagent tool, too.
-    } else {
-      fs.appendFileSync(carrierPath, "\nCaller edit.\n");
-      const { session: nextSession } = await createAgentSession({
-        cwd: project, agentDir, settingsManager: settings,
-        resourceLoader: resources, sessionManager: SessionManager.inMemory(project),
+    await assertBlocked(session, { ...specialistCall, agentScope: "both" }, /Use user scope/);
+    fs.unlinkSync(carrierPath);
+    await assertBlocked(session, specialistCall, /Missing System2 specialist definition/);
+    const conflictingCarrier = carrier + "\nCaller edit.\n";
+    fs.writeFileSync(carrierPath, conflictingCarrier);
+    await assertBlocked(session, specialistCall, /Conflicting System2 specialist definition/);
+
+    const { session: nextSession } = await createAgentSession({
+      cwd: project, agentDir, settingsManager: settings,
+      resourceLoader: resources, sessionManager: SessionManager.inMemory(project),
+    });
+    try {
+      await nextSession.bindExtensions({
+        uiContext: { notify: (message, level) => notifications.push({ message, level }) },
       });
-      try {
-        await nextSession.bindExtensions({
-          uiContext: { notify: (message, level) => notifications.push({ message, level }) },
-        });
-        assert.match(notifications.at(-1).message, /Not replacing an existing/);
-        assert.equal(fs.readFileSync(carrierPath, "utf8"), carrier + "\nCaller edit.\n");
-      } finally {
-        nextSession.dispose();
-      }
+      assert.match(notifications.at(-1).message, /System2 setup stopped.*Conflicting System2 specialist definition/);
+      const conflict = /Conflicting System2 specialist definition/;
+      const step = { agent: specialistCall.agent, task };
+      await assertBlocked(nextSession, specialistCall, conflict);
+      await assertBlocked(nextSession, { tasks: [step] }, conflict);
+      await assertBlocked(nextSession, { chain: [step] }, conflict);
+      assert.equal(fs.readFileSync(carrierPath, "utf8"), conflictingCarrier);
+
+      const other = path.join(agentDir, "agents/other-specialist.md");
+      fs.writeFileSync(other, carrier.replace("name: system2-specialist", "name: other-specialist"));
+      const otherOutcome = await callSubagent(nextSession, { ...specialistCall, agent: "other-specialist" });
+      assert.equal(otherOutcome.isError, false, JSON.stringify(otherOutcome.result.content));
+      assert.match(otherOutcome.result.content[0].text, /^Specialist completed in process /);
+      fs.unlinkSync(other);
+    } finally {
+      nextSession.dispose();
+      fs.unlinkSync(carrierPath);
     }
   } finally {
     session.dispose();
   }
 }
-console.log("Pi: 13 role skills, 4 prompts, setup reuses an existing subagent tool or loads the bundled example; separate child process verified.");
+console.log("Pi: 13 role skills and 4 prompts; both subagent tools launch healthy specialists and block missing or conflicting System2 definitions before spawning.");
