@@ -98,11 +98,13 @@ Restart Codex, then invoke `$system2:system2` with your task. No separate System
 
 ### Pi
 
+Use Pi 1.6.0 or newer. Check with `pi --version` and see the [Pi installation guide](docs/installation/pi.md) if you need to upgrade.
+
 ```sh
 pi install git:github.com/DeliberateCode/System2
 ```
 
-Use Pi 1.6.0 or newer. Restart Pi or run `/reload`, then invoke `/system2 <your task>`. The package sets up its specialist automatically and includes the compiler for overlays and profiles. See [Pi installation](docs/installation/pi.md).
+Restart Pi or run `/reload`, then invoke `/system2 <your task>`. The package sets up its specialist automatically and includes the compiler for overlays and profiles.
 
 If you used the earlier branch previews, follow the migration steps for [Codex hooks](docs/installation/codex.md#migrating-from-the-hook-based-preview) or [Pi project files](docs/installation/pi.md#migrating-projects-initialized-with-the-pi-preview) before updating.
 

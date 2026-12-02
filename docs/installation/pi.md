@@ -4,13 +4,23 @@ System2 is available as a Pi package. It installs the workflow, overlay and prof
 
 ## Install
 
-In your terminal:
+Check your Pi version before installing System2.
+
+```sh
+pi --version
+```
+
+If you have a version below 1.6.0, use `pi update --self` for a self-managed Pi install or upgrade Pi through the package manager you used to install it. Run `pi --version` again before continuing.
+
+Install System2 from your terminal.
 
 ```sh
 pi install git:github.com/DeliberateCode/System2
 ```
 
-Restart Pi or run `/reload`. The package sets up its specialist automatically: it creates `agents/system2-specialist.md` under your Pi agent directory (`~/.pi/agent` by default) without replacing an existing file. It reuses a compatible `subagent` tool or loads the bundled [official Pi example](https://github.com/earendil-works/pi/tree/v1.6.0/packages/coding-agent/examples/extensions/subagent). `/system2-setup` is only for checking or retrying this step if Pi reports a problem.
+Restart Pi or run `/reload`. The package sets up its specialist automatically. It creates `agents/system2-specialist.md` under your Pi agent directory (`~/.pi/agent` by default) and preserves existing files. It reuses a compatible `subagent` tool or loads the bundled [official Pi example](https://github.com/earendil-works/pi/tree/v1.6.0/packages/coding-agent/examples/extensions/subagent).
+
+`/system2-setup` is only for checking or retrying setup. If setup reports a conflicting specialist definition, review and back up the file it names, move it outside Pi's agent directory, then retry to recreate the packaged definition.
 
 Verify the installation with:
 
@@ -32,7 +42,7 @@ Use `/system2-doctor` for a read-only summary of the current workflow state. `/s
 
 ## Runtime boundary
 
-The parent session keeps user approvals and dispatches each specialist through the `subagent` tool. The official extension starts a separate Pi process with the task and role skill. Separate context is not a permission sandbox: the child uses Pi's normal subprocess configuration, not necessarily the parent's per-session tool selection. System2 does not add hooks or a permission layer. If delegation is unavailable, the workflow pauses rather than silently doing specialist work in the parent.
+The parent session keeps user approvals and dispatches each specialist through the `subagent` tool. System2 checks its specialist definition before dispatch and blocks the call if the definition is missing or conflicting. The official extension starts a separate Pi process with the task and role skill. The child runs with Pi's normal subprocess configuration and permissions. If delegation is unavailable, the workflow pauses.
 
 Pause any other agent before allowing Pi to edit the same checkout.
 

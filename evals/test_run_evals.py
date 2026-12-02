@@ -82,6 +82,8 @@ def test_maintained_documentation_balances_harnesses_and_current_contracts():
     assert "No separate System2 configuration" in installation_guides["Codex"]
     assert "$system2:system2-compose" in installation_guides["Codex"]
     assert "pi install git:github.com/DeliberateCode/System2" in pi_install
+    assert pi_install.index("pi --version") < pi_install.index("pi install git:")
+    assert "pi update --self" in pi_install
     assert "/system2 <your task>" in pi_install
     assert "sets up its specialist automatically" in pi_install
     assert "`/system2-setup` is only for checking or retrying" in pi_install
@@ -89,7 +91,8 @@ def test_maintained_documentation_balances_harnesses_and_current_contracts():
     for guide in (installation_guides["Codex"], pi_install):
         assert "Python 3.11 or newer" in guide
         assert "export SYSTEM2_SOURCE" not in guide
-    assert "System2 does not add hooks or a permission layer" in pi_install
+    assert "System2 checks its specialist definition before dispatch" in pi_install
+    assert "Pi's normal subprocess configuration and permissions" in pi_install
     assert "bash compiler/evals/channel_upgrade_smoke.sh" in ci_workflow
     assert "python -m unittest discover" in ci_workflow
     for target in ("claude-code", "codex", "pi"):
