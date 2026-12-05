@@ -9,6 +9,7 @@ import tempfile
 from typing import List, Optional, Tuple
 
 from system2_compiler import ir
+from system2_compiler.channel_version import _ReleaseVersionError
 from system2_compiler.ir import profiles as ir_profiles
 from system2_compiler.ir.graph import System2Graph
 from system2_compiler.backends._guidance import supports_overlay_scope
@@ -719,7 +720,11 @@ def _do_doctor(args, target: str) -> int:
     fmt = args.format
 
     backend = _backend_for(target, base_path, workspace=args.workspace)
-    rpt = backend.doctor(project_path)
+    try:
+        rpt = backend.doctor(project_path)
+    except _ReleaseVersionError as exc:
+        _emit_error(str(exc), fmt)
+        return 3
 
     if target == "claude-code":
         result = _doctor_result_dict(rpt)

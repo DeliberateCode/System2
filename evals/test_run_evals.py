@@ -97,7 +97,17 @@ def test_maintained_documentation_balances_harnesses_and_current_contracts():
     assert "python -m unittest discover" in ci_workflow
     for target in ("claude-code", "codex", "pi"):
         assert f"`{target}`" in compiler_readme
-    assert "Neither adds System2 runtime enforcement" in compiler_readme
+    assert (
+        "Pi extension validates the reserved specialist definition before dispatch "
+        "and blocks the call if the definition is missing or invalid"
+        in compiler_readme
+    )
+    assert "subprocess context is not permission isolation" in compiler_readme
+    assert "Codex role guidance does not add a permission layer" in compiler_readme
+    assert (
+        "Each host retains authority over permissions, tools, sandboxing, and trust"
+        in compiler_readme
+    )
     assert "--base ../plugin" in compiler_readme
     assert "--overlays" in compiler_readme
     assert "optional `.system2/overlays.json` input list" in overlay_guide

@@ -1,11 +1,9 @@
 {
   "description": "Expected field values for plugin.json and marketplace.json",
-  "version": "1.2.0",
   "plugin_json": {
     "path": "plugin/.claude-plugin/plugin.json",
     "required_fields": {
       "name": "system2",
-      "version": "1.2.0",
       "author.name": "DeliberateCode"
     },
     "required_field_names": [
@@ -31,12 +29,10 @@
     "plugins_length": 1,
     "plugins_first_entry": {
       "source": "./plugin",
-      "name": "system2",
-      "version": "1.2.0"
+      "name": "system2"
     }
   },
   "version_file": {
-    "path": "VERSION",
-    "expected_content": "1.2.0"
+    "path": "VERSION"
   }
 }

@@ -62,6 +62,9 @@ class AdditiveLockDeltaGate(unittest.TestCase):
         project = tempfile.mkdtemp(prefix=f"dod2-{cell.name}-")
         self.addCleanup(shutil.rmtree, project, ignore_errors=True)
         capture._seed_prior_lock(project, cell_dir)
+        base_parent = tempfile.mkdtemp(prefix="dod2-base-")
+        self.addCleanup(shutil.rmtree, base_parent, ignore_errors=True)
+        base = oracle._historical_base(base_parent)
 
         import importlib
 
@@ -75,7 +78,7 @@ class AdditiveLockDeltaGate(unittest.TestCase):
                 os.environ["HOME"] = home
                 importlib.reload(ir.profiles)
             result = ir.compose(
-                oracle.PLUGIN_ROOT, list(cell.overlays), project, profile=profile
+                base, list(cell.overlays), project, profile=profile
             )
             self.assertIsNotNone(
                 result.graph, f"cell {cell.name!r} unexpectedly refused"

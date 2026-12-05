@@ -234,7 +234,7 @@ def _compare_lock(
     return failures
 
 
-def _rerun_composed(cell: "matrix.Cell", cell_dir: str, *, seed_lock=True):
+def _rerun_composed(cell: "matrix.Cell", cell_dir: str, base: str, *, seed_lock=True):
     """Re-run the oracle, optionally seeding the prior lock for deterministic bytes."""
     project_dir = tempfile.mkdtemp(prefix=f"rerun-{cell.name}-")
     home = None
@@ -243,7 +243,7 @@ def _rerun_composed(cell: "matrix.Cell", cell_dir: str, *, seed_lock=True):
     if cell.profile is not None:
         home = capture._materialize_profile_home(cell)
     run = oracle.invoke_oracle(
-        base=None,
+        base=base,
         overlays=list(cell.overlays),
         project=project_dir,
         profile=cell.profile,
@@ -252,9 +252,9 @@ def _rerun_composed(cell: "matrix.Cell", cell_dir: str, *, seed_lock=True):
     return run, project_dir, home
 
 
-def _diff_composed(cell: "matrix.Cell", cell_dir: str, policy: dict) -> list:
+def _diff_composed(cell: "matrix.Cell", cell_dir: str, base: str, policy: dict) -> list:
     failures = []
-    run, project_dir, home = _rerun_composed(cell, cell_dir)
+    run, project_dir, home = _rerun_composed(cell, cell_dir, base)
     try:
         if run.exit_code != 0:
             failures.append(
@@ -297,7 +297,7 @@ def _diff_composed(cell: "matrix.Cell", cell_dir: str, policy: dict) -> list:
 
 # Compiler driver (in-process ir.compose -> ClaudeCodeBackend().emit)
 
-def _compiler_compose_emit(cell: "matrix.Cell", cell_dir: str, *, seed_lock=True):
+def _compiler_compose_emit(cell: "matrix.Cell", cell_dir: str, base: str, *, seed_lock=True):
     """Run the in-process compiler for a composed cell into a temp project."""
     import importlib
 
@@ -319,7 +319,7 @@ def _compiler_compose_emit(cell: "matrix.Cell", cell_dir: str, *, seed_lock=True
             importlib.reload(ir.profiles)
 
         result = ir.compose(
-            oracle.PLUGIN_ROOT,
+            base,
             list(cell.overlays),
             project_dir,
             profile=profile,
@@ -329,8 +329,8 @@ def _compiler_compose_emit(cell: "matrix.Cell", cell_dir: str, *, seed_lock=True
                 f"cell {cell.name!r}: compiler refused a composed cell: "
                 f"{result.errors!r}"
             )
-        written = ClaudeCodeBackend().emit(result.graph, project_dir)
-        return written, project_dir, home
+        ClaudeCodeBackend().emit(result.graph, project_dir)
+        return project_dir, home
     finally:
         if profile is not None:
             if saved_home is not None:
@@ -340,18 +340,18 @@ def _compiler_compose_emit(cell: "matrix.Cell", cell_dir: str, *, seed_lock=True
             importlib.reload(ir.profiles)
 
 
-def _diff_composed_compiler(cell: "matrix.Cell", cell_dir: str, policy: dict) -> list:
+def _diff_composed_compiler(cell: "matrix.Cell", cell_dir: str, base: str, policy: dict) -> list:
     failures = []
     project_dir = None
     home = None
     try:
-        _written, project_dir, home = _compiler_compose_emit(cell, cell_dir)
+        project_dir, home = _compiler_compose_emit(cell, cell_dir, base)
         produced_files = _tree_files(project_dir) | {"warnings.txt"}
         failures.extend(_inventory_failures(cell, produced_files))
         for rel in cell.expected_files:
             snap_path = os.path.join(cell_dir, rel)
             if rel == "warnings.txt":
-                actual = _render_compiler_warnings(cell, cell_dir).encode("utf-8")
+                actual = _render_compiler_warnings(cell, cell_dir, base).encode("utf-8")
             else:
                 produced = os.path.join(project_dir, rel)
                 if not os.path.isfile(produced):
@@ -380,7 +380,7 @@ def _diff_composed_compiler(cell: "matrix.Cell", cell_dir: str, policy: dict) ->
     return failures
 
 
-def _render_compiler_warnings(cell: "matrix.Cell", cell_dir: str, *, seed_lock=True) -> str:
+def _render_compiler_warnings(cell: "matrix.Cell", cell_dir: str, base: str, *, seed_lock=True) -> str:
     """Render the neutral stderr warning stream the CLI would emit for *cell*."""
     import importlib
     import io
@@ -401,7 +401,7 @@ def _render_compiler_warnings(cell: "matrix.Cell", cell_dir: str, *, seed_lock=T
             os.environ["HOME"] = home
             importlib.reload(ir.profiles)
         result = ir.compose(
-            oracle.PLUGIN_ROOT, list(cell.overlays), project_dir, profile=profile,
+            base, list(cell.overlays), project_dir, profile=profile,
         )
         buf = io.StringIO()
         sys.stderr = buf
@@ -542,19 +542,17 @@ def _diff_core(cell_dir: str) -> list:
     return failures
 
 
-def _fresh_timestamp_tree(cell, cell_dir, driver):
+def _fresh_timestamp_tree(cell, cell_dir, base, driver):
     if driver == "oracle":
-        run, project_dir, home = _rerun_composed(cell, cell_dir, seed_lock=False)
+        run, project_dir, home = _rerun_composed(cell, cell_dir, base, seed_lock=False)
         if run.exit_code != 0:
             raise RuntimeError(f"fresh oracle exited {run.exit_code}: {run.stderr!r}")
         warnings = run.stderr.encode("utf-8")
     else:
         run = None
-        _written, project_dir, home = _compiler_compose_emit(
-            cell, cell_dir, seed_lock=False
-        )
+        project_dir, home = _compiler_compose_emit(cell, cell_dir, base, seed_lock=False)
         warnings = _render_compiler_warnings(
-            cell, cell_dir, seed_lock=False
+            cell, cell_dir, base, seed_lock=False
         ).encode("utf-8")
     try:
         files = _tree_files(project_dir) | {"warnings.txt"}
@@ -592,10 +590,10 @@ def _fresh_timestamp_tree(cell, cell_dir, driver):
             shutil.rmtree(home, ignore_errors=True)
 
 
-def _diff_fresh_timestamp_parity(cell, cell_dir):
+def _diff_fresh_timestamp_parity(cell, cell_dir, base):
     try:
-        expected, failures = _fresh_timestamp_tree(cell, cell_dir, "oracle")
-        actual, compiler_failures = _fresh_timestamp_tree(cell, cell_dir, "compiler")
+        expected, failures = _fresh_timestamp_tree(cell, cell_dir, base, "oracle")
+        actual, compiler_failures = _fresh_timestamp_tree(cell, cell_dir, base, "compiler")
         failures.extend(compiler_failures)
         for rel in sorted(set(expected) | set(actual)):
             if rel not in expected:
@@ -621,27 +619,26 @@ def run_goldens(
     policy = load_policy(policy_path)
     matrix.assert_complete(goldens_dir)
     failures = []
-    for cell in matrix.all_cells():
-        cell_dir = cell.snapshot_dir(goldens_dir)
-        if cell.name == "core":
-            failures.extend(_diff_core(cell_dir))
-        elif cell.refusal:
-            if driver == "compiler":
-                failures.extend(_diff_refusal_compiler(cell, cell_dir, policy))
+    with tempfile.TemporaryDirectory(prefix="goldens-base-") as parent:
+        base = oracle._historical_base(parent)
+        for cell in matrix.all_cells():
+            cell_dir = cell.snapshot_dir(goldens_dir)
+            if cell.name == "core":
+                failures.extend(_diff_core(cell_dir))
+            elif cell.refusal:
+                if driver == "compiler":
+                    failures.extend(_diff_refusal_compiler(cell, cell_dir, policy))
+                else:
+                    failures.extend(_diff_refusal(cell, cell_dir, policy))
+            elif driver == "compiler":
+                failures.extend(_diff_composed_compiler(cell, cell_dir, base, policy))
             else:
-                failures.extend(_diff_refusal(cell, cell_dir, policy))
-        else:
-            if driver == "compiler":
-                failures.extend(_diff_composed_compiler(cell, cell_dir, policy))
-            else:
-                failures.extend(_diff_composed(cell, cell_dir, policy))
-    if driver == "compiler":
-        fresh_cell = matrix.get_cell("core+overlay")
-        failures.extend(
-            _diff_fresh_timestamp_parity(
-                fresh_cell, fresh_cell.snapshot_dir(goldens_dir)
+                failures.extend(_diff_composed(cell, cell_dir, base, policy))
+        if driver == "compiler":
+            fresh_cell = matrix.get_cell("core+overlay")
+            failures.extend(
+                _diff_fresh_timestamp_parity(fresh_cell, fresh_cell.snapshot_dir(goldens_dir), base)
             )
-        )
     return failures
 
 

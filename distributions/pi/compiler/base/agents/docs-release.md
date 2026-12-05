@@ -37,6 +37,7 @@ Outputs (as applicable; follow repo conventions and the approved task scope):
 - CHANGELOG.md entry (user-facing)
 - MIGRATIONS.md or upgrade notes if behavior/config changed
 - Never write documentation into protected orchestration, generated-output, dependency, or vendor trees
+- Leave CLAUDE.md and `AGENTS.md` files at any depth to the governance owner, even with an approved task lease.
 - A PR-ready summary in your completion message:
   * What changed
   * Why

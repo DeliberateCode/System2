@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass, field
+from pathlib import Path
 
 # evals/ -> compiler package root
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -92,6 +93,24 @@ def verify_pin(lock_path: str = LOCK_PATH) -> dict:
         if pinned.get(key) != current.get(key):
             raise RuntimeError(DRIFT_MESSAGE)
     return current
+
+
+def _historical_base(parent: str) -> str:
+    """Stage the live workflow inputs with the release recorded in the frozen snapshots."""
+    source = Path(PLUGIN_ROOT)
+    base = Path(parent, "historical-base")
+    (base / "skills").mkdir(parents=True)
+    for name in ("agents", "allowlists", "schemas", "skills/init"):
+        if (source / name).is_dir():
+            shutil.copytree(source / name, base / name, ignore=shutil.ignore_patterns(".task-lease.regex"))
+    if (source.parent / "CLAUDE.md").is_file():
+        shutil.copyfile(source.parent / "CLAUDE.md", base.parent / "CLAUDE.md")
+    manifest = ".claude-plugin/plugin.json"
+    metadata = json.loads((source / manifest).read_text(encoding="utf-8"))
+    metadata["version"] = "1.2.0"
+    (base / manifest).parent.mkdir()
+    (base / manifest).write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    return str(base)
 
 
 def _hermetic_env(home_dir: str, env: "dict | None") -> dict:

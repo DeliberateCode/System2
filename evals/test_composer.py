@@ -355,7 +355,10 @@ class TestCompose(unittest.TestCase):
         result = composer.compose(
             _BASE_PATH, [_FIXTURE_DIR], self.project_dir
         )
-        self.assertEqual(result["lock"]["system2_version"], "1.2.0")
+        with open(os.path.join(_REPO_ROOT, "VERSION"), encoding="utf-8") as fh:
+            expected_version = fh.read().strip()
+        self.assertTrue(expected_version)
+        self.assertEqual(result["lock"]["system2_version"], expected_version)
 
     def test_compose_returns_files_to_write(self):
         result = composer.compose(

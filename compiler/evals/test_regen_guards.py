@@ -7,8 +7,13 @@ import io
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
+from unittest import mock
 
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 _COMPILER_ROOT = os.path.dirname(_THIS_DIR)
@@ -26,10 +31,6 @@ def _load_tool(name):
 
 
 regen_all = _load_tool("regen_all")
-
-# Real (read-only) source inputs the builders compose from.
-_PLUGIN_ROOT = os.path.join(_REPO_ROOT, "plugin")
-_OVERLAYS = [os.path.join(_REPO_ROOT, r) for r in regen_all._CODEX_OVERLAY_RELPATHS]
 
 # Only volatile provenance breadcrumbs may be ignored.
 _EXPECTED_IGNORE = ("generated_at", "generated_from")
@@ -126,6 +127,182 @@ class RegenGuardContractTest(unittest.TestCase):
         )
         self.assertEqual(rc, 0)
 
+    def test_output_preflight_refusal_precedes_all_writes(self):
+        ctx = regen_all._context()
+        root = Path(ctx.repo_root).resolve()
+        lstat = Path.lstat
+        cases = (
+            ([], "distributions/pi", "distributions/pi", root / "VERSION", ctx),
+            (["--only", "pi"], "distributions/pi", "distributions", root / "VERSION", ctx),
+            ([], "plugin/.claude-plugin/plugin.json", "plugin/.claude-plugin", root / "VERSION", ctx),
+            (["--only", "pi"], "distributions/pi", "distributions/pi", root / "compiler",
+             replace(ctx, plugin_root=str(root / "compiler"))),
+            ([], "distributions/pi", "distributions/pi", root / "compiler",
+             replace(ctx, codex_overlays=[str(root / "compiler/tools")])),
+        )
+        for args, surface, observed, kind, context in cases:
+            with self.subTest(args=args, surface=surface, observed=observed):
+                verdict = lstat(kind)
+                with mock.patch.object(Path, "lstat", autospec=True) as probe, \
+                        mock.patch.object(regen_all, "_context", return_value=context), \
+                        mock.patch.object(regen_all, "_sync_repo_manifests") as sync, \
+                        mock.patch.object(regen_all, "_regen") as build:
+                    probe.side_effect = lambda path: verdict if path == root / observed else lstat(path)
+                    rc, out, err = _capture(regen_all.main, args)
+                    self.assertEqual((rc, out, err), (
+                        1, "", f"Release preparation failed: Unsafe release destination: {surface}\n",
+                    ))
+                    sync.assert_not_called()
+                    build.assert_not_called()
+
+    def test_release_manifest_roundtrip_replaces_only_when_needed(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root, "package.json")
+            before = '{\r\n  "nested": {"version": "1.0.0", "label": "café"},\r\n  "version" : "1.0.0"\r\n}\r\n'
+            expected = before.replace('"version" : "1.0.0"', '"version" : "2.0.0"').encode()
+            path.write_bytes(before.encode())
+            path.chmod(0o640)
+            for aligned in (False, True):
+                data = json.loads(path.read_bytes())
+                with mock.patch.object(regen_all.os, "replace", wraps=os.replace) as swap:
+                    regen_all._stamp_manifest_version(str(path), data, data, "2.0.0", surface=path.name)
+                if aligned:
+                    swap.assert_not_called()
+                else:
+                    swap.assert_called_once()
+                    temp, dest = swap.call_args.args
+                    self.assertEqual((temp.parent, Path(dest)), (path.parent, path))
+                    self.assertNotEqual(temp, path)
+                self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+            self.assertEqual(path.read_bytes(), expected)
+
+            data = json.loads(path.read_bytes())
+            with mock.patch.object(regen_all.os, "replace", side_effect=OSError("fixture detail")), \
+                    self.assertRaisesRegex(ValueError, r"^Cannot replace release manifest: package\.json$"):
+                regen_all._stamp_manifest_version(str(path), data, data, "3.0.0", surface=path.name)
+            self.assertEqual(path.read_bytes(), expected)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_bundle_regeneration_ignores_unavailable_plugin_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp).resolve()
+            compiler_root = source / "compiler"
+            _build_temp_compiler_root(compiler_root)
+            env = {"SYSTEM2_PLUGIN_ROOT": str(source / "unavailable-plugin")}
+            with mock.patch.object(regen_all, "_REPO_ROOT", str(source)), \
+                    mock.patch.object(regen_all, "_COMPILER_ROOT", str(compiler_root)), \
+                    mock.patch.dict(os.environ, env):
+                rc, _, err = _capture(regen_all.main, ["--only", "bundle"])
+                self.assertEqual(rc, 0, err)
+                self.assertEqual(
+                    _capture(regen_all.main, ["--check", "--only", "bundle"]),
+                    (0, "bundle: fresh\n", ""),
+                )
+
+    def test_release_roundtrip_and_scoped_checks(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root, "source")
+            shutil.copytree(_REPO_ROOT, source, ignore=shutil.ignore_patterns(
+                ".git", ".task-lease.regex", ".task-budget.json", "__pycache__",
+                ".pytest_cache", "*.pyc",
+            ))
+            env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+            env.pop("SYSTEM2_PLUGIN_ROOT", None)
+            env.pop("PYTHONPATH", None)
+
+            def run(*args):
+                return subprocess.run(
+                    [sys.executable, "compiler/tools/regen_all.py", *args],
+                    cwd=source, env=env, capture_output=True, text=True,
+                )
+
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = run("--check")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(set(result.stdout.splitlines()), {
+                "codex: fresh", "pi: fresh", "bundle: fresh",
+            })
+
+            authority = source / "VERSION"
+            original = authority.read_text(encoding="utf-8").strip()
+            alternate = "8.13.21-rc.1+eval" if original != "8.13.21-rc.1+eval" else "8.13.22"
+            manifests = tuple(source / name for name in (
+                ".claude-plugin/marketplace.json", "plugin/.claude-plugin/plugin.json",
+                "package.json",
+            ))
+            before = {path: path.read_bytes() for path in manifests}
+            authority.write_text(alternate + "\n", encoding="utf-8")
+            result = run("--check")
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn(regen_all.stale_message(".claude-plugin/marketplace.json"), result.stderr)
+            result = run("--check", "--only", "bundle")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "bundle: fresh\n")
+            result = run("--only", "pi")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual({path: path.read_bytes() for path in manifests}, before)
+            scoped = json.loads((source / "distributions/pi/package.json").read_bytes())
+            self.assertEqual(scoped["version"], alternate)
+
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = run("--check")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for path, payload in before.items():
+                relative = path.relative_to(source).as_posix()
+                with self.subTest(manifest=relative):
+                    correct = path.read_bytes()
+                    self.assertEqual(correct, payload.replace(
+                        json.dumps(original).encode(), json.dumps(alternate).encode(), 1,
+                    ))
+                    path.write_bytes(payload)
+                    result = run("--check")
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn(regen_all.stale_message(relative), result.stderr)
+                    self.assertEqual(path.read_bytes(), payload)
+
+                    wrong = json.loads(correct)
+                    if path == manifests[0]:
+                        wrong["plugins"].append(wrong["plugins"][0])
+                    else:
+                        wrong["name"] = "wrong-identity"
+                    unrecognized = json.dumps(wrong).encode()
+                    path.write_bytes(unrecognized)
+                    for args in ((), ("--check",)):
+                        result = run(*args)
+                        self.assertEqual(result.returncode, 1, result.stdout)
+                        self.assertIn(relative, result.stderr)
+                        self.assertIn("identity", result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+                        self.assertEqual(path.read_bytes(), unrecognized)
+                    path.write_bytes(correct)
+
+            for contents, message in (
+                ("not-a-release\n", "expected one valid SemVer value"),
+                (None, "expected a regular file"),
+            ):
+                with self.subTest(authority=contents):
+                    if contents is None:
+                        authority.unlink()
+                    else:
+                        authority.write_text(contents, encoding="utf-8")
+                    for args in ((), ("--check",), ("--check", "--only", "codex")):
+                        result = run(*args)
+                        self.assertEqual(result.returncode, 1, result.stdout)
+                        self.assertIn(message, result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+                    self.assertEqual(run("--check", "--only", "bundle").returncode, 0)
+            authority.write_text(alternate + "\n", encoding="utf-8")
+
+            pi_tree = source / "distributions/pi"
+            pi_tree.rename(source / "distributions/absent-pi")
+            for args in (("--check",), ("--check", "--only", "pi")):
+                result = run(*args)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("pi: no committed tree at distributions/pi yet", result.stderr)
+                self.assertNotIn("skip", result.stdout)
+
     def test_tree_comparison_rejects_same_byte_symlinked_files_and_directories(self):
         with tempfile.TemporaryDirectory() as root:
             committed = os.path.join(root, "committed")
@@ -199,16 +376,14 @@ class RegenInducedDivergenceTest(unittest.TestCase):
     """Leg (a): mutate an input, --check goes RED naming the artifact + regen command; regenerate, --check goes GREEN."""
 
     def _run_check(self, art, ctx):
-        return _capture(regen_all._check, [art], ctx, True)
+        return _capture(regen_all._check, [art], ctx)
 
     def _divergence_bundle(self, art):
         """Bundle divergence via ``check_bundle_fresh``'s sha anchor: mutate a hashed compiler source member in a temp compiler-root copy -> committed bundle is now stale -> RED."""
         with tempfile.TemporaryDirectory() as tc, tempfile.TemporaryDirectory() as repo:
             _build_temp_compiler_root(tc)
-            ctx = regen_all._Context(
-                compiler_root=tc, repo_root=repo,
-                plugin_root=_PLUGIN_ROOT, codex_overlays=list(_OVERLAYS),
-            )
+            self.assertFalse(os.path.exists(os.path.join(tc, "VERSION")))
+            ctx = replace(regen_all._context(needs_release=False), compiler_root=tc, repo_root=repo)
             dest = os.path.join(repo, art.dest_rel)
             art.builder(dest, ctx)
 
@@ -258,10 +433,7 @@ class RegenInducedDivergenceTest(unittest.TestCase):
                 _COMPILER_ROOT, compiler_root,
                 ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache"),
             )
-            ctx = regen_all._Context(
-                compiler_root=compiler_root, repo_root=repo,
-                plugin_root=_PLUGIN_ROOT, codex_overlays=list(_OVERLAYS),
-            )
+            ctx = replace(regen_all._context(), compiler_root=compiler_root, repo_root=repo)
             dest = os.path.join(repo, art.dest_rel)
             art.builder(dest, ctx)
             committed_root = os.path.join(dest, art.content_rel)
@@ -337,10 +509,7 @@ class RegenDeterminismTest(unittest.TestCase):
 
     def _assert_deterministic(self, art):
         with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
-            ctx = regen_all._Context(
-                compiler_root=_COMPILER_ROOT, repo_root=a,
-                plugin_root=_PLUGIN_ROOT, codex_overlays=list(_OVERLAYS),
-            )
+            ctx = replace(regen_all._context(), repo_root=a)
             art.builder(os.path.join(a, "art"), ctx)
             art.builder(os.path.join(b, "art"), ctx)
             root_a = os.path.join(a, "art", art.content_rel)

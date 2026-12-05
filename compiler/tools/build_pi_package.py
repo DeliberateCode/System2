@@ -1,27 +1,37 @@
 """Build the Pi package from the backend's canonical project output."""
 
 import json
+import math
 import os
 import shutil
+from pathlib import Path
 
-from system2_compiler.channel_version import CHANNEL_VERSION
+from system2_compiler.channel_version import _read_source_version
 
-__all__ = ["build", "PACKAGE_NAME", "PACKAGE_VERSION"]
+__all__ = ["build", "PACKAGE_NAME"]
 
-_TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
+_TOOLS_DIR = os.path.dirname(os.path.realpath(__file__))
 _TEMPLATES_DIR = os.path.join(_TOOLS_DIR, "templates")
 _REPO_ROOT = os.path.dirname(os.path.dirname(_TOOLS_DIR))
 
 PACKAGE_NAME = "@deliberatecode/system2"
-PACKAGE_VERSION = CHANNEL_VERSION
 
 
-def build(staging_emission, dest, package_version=PACKAGE_VERSION):
-    if package_version != PACKAGE_VERSION:
-        raise ValueError(
-            f"Pi package version mismatch: requested {package_version!r}, "
-            f"expected {PACKAGE_VERSION!r}"
-        )
+def build(staging_emission, dest, package_version=None):
+    repo_root = Path(_REPO_ROOT)
+    if (repo_root / "VERSION").is_symlink():
+        raise ValueError("Cannot read source VERSION: expected a regular file")
+    version = _read_source_version(repo_root)
+    if package_version is not None and package_version != version:
+        raise ValueError("Pi package version mismatch: package.json")
+    try:
+        package = _decode_release_json(_read_template("pi_package.json"))
+        if package.get("name") != PACKAGE_NAME:
+            raise ValueError
+        package["version"] = version
+        package_text = json.dumps(package, indent=2, allow_nan=False) + "\n"
+    except (OSError, ValueError, RecursionError):
+        raise ValueError("Invalid Pi package template: compiler/tools/templates/pi_package.json") from None
     if os.path.isdir(dest):
         shutil.rmtree(dest)
     os.makedirs(dest)
@@ -34,11 +44,8 @@ def build(staging_emission, dest, package_version=PACKAGE_VERSION):
 
     shutil.copytree(os.path.join(_TEMPLATES_DIR, "pi_subagents"), os.path.join(dest, "subagents"))
 
-    package = json.loads(_read_template("pi_package.json"))
-    package["version"] = package_version
     with open(os.path.join(dest, "package.json"), "w", encoding="utf-8") as stream:
-        json.dump(package, stream, indent=2)
-        stream.write("\n")
+        stream.write(package_text)
 
     readme = _read_template("pi_readme.md.template").replace(
         "__PACKAGE_NAME__", PACKAGE_NAME
@@ -46,6 +53,33 @@ def build(staging_emission, dest, package_version=PACKAGE_VERSION):
     with open(os.path.join(dest, "README.md"), "w", encoding="utf-8") as stream:
         stream.write(readme)
     shutil.copyfile(os.path.join(_REPO_ROOT, "LICENSE"), os.path.join(dest, "LICENSE"))
+
+
+def _decode_release_json(text: str) -> dict:
+    def unique_object(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError("Duplicate JSON member")
+            obj[key] = value
+        return obj
+
+    def reject_constant(_):
+        raise ValueError("Nonstandard JSON constant")
+
+    def finite_float(text):
+        value = float(text)
+        if not math.isfinite(value):
+            raise ValueError("Non-finite JSON number")
+        return value
+
+    payload = json.loads(
+        text, object_pairs_hook=unique_object,
+        parse_constant=reject_constant, parse_float=finite_float,
+    )
+    if not isinstance(payload, dict):
+        raise ValueError("Expected a JSON object")
+    return payload
 
 
 def _read_template(name):

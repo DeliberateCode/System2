@@ -7,6 +7,16 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Use the repository-root `VERSION` as the sole editable release version for Claude Code, Pi, and Codex. It is set to `1.2.1` for this candidate. Installed compose and doctor commands read the version from packaged base metadata without needing a source checkout. Install and update routes, commands, and lock schemas are unchanged.
+
+### Fixed
+
+- The standalone write-path checker keeps `CLAUDE.md` and `AGENTS.md` out of docs-release scope and the generated `system2.pi.lock.json` and `system2.codex.lock.json` files out of executor scope at any depth. It denies a write path if a protected filename or directory rule applies to the submitted, normalized, or resolved form, even with a task lease. For path forms inside the workspace, protected-directory rules apply below the workspace root, not to directories enclosing it.
+
+**Verification limits:** Selected standalone policy checks passed on macOS; independent Linux standalone verification is still pending. Claude Code hook wiring and input/output handling are unchanged, and deployed hook integration was not verified. Pi and Codex role guidance is advisory only; host permissions are unchanged.
+
 ## [1.2.0] - 2026-12-01
 
 ### Changed

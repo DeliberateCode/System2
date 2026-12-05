@@ -4,7 +4,6 @@ import json
 import os
 from typing import List, Tuple
 
-from system2_compiler.channel_version import CHANNEL_VERSION
 from system2_compiler.ir.graph import System2Graph
 
 from . import _degradation, _yaml
@@ -24,7 +23,6 @@ __all__ = ["CodexBackend"]
 _DESCRIPTOR_PATH = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "capabilities", "codex.json"
 )
-_CODEX_PLUGIN_VERSION = CHANNEL_VERSION
 _CODEX_LOCK = "system2.codex.lock.json"
 
 _RUNTIME_BOUNDARY = (
@@ -51,10 +49,10 @@ def _load_descriptor() -> dict:
         return json.load(stream)
 
 
-def _build_manifest() -> dict:
+def _build_manifest(version: str) -> dict:
     return {
         "name": "system2",
-        "version": _CODEX_PLUGIN_VERSION,
+        "version": version,
         "description": "Deliberate, spec-driven engineering workflows for Codex.",
         "publisher": {
             "name": "DeliberateCode",
@@ -144,7 +142,7 @@ def _build_degradation_report(ir: System2Graph) -> dict:
     )
     return {
         "backend": "codex",
-        "codex_plugin_version": _CODEX_PLUGIN_VERSION,
+        "codex_plugin_version": ir.system2_version,
         "enforcement": "host-managed",
         "subagent_isolation": "separate-thread-context",
         "delegation_mode": "native-subagents",
@@ -161,7 +159,7 @@ def _planned_files(ir: System2Graph, workspace: bool) -> List[Tuple[str, str]]:
     planned = [("skills/system2/SKILL.md", _build_orchestrator_skill(ir, workspace))]
     if not workspace:
         planned.extend([
-            (".codex-plugin/plugin.json", json.dumps(_build_manifest(), indent=2) + "\n"),
+            (".codex-plugin/plugin.json", json.dumps(_build_manifest(ir.system2_version), indent=2) + "\n"),
             ("skills/system2-doctor/SKILL.md", _build_doctor_skill()),
         ])
         for name, description, profiles in (
@@ -185,7 +183,6 @@ class CodexBackend(GeneratedArtifactBackend):
 
     name = "codex"
     lock_name = _CODEX_LOCK
-    version = _CODEX_PLUGIN_VERSION
     version_key = "codex_plugin_version"
     runtime_boundary = _RUNTIME_BOUNDARY
 

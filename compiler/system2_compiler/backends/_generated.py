@@ -7,6 +7,7 @@ import shutil
 import tempfile
 from typing import Callable, List, Optional, Tuple
 
+from system2_compiler.channel_version import _resolve_system2_version
 from system2_compiler.ir.graph import System2Graph
 
 from .base import (
@@ -183,7 +184,6 @@ class GeneratedArtifactBackend:
 
     name = ""
     lock_name = ""
-    version = ""
     version_key = ""
     runtime_boundary = ""
 
@@ -480,23 +480,24 @@ class GeneratedArtifactBackend:
                 exit_code=1,
                 validator_available=False,
             )
+        installed = _resolve_system2_version(self._base_path) if self._base_path else "unknown"
         try:
             lock_path = validate_project_target(project_path, self.lock_name)
         except ValueError as exc:
-            return self._broken_report(f"Unsafe lock path: {exc}")
+            return self._broken_report(f"Unsafe lock path: {exc}", installed)
         if not os.path.isfile(lock_path):
-            return self._broken_report("Lock path is not a regular file.")
+            return self._broken_report("Lock path is not a regular file.", installed)
         try:
             with open(lock_path, "r", encoding="utf-8") as stream:
                 lock_data = json.load(stream)
         except (json.JSONDecodeError, OSError) as exc:
-            return self._broken_report(f"Lock file is unreadable: {exc}")
+            return self._broken_report(f"Lock file is unreadable: {exc}", installed)
         if not isinstance(lock_data, dict):
-            return self._broken_report("Lock file is malformed: expected a JSON object.")
+            return self._broken_report("Lock file is malformed: expected a JSON object.", installed)
         try:
             records = _overlay_records(lock_data)
         except ValueError as exc:
-            return self._broken_report(str(exc), locked=lock_data.get(self.version_key, ""))
+            return self._broken_report(str(exc), installed, locked=lock_data.get(self.version_key, ""))
 
         sources = [record["source_path"] for record in records]
         overlays = [
@@ -522,8 +523,8 @@ class GeneratedArtifactBackend:
                 "message": f"Generated {self.name} artifact integrity failure: {exc}",
             })
 
-        if status == "ok" and self._prefix:
-            if lock_data.get(self.version_key) != self.version:
+        if status == "ok" and self._prefix and self._base_path:
+            if installed != "unknown" and lock_data.get(self.version_key) != installed:
                 status = "stale_base"
                 details.append({"kind": status, "message": "The composed workflow uses a different channel version."})
             elif not self._workspace_is_current(project_path, sources, lock_data):
@@ -536,7 +537,7 @@ class GeneratedArtifactBackend:
             status=status,
             details=details,
             system2_version={
-                "installed": self.version,
+                "installed": installed,
                 "locked": lock_data.get(self.version_key, ""),
             },
             overlays=overlays,
@@ -559,11 +560,11 @@ class GeneratedArtifactBackend:
         except (OSError, ValueError):
             return False
 
-    def _broken_report(self, message: str, locked: str = "") -> DoctorReport:
+    def _broken_report(self, message: str, installed: str, locked: str = "") -> DoctorReport:
         return DoctorReport(
             status="broken",
             details=[{"kind": "broken", "message": message}],
-            system2_version={"installed": self.version, "locked": locked},
+            system2_version={"installed": installed, "locked": locked},
             overlays=[],
             composed=True,
             exit_code=1,

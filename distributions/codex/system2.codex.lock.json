@@ -1,6 +1,6 @@
 {
   "backend": "codex",
-  "codex_plugin_version": "0.2.5",
+  "codex_plugin_version": "1.2.1",
   "enforcement": "host-managed",
   "subagent_isolation": "separate-thread-context",
   "delegation_mode": "native-subagents",
@@ -52,7 +52,7 @@
       },
       {
         "path": ".codex-plugin/plugin.json",
-        "sha256": "0061ef785be5877d0769839878b741ec1501b5dfdfe4c0cf915db021abc5caec"
+        "sha256": "106238c6ab00c67540a2220fc6cc440c7bf7201c97df055e3aaed0b75ddbaa87"
       },
       {
         "path": "skills/system2-doctor/SKILL.md",
@@ -88,7 +88,7 @@
       },
       {
         "path": "skills/system2-role-executor/SKILL.md",
-        "sha256": "bff36bf96c9b36af96b5944e1f6514d214f51315f93fd84ef69fdb377dae1fea"
+        "sha256": "a5537227f91bebaa81b93be95b6c5871b656ced489f4f34d4abb101c5a6f4224"
       },
       {
         "path": "skills/system2-role-test-engineer/SKILL.md",
@@ -104,7 +104,7 @@
       },
       {
         "path": "skills/system2-role-docs-release/SKILL.md",
-        "sha256": "5c055bef38d36a65c4e87bcbc36d12a2b60be65a739d53a1c93511a06ca51bd2"
+        "sha256": "eb33a043f7e9bc6e5da4bcfd85971a921f171acdfbc0f7a908386cfd28853249"
       },
       {
         "path": "skills/system2-role-code-reviewer/SKILL.md",

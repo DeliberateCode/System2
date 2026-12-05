@@ -136,7 +136,7 @@ class _Cell:
         self.kind = kind
 
 
-def _cells():
+def _cells(doctor_base=BASE):
     OVL = TEST_OVERLAY
     AF = ANCHORFILE
     return [
@@ -194,23 +194,23 @@ def _cells():
         ),
         _Cell(
             "doctor_composed_text",
-            ["--base", BASE, "--project", _PROJ, "--doctor", "--format", "text"],
-            ["doctor", "--target", "claude-code", "--base", BASE, "--project", _PROJ, "--format", "text"],
-            setup=[("oracle", ["--base", BASE, "--project", _PROJ, "--overlays", OVL, "--format", "json"])],
+            ["--base", doctor_base, "--project", _PROJ, "--doctor", "--format", "text"],
+            ["doctor", "--target", "claude-code", "--base", doctor_base, "--project", _PROJ, "--format", "text"],
+            setup=[("oracle", ["--base", doctor_base, "--project", _PROJ, "--overlays", OVL, "--format", "json"])],
             kind="doctor",
         ),
         _Cell(
             "doctor_no_lock_json",
-            ["--base", BASE, "--project", _PROJ, "--doctor", "--format", "json"],
-            ["doctor", "--target", "claude-code", "--base", BASE, "--project", _PROJ, "--format", "json"],
+            ["--base", doctor_base, "--project", _PROJ, "--doctor", "--format", "json"],
+            ["doctor", "--target", "claude-code", "--base", doctor_base, "--project", _PROJ, "--format", "json"],
             kind="doctor",
         ),
         _Cell(
             "doctor_stale_base_text",
-            ["--base", BASE, "--project", _PROJ, "--doctor", "--format", "text"],
-            ["doctor", "--target", "claude-code", "--base", BASE, "--project", _PROJ, "--format", "text"],
+            ["--base", doctor_base, "--project", _PROJ, "--doctor", "--format", "text"],
+            ["doctor", "--target", "claude-code", "--base", doctor_base, "--project", _PROJ, "--format", "text"],
             setup=[
-                ("oracle", ["--base", BASE, "--project", _PROJ, "--overlays", OVL, "--format", "json"]),
+                ("oracle", ["--base", doctor_base, "--project", _PROJ, "--overlays", OVL, "--format", "json"]),
                 ("mutate_lock_version", []),
             ],
             kind="doctor",
@@ -370,17 +370,19 @@ def capture_all():
     """Materialize the frozen-oracle goldens into ``cli_contract/<cell>/`` (capture-only)."""
     oracle.verify_pin()
     os.makedirs(CONTRACT_DIR, exist_ok=True)
-    for cell in _cells():
-        stdout, stderr, code = _capture_oracle(cell)
-        d = _cell_dir(cell)
-        os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, "stdout.txt"), "w", encoding="utf-8") as fh:
-            fh.write(stdout)
-        with open(os.path.join(d, "stderr.txt"), "w", encoding="utf-8") as fh:
-            fh.write(stderr)
-        with open(os.path.join(d, "exit_code.txt"), "w", encoding="utf-8") as fh:
-            fh.write(str(code) + "\n")
-    return len(_cells())
+    with tempfile.TemporaryDirectory(prefix="clic-base-") as parent:
+        cells = _cells(oracle._historical_base(parent))
+        for cell in cells:
+            stdout, stderr, code = _capture_oracle(cell)
+            d = _cell_dir(cell)
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, "stdout.txt"), "w", encoding="utf-8") as fh:
+                fh.write(stdout)
+            with open(os.path.join(d, "stderr.txt"), "w", encoding="utf-8") as fh:
+                fh.write(stderr)
+            with open(os.path.join(d, "exit_code.txt"), "w", encoding="utf-8") as fh:
+                fh.write(str(code) + "\n")
+    return len(cells)
 
 
 def _compare_contract(expected, actual, label):
@@ -417,11 +419,12 @@ class CliContractTest(unittest.TestCase):
             )
 
     def test_compiler_matches_frozen_oracle(self):
-        for cell in _cells():
-            with self.subTest(cell=cell.name):
-                expected = _read_golden(cell)
-                actual = _capture_compiler(cell)
-                _compare_contract(expected, actual, cell.name)
+        with tempfile.TemporaryDirectory(prefix="clic-base-") as parent:
+            for cell in _cells(oracle._historical_base(parent)):
+                with self.subTest(cell=cell.name):
+                    expected = _read_golden(cell)
+                    actual = _capture_compiler(cell)
+                    _compare_contract(expected, actual, cell.name)
 
     def test_normalization_replaces_only_exact_runtime_roots(self):
         exact = f'{{"path":"{TEST_OVERLAY}"}}'

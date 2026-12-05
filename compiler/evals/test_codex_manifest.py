@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from evals import matrix, oracle
+from evals.test_pi_package import _assert_installed_version_lifecycle
 from system2_compiler import ir
 from system2_compiler.backends.codex import CodexBackend
 
@@ -54,6 +55,8 @@ class CodexManifestTest(unittest.TestCase):
     def test_manifest_points_only_to_skills(self):
         manifest = _read_json(os.path.join(self.root, ".codex-plugin", "plugin.json"))
         self.assertEqual(manifest["name"], "system2")
+        version = Path(oracle.PLUGIN_REPO_ROOT, "VERSION").read_text(encoding="utf-8").strip()
+        self.assertEqual(manifest["version"], version)
         self.assertEqual(manifest["skills"], "./skills")
         self.assertNotIn("hooks", manifest)
         self.assertNotIn("mcpServers", manifest)
@@ -82,6 +85,8 @@ class CodexManifestTest(unittest.TestCase):
     def test_lock_is_advisory_and_owns_every_emitted_artifact(self):
         lock = _read_json(os.path.join(self.root, "system2.codex.lock.json"))
         self.assertEqual(lock["backend"], "codex")
+        version = Path(oracle.PLUGIN_REPO_ROOT, "VERSION").read_text(encoding="utf-8").strip()
+        self.assertEqual(lock["codex_plugin_version"], version)
         self.assertEqual(lock["enforcement"], "host-managed")
         self.assertEqual(lock["subagent_isolation"], "separate-thread-context")
         self.assertEqual(lock["delegation_mode"], "native-subagents")
@@ -99,6 +104,9 @@ class CodexManifestTest(unittest.TestCase):
                 rel = os.path.relpath(os.path.join(directory, filename), self.root)
                 actual.add(rel.replace(os.sep, "/"))
         self.assertEqual(owned, actual)
+
+    def test_installed_compiler_reports_and_refreshes_release_version(self):
+        _assert_installed_version_lifecycle(self, "codex", "codex_plugin_version")
 
     def test_plan_is_deterministic_and_non_mutating(self):
         with tempfile.TemporaryDirectory(prefix="codex-plan-") as project:
