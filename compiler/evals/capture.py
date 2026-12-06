@@ -163,13 +163,14 @@ def _capture_composed(cell: "matrix.Cell", cell_dir: str) -> None:
         _seed_prior_lock(project_dir, cell_dir)
         if cell.profile is not None:
             home = _materialize_profile_home(cell)
-        run = oracle.invoke_oracle(
-            base=None,
-            overlays=list(cell.overlays),
-            project=project_dir,
-            profile=cell.profile,
-            home=home,
-        )
+        with tempfile.TemporaryDirectory(prefix="capture-base-") as parent:
+            run = oracle.invoke_oracle(
+                base=oracle._historical_base(parent),
+                overlays=list(cell.overlays),
+                project=project_dir,
+                profile=cell.profile,
+                home=home,
+            )
         if run.exit_code != 0:
             raise RuntimeError(
                 f"cell {cell.name!r} expected a successful compose but the oracle exited "

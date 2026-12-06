@@ -1,9 +1,10 @@
 """Front-end assembly: build a ``System2Graph`` from validated inputs."""
 
-import json
 import os
 import re
 from typing import Dict, List, Optional, Tuple
+
+from system2_compiler.channel_version import _resolve_system2_version
 
 from . import anchors as _anchors
 from . import capabilities as _capabilities
@@ -70,7 +71,7 @@ class RoleContractError(ValueError):
     """A canonical role source cannot produce a valid neutral contract."""
 
 
-# Base template + version (lifted verbatim from composer.compose / version read)
+# Base template (lifted from composer.compose)
 
 def _load_base_template(base_path: str) -> str:
     """Read the base CLAUDE.md template text."""
@@ -98,27 +99,6 @@ def _load_base_template(base_path: str) -> str:
             pass
 
     return base_claude_md
-
-
-def _read_system2_version(base_path: str) -> str:
-    """Read the System2 version from plugin.json (installed) or VERSION (repo)."""
-    system2_version = "unknown"
-    plugin_json_path = os.path.join(base_path, ".claude-plugin", "plugin.json")
-    repo_version_path = os.path.join(os.path.dirname(base_path), "VERSION")
-    if os.path.isfile(plugin_json_path):
-        try:
-            with open(plugin_json_path, "r", encoding="utf-8") as fh:
-                pj = json.load(fh)
-            system2_version = pj.get("version", "unknown")
-        except (OSError, json.JSONDecodeError):
-            pass
-    if system2_version == "unknown" and os.path.isfile(repo_version_path):
-        try:
-            with open(repo_version_path, "r", encoding="utf-8") as fh:
-                system2_version = fh.read().strip()
-        except OSError:
-            pass
-    return system2_version
 
 
 def _section_offsets(text: str) -> Dict[str, int]:
@@ -554,7 +534,7 @@ def build_graph(
         text=base_text,
         section_offsets=_section_offsets(base_text),
     )
-    system2_version = _read_system2_version(base_path)
+    system2_version = _resolve_system2_version(base_path)
 
     overlay_inputs = [
         OverlayInput(

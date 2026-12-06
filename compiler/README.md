@@ -10,7 +10,7 @@ The compiler turns the canonical System2 workflow and optional overlays into har
 | `codex` | Codex plugin with `$system2:system2`, `$system2:system2-doctor`, and 13 role skills |
 | `pi` | Pi prompt templates and role skills; the packaged distribution adds automatic setup for the official subagent tool |
 
-The targets share workflow, gates, and role contracts. Claude Code uses native subagents and plugin hooks. Codex delegates to native subagent threads; Pi delegates via the official example extension. Neither adds System2 runtime enforcement. Each host remains responsible for its own permissions, tools, sandboxing, trust, and approvals.
+The targets share workflow, gates, and role contracts. Claude Code uses native subagents and plugin hooks. Codex delegates to native subagent threads; Pi delegates via the official example extension. System2's Pi extension validates the reserved specialist definition before dispatch and blocks the call if the definition is missing or invalid. The check does not grant permissions, sandbox the role, or govern its actions after dispatch. A separate subprocess context is not permission isolation. Approvals stay in the parent session. Codex role guidance does not add a permission layer. Each host retains authority over permissions, tools, sandboxing, and trust.
 
 ## Source usage
 
@@ -32,19 +32,21 @@ The Codex and Pi backends emit supported contributions as guidance and report un
 
 ## Generated artifacts
 
-Regenerate all committed distributions and the vendored Claude bundle from the repository root:
+The repository-root `VERSION` is the only editable System2 release version for Claude Code, Pi, and Codex. The source compiler reads it when using the checkout's canonical `plugin/` base. Installed commands read the version from their packaged base manifest instead. The compiler component version (`0.1.0`) is separate.
+
+From the repository root, regenerate the Pi and Codex distributions and the vendored Claude compiler bundle. The same command synchronizes the `version` fields in the Claude marketplace's System2 entry (`.claude-plugin/marketplace.json`), the Claude plugin manifest (`plugin/.claude-plugin/plugin.json`), and the root Pi manifest (`package.json`):
 
 ```sh
 python3 compiler/tools/regen_all.py
 ```
 
-Check freshness without writing:
+Check that all three generated trees exist and are fresh and that the three manifest versions match `VERSION`, without changing checkout files:
 
 ```sh
 python3 compiler/tools/regen_all.py --check
 ```
 
-Do not hand-edit generated distributions or the vendored bundle.
+Use `--only bundle`, `--only pi`, or `--only codex` to operate on a single tree. A scoped run does not update or verify the three repository manifest version fields. Do not hand-edit generated trees or derived release version fields.
 
 ## Verification
 

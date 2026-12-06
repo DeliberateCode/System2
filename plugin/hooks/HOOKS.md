@@ -332,7 +332,13 @@ hooks:
 
 ### validate-file-paths.py
 
-Validates file paths in tool input against an allowlist pattern file.
+The standalone checker evaluates write-path eligibility against a role allowlist; it does not grant task approval or host permissions.
+
+With the stock `docs-release.regex` and `executor.regex` policies, it checks the submitted path, normalized absolute path, and filesystem-resolved target. It denies the path if any form matches a protected-directory rule or ends in an exact protected filename, or if resolution is uncertain. For path forms inside the workspace, protected-directory rules apply below the workspace root, not to directories enclosing it. The filename exclusions apply at every depth: `CLAUDE.md` and `AGENTS.md` for docs-release, and `system2.pi.lock.json` and `system2.codex.lock.json` for executor. Ordinary Markdown for docs-release and ordinary JSON and dependency lockfiles for executor remain eligible within the existing role and task scope.
+
+A valid task lease can only narrow scope: the same path form must match both the role and the lease. Empty or invalid lease patterns still produce a warning and fall back to role-only checking.
+
+Claude Code hook wiring and input/output handling are unchanged; standalone results do not verify deployed hook integration. Pi and Codex use advisory role guidance, not this checker as a permission boundary.
 
 **Trigger:** PreToolUse (any tool with file paths)
 

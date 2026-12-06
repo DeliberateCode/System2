@@ -434,10 +434,12 @@ class ClaudeValidLockControlsTest(unittest.TestCase):
         cell = next(c for c in matrix.all_cells() if c.name == "core+overlay")
         cell_dir = cell.snapshot_dir(run_goldens.DEFAULT_GOLDENS_DIR)
         policy = run_goldens.load_policy()
-        self.assertEqual(
-            [], run_goldens._diff_composed_compiler(cell, cell_dir, policy)
-        )
-        self.assertEqual([], run_goldens._diff_composed(cell, cell_dir, policy))
+        with tempfile.TemporaryDirectory(prefix="goldens-base-") as parent:
+            base = oracle._historical_base(parent)
+            self.assertEqual(
+                [], run_goldens._diff_composed_compiler(cell, cell_dir, base, policy)
+            )
+            self.assertEqual([], run_goldens._diff_composed(cell, cell_dir, base, policy))
 
 
 if __name__ == "__main__":

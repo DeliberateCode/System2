@@ -16,7 +16,7 @@ Use `/system2-doctor` for a read-only summary of the current workflow state. `/s
 
 ## Runtime boundary
 
-System2 uses a configured `subagent` tool or loads the bundled official Pi example if none is registered. Each specialist runs in a separate Pi process and receives its role skill; the parent session retains approvals. This separates context, not permissions. System2 adds no custom enforcement layer.
+System2 uses a configured `subagent` tool or loads the bundled official Pi example if none is registered. Before dispatching a reserved System2 specialist, it validates the specialist definition and refuses the call if the definition is missing or invalid. This check does not grant permissions, sandbox the specialist, or govern its actions after dispatch. Each specialist runs in a separate Pi process and receives its role skill; the parent session retains approvals. The separate process isolates context, not permissions. Pi remains responsible for tools, trust, permissions, and sandboxing.
 
 ## Update or remove
 

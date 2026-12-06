@@ -4,7 +4,6 @@ import json
 import os
 from typing import List, Tuple
 
-from system2_compiler.channel_version import CHANNEL_VERSION
 from system2_compiler.ir.graph import System2Graph
 
 from . import _degradation, _yaml
@@ -24,7 +23,6 @@ __all__ = ["PiBackend"]
 _DESCRIPTOR_PATH = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "capabilities", "pi.json"
 )
-_PI_PACKAGE_VERSION = CHANNEL_VERSION
 _PI_LOCK = "system2.pi.lock.json"
 
 _RUNTIME_BOUNDARY = (
@@ -127,7 +125,7 @@ def _build_degradation_report(ir: System2Graph) -> dict:
     )
     return {
         "backend": "pi",
-        "pi_package_version": _PI_PACKAGE_VERSION,
+        "pi_package_version": ir.system2_version,
         "enforcement": "host-managed",
         "subagent_isolation": "separate-process-context",
         "delegation_mode": "pi-subagent-example",
@@ -166,7 +164,6 @@ class PiBackend(GeneratedArtifactBackend):
 
     name = "pi"
     lock_name = _PI_LOCK
-    version = _PI_PACKAGE_VERSION
     version_key = "pi_package_version"
     runtime_boundary = _RUNTIME_BOUNDARY
 

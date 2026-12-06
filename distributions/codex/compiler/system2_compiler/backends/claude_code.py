@@ -9,6 +9,7 @@ import shutil
 import tempfile
 from typing import Callable, Dict, List, Optional, Tuple
 
+from system2_compiler.channel_version import _resolve_system2_version as _get_system2_version
 from system2_compiler.ir.graph import System2Graph
 
 from . import _degradation
@@ -1069,25 +1070,6 @@ def _read_base_template(init_skill_path: str, fallback_path: str) -> str:
             pass
 
     return base_claude_md
-
-
-def _get_system2_version(base_path: str) -> str:
-    """Resolve installed System2 version (lifted ``composer._get_system2_version``)."""
-    plugin_json = os.path.join(base_path, ".claude-plugin", "plugin.json")
-    repo_version = os.path.join(os.path.dirname(base_path), "VERSION")
-    if os.path.isfile(plugin_json):
-        try:
-            with open(plugin_json, "r", encoding="utf-8") as fh:
-                return json.load(fh).get("version", "unknown")
-        except (OSError, json.JSONDecodeError):
-            pass
-    if os.path.isfile(repo_version):
-        try:
-            with open(repo_version, "r", encoding="utf-8") as fh:
-                return fh.read().strip()
-        except OSError:
-            pass
-    return "unknown"
 
 
 def _read_manifest(overlay_path: str) -> dict:

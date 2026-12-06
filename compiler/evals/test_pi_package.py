@@ -2,6 +2,8 @@
 
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,7 +16,7 @@ if _TOOLS_DIR not in sys.path:
     sys.path.insert(0, _TOOLS_DIR)
 
 import build_pi_package  # noqa: E402
-from evals import oracle  # noqa: E402
+from evals import matrix, oracle  # noqa: E402
 from system2_compiler import ir  # noqa: E402
 from system2_compiler.backends.pi import PiBackend  # noqa: E402
 
@@ -26,6 +28,64 @@ def _build(dest):
             raise AssertionError(result.errors)
         PiBackend().emit(result.graph, staging)
         build_pi_package.build(staging, dest)
+
+
+def _assert_installed_version_lifecycle(test, channel, version_key):
+    source = Path(oracle.PLUGIN_REPO_ROOT)
+    expected = (source / "VERSION").read_text(encoding="utf-8").strip()
+    old_version = "0.0.0" if expected != "0.0.0" else "0.0.0-older"
+    ambient_version = "0.0.1" if expected != "0.0.1" else "0.0.2"
+    with tempfile.TemporaryDirectory(prefix=f"{channel}-installed-") as tmp:
+        root = Path(tmp).resolve()
+        install = root / "install" / "compiler"
+        shutil.copytree(source / "distributions" / channel / "compiler", install)
+        home = root / "home"
+        home.mkdir()
+        project = root / "project"
+        project.mkdir()
+        overlay = root / "test-overlay"
+        shutil.copytree(matrix.TEST_OVERLAY, overlay)
+        (root / "VERSION").write_text(ambient_version + "\n", encoding="utf-8")
+        lock = project / ".system2" / channel / f"system2.{channel}.lock.json"
+
+        def run(*args, code=0):
+            result = subprocess.run(
+                [sys.executable, "-ISB", str(install / "run.py"), *args, "--format", "json"],
+                cwd=project, env={"HOME": str(home), "PATH": os.defpath},
+                capture_output=True, text=True, timeout=30,
+            )
+            test.assertEqual(result.returncode, code, result.stderr + result.stdout)
+            return json.loads(result.stdout)
+
+        compose = ("compile", "--overlays", str(overlay))
+        test.assertEqual(run(*compose, "--dry-run")["status"], "success")
+        test.assertFalse(lock.exists())
+        test.assertEqual(run(*compose)["status"], "success")
+        data = json.loads(lock.read_bytes())
+        test.assertEqual(data[version_key], expected)
+        current_versions = {"installed": expected, "locked": expected}
+        healthy = run("doctor")
+        test.assertEqual(healthy["status"], "ok")
+        test.assertEqual(healthy["system2_version"], current_versions)
+
+        data[version_key] = old_version
+        lock.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        stale_bytes = lock.read_bytes()
+        stale = run("doctor", code=1)
+        test.assertEqual(stale["status"], "stale_base")
+        test.assertEqual(stale["system2_version"], {"installed": expected, "locked": old_version})
+        kinds = {detail["kind"] for detail in stale["details"]}
+        test.assertIn("stale_base", kinds)
+        test.assertNotIn("broken", kinds)
+
+        refresh = ("compile", "--from-lock")
+        test.assertEqual(run(*refresh, "--dry-run")["status"], "success")
+        test.assertEqual(lock.read_bytes(), stale_bytes)
+        test.assertEqual(run(*refresh)["status"], "success")
+        test.assertEqual(json.loads(lock.read_bytes())[version_key], expected)
+        refreshed = run("doctor")
+        test.assertEqual(refreshed["status"], "ok")
+        test.assertEqual(refreshed["system2_version"], current_versions)
 
 
 class PiPackageTest(unittest.TestCase):
@@ -88,7 +148,12 @@ class PiPackageTest(unittest.TestCase):
         self.assertEqual(root_manifest["files"], ["distributions/pi"])
         self.assertEqual(root_manifest["name"], self.package["name"])
         self.assertEqual(root_manifest["version"], self.package["version"])
+        version = Path(oracle.PLUGIN_REPO_ROOT, "VERSION").read_text(encoding="utf-8").strip()
+        self.assertEqual(self.package["version"], version)
         self.assertEqual(root_manifest["peerDependencies"], self.package["peerDependencies"])
+
+    def test_installed_compiler_reports_and_refreshes_release_version(self):
+        _assert_installed_version_lifecycle(self, "pi", "pi_package_version")
 
 
 if __name__ == "__main__":

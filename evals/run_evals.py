@@ -3,16 +3,20 @@
 
 import ast
 import difflib
+import io
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import List, Optional, Tuple
+from unittest.mock import patch
 
 # Make plugin/scripts importable so we can reuse hook_security checks.
 _PLUGIN_SCRIPTS = str(Path(__file__).resolve().parent.parent / "plugin" / "scripts")
@@ -342,7 +346,8 @@ def check_hook_file_counts_in_hooks():
 def check_allowlist_file_count_in_allowlists():
     """Correct allowlist file count in allowlists/"""
     golden = load_golden("allowlist_inventory.json")
-    actual = set(list_files(f"{PLUGIN_DIR}/allowlists", ".regex"))
+    # The active lease is orchestration state, not a stock allowlist.
+    actual = set(list_files(f"{PLUGIN_DIR}/allowlists", ".regex")) - {".task-lease.regex"}
     expected = set(golden["files"])
     missing = expected - actual
     extra = actual - expected
@@ -385,7 +390,11 @@ def check_plugin_json_valid_json_with_correct_fields():
             for field in golden["plugin_json"]["required_field_names"]:
                 if field not in data:
                     errors.append(f"missing field: {field}")
-            for field, expected in golden["plugin_json"]["required_fields"].items():
+            expected_fields = {
+                **golden["plugin_json"]["required_fields"],
+                "version": read_file(golden["version_file"]["path"]).strip(),
+            }
+            for field, expected in expected_fields.items():
                 # Support dotted keys for nested access (e.g. "author.name")
                 parts = field.split(".")
                 actual = data
@@ -431,7 +440,11 @@ def check_marketplace_json_valid_json_with_correct_fields():
                 errors.append("plugins array is empty")
             else:
                 first_entry = plugins[0]
-                for field, expected in golden["marketplace_json"]["plugins_first_entry"].items():
+                expected_fields = {
+                    **golden["marketplace_json"]["plugins_first_entry"],
+                    "version": read_file(golden["version_file"]["path"]).strip(),
+                }
+                for field, expected in expected_fields.items():
                     actual = first_entry.get(field)
                     if actual != expected:
                         errors.append(
@@ -448,11 +461,12 @@ def check_marketplace_json_valid_json_with_correct_fields():
 def check_version_file_matches_plugin_json_version():
     """VERSION file matches plugin.json version"""
     golden = load_golden("manifest_schemas.json")
-    version_content = read_file("VERSION").strip()
+    version_path = golden["version_file"]["path"]
+    version_content = read_file(version_path).strip()
     plugin_content = read_file(golden["plugin_json"]["path"])
     errors = []
-    if version_content != golden["version_file"]["expected_content"]:
-        errors.append(f"VERSION: expected {golden['version_file']['expected_content']!r}, got {version_content!r}")
+    if not version_content:
+        errors.append(f"{version_path} does not exist or is empty")
     try:
         plugin_data = json.loads(plugin_content) if plugin_content else {}
         plugin_version = plugin_data.get("version", "")
@@ -862,11 +876,13 @@ def check_allowlist_regex_files_contain_valid_regex():
     allowlist_dir = REPO_ROOT / PLUGIN_DIR / "allowlists"
     if allowlist_dir.is_dir():
         for fpath in sorted(allowlist_dir.glob("*.regex")):
+            if fpath.name == ".task-lease.regex":
+                continue
             content = fpath.read_text(encoding="utf-8", errors="replace").strip()
             if not content:
                 errors.append(f"{fpath.name}: empty file")
                 continue
-            # Combine non-comment, non-blank lines with | (same logic as validate-file-paths.py)
+            # Stock policies are single expressions; legacy policies can have alternatives.
             lines = [
                 line.strip()
                 for line in content.splitlines()
@@ -887,6 +903,273 @@ def check_allowlist_regex_files_contain_valid_regex():
         "All allowlist .regex files contain valid regex",
         len(errors) == 0,
         "; ".join(errors) if errors else "",
+    )
+
+
+def _check_fixture_paths(workspace, policy, cases, *, home=None):
+    checker = REPO_ROOT / PLUGIN_DIR / "hooks" / "validate-file-paths.py"
+    errors = []
+    for label, paths, code, *diagnostics in cases:
+        result = subprocess.run(
+            [sys.executable, "-B", str(checker), str(policy)],
+            cwd=workspace,
+            env={**os.environ, "HOME": str(home if home is not None else workspace),
+                 "TOOL_INPUT": json.dumps(paths)},
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if (result.returncode != code or result.stdout or
+                (not diagnostics and result.stderr) or
+                any(text not in result.stderr for text in diagnostics)):
+            errors.append(label)
+    return errors
+
+
+def check_standalone_stock_role_paths():
+    """Standalone stock roles classify disposable write paths consistently."""
+    errors = []
+    total = 0
+    denial = "file path not allowed:"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        workspace = root / "vendor" / "workspace"
+        (workspace / "docs" / "inner").mkdir(parents=True)
+        (workspace / "docs" / "note.md").touch()
+        (workspace / "reference").symlink_to("docs/inner", target_is_directory=True)
+        (workspace / "dangling").symlink_to("absent")
+        (workspace / "cycle").symlink_to("cycle")
+        for role, names, ordinary in (
+            ("docs-release", ("CLAUDE.md", "AGENTS.md"), ("overview.md", "CLAUDE-draft.md", "agents.md")),
+            ("executor", ("system2.pi.lock.json", "system2.codex.lock.json"),
+             ("data.json", "Cargo.lock", "system2.pi.lock.backup.json", "System2.codex.lock.json")),
+        ):
+            policy = root / f"{role}.regex"
+            shutil.copyfile(REPO_ROOT / PLUGIN_DIR / "allowlists" / policy.name, policy)
+            cases = [
+                ("relative", "docs/note.md", 0),
+                ("absolute under workspace anchor", str(workspace / "docs/note.md"), 0),
+                ("equivalent absolute workspace anchor",
+                 f"{workspace.parent}//./{workspace.name}/docs/note.md", 0),
+                ("lexically normalized", "././docs/note.md", 0),
+                ("home-expanded", "~/docs/note.md", 0),
+                ("resolved before lexical collapse", "reference/../note.md", 0),
+                ("prospective resolved", "reference/new/deep/note.md", 0),
+                ("dangling ancestor", "dangling/note.md", 1, denial),
+                ("loop", "cycle/note.md", 1, denial),
+                ("non-directory ancestor", "docs/note.md/child.md", 1, denial),
+                ("unconfirmed absent suffix", "docs/not-created/../note.md", 1, denial),
+                ("protected tree", "docs/dist/note.md", 1, denial),
+                ("protected outside tree", str(root / "vendor" / "outside.md"), 1, denial),
+                ("similar tree name", "docs/dist-notes/note.md", 0),
+                ("mixed payload", {"edits": [{"path": "docs/note.md"}, {"path": "docs/dist/note.md"}]}, 1, denial),
+            ]
+            for i, name in enumerate(names):
+                cases.extend([
+                    (f"root exact {i}", name, 1, denial),
+                    (f"nested exact {i}", f"docs/deep/{name}", 1, denial),
+                ])
+            cases.extend((f"ordinary {i}", name, 0) for i, name in enumerate(ordinary))
+            if role == "executor":
+                cases.extend([
+                    ("normalized root positive", "././README.md", 0),
+                    ("eligible absolute outside workspace", str(root / "neighbor.json"), 0),
+                    ("outside path is not a workspace basename", str(root / "README.md"), 1, denial),
+                ])
+            else:
+                cases.extend([
+                    ("JSON outside positive scope", "data.json", 1, denial),
+                    ("lock JSON outside positive scope", "fixture.lock.json", 1, denial),
+                ])
+            total += len(cases)
+            errors.extend(f"{role}: {label}" for label in _check_fixture_paths(workspace, policy, cases))
+    record(
+        "Security: Standalone stock role paths",
+        f"Standalone stock role paths ({total} classifications)",
+        not errors,
+        "; ".join(errors),
+    )
+
+
+def check_standalone_workspace_prefix_equivalence():
+    """Equivalent prefixes preserve workspace scope and protection decisions."""
+    errors = []
+    total = 0
+    denial = "file path not allowed:"
+    lease_denial = "file path blocked by task lease:"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        home = root / "home"
+        workspace = home / "build" / "project"
+        note = workspace / "docs" / "note.md"
+        (note.parent / "dist").mkdir(parents=True)
+        note.touch()
+        (note.parent / "reference").symlink_to("dist", target_is_directory=True)
+        workspace.with_name("project-sibling").mkdir()
+        lease = root / ".task-lease.regex"
+
+        prefixes = [("home-relative", "~/build/project")]
+        if sys.platform in ("linux", "darwin") and all(
+            os.path.samefile(path, f"/{path}") for path in ("/", workspace, note)
+        ):
+            prefixes.append(("equivalent double-root", f"/{workspace}"))
+        ordinary = [("relative", "docs/note.md", 0), ("absolute", str(note), 0)]
+        ordinary.extend((label, f"{prefix}/docs/note.md", 0) for label, prefix in prefixes)
+
+        for role, name in (("docs-release", "AGENTS.md"), ("executor", "system2.pi.lock.json")):
+            policy = root / f"{role}.regex"
+            shutil.copyfile(REPO_ROOT / PLUGIN_DIR / "allowlists" / policy.name, policy)
+            protected = [
+                (f"{label} {kind}", f"{prefix}{suffix}", 1, denial)
+                for label, prefix in prefixes
+                for kind, suffix in (
+                    ("exact basename", f"/docs/{name}"),
+                    ("protected tree", "/docs/dist/note.md"),
+                    ("submitted parent context", "/docs/dist/../note.md"),
+                    ("resolved protected tree", "/docs/reference/note.md"),
+                    ("outside sibling", "-sibling/docs/note.md"),
+                )
+            ]
+            for context, patterns, cases in (
+                ("no lease", None, ordinary),
+                ("narrow lease", r"^docs/note\.md$", ordinary + [
+                    ("out of scope", "~/build/project/docs/other.md", 1, lease_denial),
+                ]),
+                ("absolute lease", re.escape(str(note)) + r"$", [
+                    ("no cross-form match", "~/build/project/docs/note.md", 1, lease_denial),
+                ]),
+                ("unrestricted lease", r"^.*$", protected),
+            ):
+                if patterns is not None:
+                    lease.write_text(patterns, encoding="utf-8")
+                errors.extend(f"{role}, {context}: {label}"
+                              for label in _check_fixture_paths(workspace, policy, cases, home=home))
+                total += len(cases)
+            lease.unlink()
+    record(
+        "Security: Standalone workspace prefix equivalence",
+        f"Standalone workspace prefix equivalence ({total} classifications)",
+        not errors,
+        "; ".join(errors),
+    )
+
+
+def check_standalone_stock_role_protection_views():
+    """Each protection view can veto an otherwise eligible fixture candidate."""
+    hook = REPO_ROOT / PLUGIN_DIR / "hooks" / "validate-file-paths.py"
+    with patch.object(sys, "path", sys.path.copy()):
+        checker = runpy.run_path(str(hook))["main"]
+    errors = []
+    total = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        workspace = str(Path(tmp).resolve())
+        (Path(tmp) / ".task-lease.regex").write_text(r"^docs/fixture\.md$", encoding="utf-8")
+        for role, protected in (
+            ("docs-release", ("AGENTS.md", "dist/fixture.md")),
+            ("executor", ("system2.pi.lock.json", "dist/fixture.md")),
+        ):
+            policy = Path(tmp) / f"{role}.regex"
+            shutil.copyfile(REPO_ROOT / PLUGIN_DIR / "allowlists" / policy.name, policy)
+            for kind, example in zip(("basename", "tree"), protected):
+                for i, view in enumerate(("submitted", "lexical", "resolved")):
+                    views = ["docs/fixture.md"] * 3
+                    views[i] = example
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    # Inject classifier inputs, not filesystem routes to denied targets.
+                    mocked_views = {"_path_views": lambda *args: (views, ["docs/fixture.md"])}
+                    with (patch.dict(checker.__globals__, mocked_views),
+                          patch.object(sys, "argv", [str(hook), str(policy)]),
+                          patch.object(os, "getcwd", return_value=workspace),
+                          patch.dict(os.environ, {"TOOL_INPUT": json.dumps("docs/fixture.md")}),
+                          redirect_stdout(stdout), redirect_stderr(stderr)):
+                        code = checker()
+                    if (code != 1 or stdout.getvalue() or
+                            not stderr.getvalue().startswith("file path not allowed:")):
+                        errors.append(f"{role} {kind} on {view} view")
+                    total += 1
+    record(
+        "Security: Standalone deny-first protection views",
+        f"Standalone deny-first protection views ({total} classifications)",
+        not errors,
+        "; ".join(errors),
+    )
+
+
+def check_standalone_role_lease_decisions():
+    """A lease can only narrow a role match on the same representation."""
+    errors = []
+    total = 0
+    denial = "file path not allowed:"
+    lease_denial = "file path blocked by task lease:"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        workspace = root / "workspace"
+        workspace.mkdir()
+        lease = root / ".task-lease.regex"
+        policy = root / "executor.regex"
+        shutil.copyfile(REPO_ROOT / PLUGIN_DIR / "allowlists" / policy.name, policy)
+        relative = "docs/note.md"
+        absolute = str(workspace / relative)
+        for patterns, cases in (
+            (None, [("no lease", relative, 0)]),
+            (r"^docs/note\.md$", [
+                ("relative lease, relative input", relative, 0),
+                ("relative lease, absolute input", absolute, 0),
+                ("relative lease, canonical input", "././docs/note.md", 0),
+                ("out of scope", "docs/other.md", 1, lease_denial),
+            ]),
+            (re.escape(absolute) + r"$", [
+                ("no cross-form match, relative input", relative, 1, lease_denial),
+                ("no cross-form match, absolute input", absolute, 1, lease_denial),
+            ]),
+            (re.escape(str(workspace / "data.json")) + r"$", [
+                ("absolute lease, relative input", "data.json", 0),
+                ("absolute lease, absolute input", str(workspace / "data.json"), 0),
+                ("absolute lease, equivalent absolute input",
+                 f"{workspace.parent}//./{workspace.name}/data.json", 0),
+            ]),
+            (r"^.*$", [("lease cannot override role", "system2.pi.lock.json", 1, denial)]),
+            ("# empty", [
+                ("empty lease fallback", relative, 0, "WARN: task-lease", "proceeding without lease"),
+                ("empty lease preserves denial", "system2.pi.lock.json", 1, "WARN: task-lease", denial),
+            ]),
+            ("[", [
+                ("invalid lease fallback", relative, 0, "WARN: task-lease", "proceeding without lease"),
+                ("invalid lease preserves denial", "system2.pi.lock.json", 1, "WARN: task-lease", denial),
+            ]),
+        ):
+            if patterns is not None:
+                lease.write_text(patterns, encoding="utf-8")
+            errors.extend(_check_fixture_paths(workspace, policy, cases))
+            total += len(cases)
+
+        legacy = root / "spec-design.regex"
+        shutil.copyfile(REPO_ROOT / PLUGIN_DIR / "allowlists" / legacy.name, legacy)
+        lease.write_text(r"^spec/design\.md$", encoding="utf-8")
+        cases = [
+            ("legacy allowed", "spec/design.md", 0),
+            ("legacy absolute input", str(workspace / "spec/design.md"), 0),
+            ("legacy role denial", "spec/other.md", 1, denial),
+            ("legacy lease denial", "spec/interfaces.json", 1, lease_denial),
+        ]
+        errors.extend(_check_fixture_paths(workspace, legacy, cases))
+        total += len(cases)
+
+        for i, malformed in enumerate((
+            "", r"^.*\.md$", "^(?!ignored)(?#positive-scope)[",
+            "^(?!ignored)(?#positive-scope).*(?#positive-scope)",
+            "^(?!ignored)(?#positive-scope).*\n^.*$",
+        )):
+            policy.write_text(malformed, encoding="utf-8")
+            errors.extend(_check_fixture_paths(workspace, policy, [
+                (f"malformed policy {i}", relative, 1, "invalid stock allowlist policy"),
+            ]))
+            total += 1
+    record(
+        "Security: Standalone role, lease and policy-loading decisions",
+        f"Standalone role, lease and policy-loading decisions ({total} classifications)",
+        not errors,
+        "; ".join(errors),
     )
 
 
@@ -1464,6 +1747,15 @@ def check_composed_claude_md_preserves_base_content_and_includes_overlay_content
                             f"overlay content marker {marker!r} not found "
                             f"in composed CLAUDE.md"
                         )
+
+            lock_path = Path(tmpdir, "spec", "overlay-manifest.lock")
+            if not lock_path.is_file():
+                errors.append("composition lock was not written")
+            else:
+                locked_version = json.loads(lock_path.read_text(encoding="utf-8")).get("system2_version")
+                expected_version = read_file("VERSION").strip()
+                if locked_version != expected_version:
+                    errors.append(f"lock system2_version: expected {expected_version!r}, got {locked_version!r}")
 
             # Verify base invariant evals still pass after composition.
             pre_results_len = len(results)
@@ -2289,6 +2581,10 @@ ALL_EVALS = [
     check_no_network_calls_in_hook_scripts,
     check_safety_instruction_present_in_claude_md_and_template,
     check_allowlist_regex_files_contain_valid_regex,
+    check_standalone_stock_role_paths,
+    check_standalone_workspace_prefix_equivalence,
+    check_standalone_stock_role_protection_views,
+    check_standalone_role_lease_decisions,
     check_overlay_hook_security_catches_process_execution_and_dynamic_imports,
     check_rollback_cleans_up_parent_directories_created_by_composition,
     # Maintenance

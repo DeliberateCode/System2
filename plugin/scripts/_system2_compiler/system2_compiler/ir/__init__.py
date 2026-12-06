@@ -5,6 +5,8 @@ import os
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
+from system2_compiler.channel_version import _ReleaseVersionError
+
 from . import build as _build
 from . import conflicts as _conflicts
 from . import manifest as _manifest
@@ -270,9 +272,9 @@ def compose(
             profile=active_profile,
             warnings=warnings,
         )
-    except _build.RoleContractError as exc:
-        role_errors = [str(exc)]
-        return _refusal(role_errors, {"validation_errors": role_errors})
+    except (_build.RoleContractError, _ReleaseVersionError) as exc:
+        errors = [str(exc)]
+        return _refusal(errors, {"validation_errors": errors})
 
     files_to_write = _compute_files_to_write(
         project_path, validated_manifests, overlay_path_map

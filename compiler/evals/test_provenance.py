@@ -1,13 +1,18 @@
 """Distribution provenance producer-input and artifact-tree contracts."""
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import shutil
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
+from unittest import mock
 
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 _COMPILER_ROOT = os.path.dirname(_THIS_DIR)
@@ -53,27 +58,7 @@ def _artifact_bytes(root):
 
 
 def _emit_channel(channel, dest, ctx):
-    os.makedirs(dest, exist_ok=True)
-    if channel == "codex":
-        result = regen_all.ir.compose(
-            ctx.plugin_root, list(ctx.codex_overlays), dest
-        )
-        if result.graph is None:
-            raise AssertionError(result.errors)
-        regen_all.CodexBackend(
-            overlay_sources=list(ctx.codex_overlays)
-        ).emit(result.graph, dest)
-        regen_all._bundle_channel_compiler(dest, channel, ctx)
-        return
-    with tempfile.TemporaryDirectory(prefix="provenance-pi-emit-") as staging:
-        result = regen_all.ir.compose(ctx.plugin_root, [], staging)
-        if result.graph is None:
-            raise AssertionError(result.errors)
-        regen_all.PiBackend(overlay_sources=[]).emit(result.graph, staging)
-        regen_all.build_pi_package.build(
-            staging, dest, regen_all.build_pi_package.PACKAGE_VERSION
-        )
-    regen_all._bundle_channel_compiler(dest, channel, ctx)
+    next(art for art in regen_all.REGISTRY if art.name == channel).builder(dest, ctx)
 
 
 def _write_overlay(root):
@@ -168,7 +153,8 @@ class SourceDigestTest(unittest.TestCase):
             "backend/degradation", "backend/generated", "backend/yaml",
             "generator/regen_all", "generator/provenance",
             "generator/build_bundle_helpers", "metadata/channel_version",
-            "metadata/compiler_project", "package/compiler", "package/entrypoint",
+            "metadata/compiler_project", "metadata/source_version", "package/compiler",
+            "package/entrypoint", "package/pi_builder",
         }
         self.assertLessEqual(common, codex_labels)
         self.assertLessEqual(common, pi_labels)
@@ -176,7 +162,6 @@ class SourceDigestTest(unittest.TestCase):
         self.assertIn("backend/capabilities/codex", codex_labels)
         self.assertIn("backend/pi", pi_labels)
         self.assertIn("backend/capabilities/pi", pi_labels)
-        self.assertIn("package/pi_builder", pi_labels)
         self.assertIn("package/pi_templates", pi_labels)
         self.assertIn("metadata/license", pi_labels)
         self.assertNotIn("backend/pi", codex_labels)
@@ -214,13 +199,7 @@ class SourceDigestTest(unittest.TestCase):
     def test_overlay_inputs_use_ordered_stable_reference_labels(self):
         with tempfile.TemporaryDirectory() as overlay:
             manifest_path, paths = _write_overlay(overlay)
-            base = regen_all._context()
-            ctx = regen_all._Context(
-                compiler_root=base.compiler_root,
-                repo_root=base.repo_root,
-                plugin_root=base.plugin_root,
-                codex_overlays=[overlay],
-            )
+            ctx = replace(regen_all._context(), codex_overlays=[overlay])
             inputs = {
                 label: (path, root)
                 for label, path, root in regen_all._distribution_inputs("codex", ctx)
@@ -238,13 +217,7 @@ class SourceDigestTest(unittest.TestCase):
     def test_overlay_missing_and_unsafe_references_fail_closed(self):
         with tempfile.TemporaryDirectory() as overlay:
             manifest_path, _paths = _write_overlay(overlay)
-            base = regen_all._context()
-            ctx = regen_all._Context(
-                compiler_root=base.compiler_root,
-                repo_root=base.repo_root,
-                plugin_root=base.plugin_root,
-                codex_overlays=[overlay],
-            )
+            ctx = replace(regen_all._context(), codex_overlays=[overlay])
             with open(manifest_path, encoding="utf-8") as fh:
                 original = json.load(fh)
             references = (
@@ -271,13 +244,7 @@ class SourceDigestTest(unittest.TestCase):
     def test_manifest_and_referenced_overlay_bytes_change_hash(self):
         with tempfile.TemporaryDirectory() as overlay:
             manifest_path, paths = _write_overlay(overlay)
-            base = regen_all._context()
-            ctx = regen_all._Context(
-                compiler_root=base.compiler_root,
-                repo_root=base.repo_root,
-                plugin_root=base.plugin_root,
-                codex_overlays=[overlay],
-            )
+            ctx = replace(regen_all._context(), codex_overlays=[overlay])
             baseline = provenance.source_sha256(
                 regen_all._distribution_inputs("codex", ctx)
             )
@@ -376,8 +343,11 @@ class SourceDigestTest(unittest.TestCase):
         ctx = regen_all._context()
         cases = (
             ("codex", "backend/codex", "# backend mutation\n"),
+            ("codex", "package/pi_builder", "\n# shared decoder comment\n"),
+            ("pi", "package/pi_builder", "\n# shared decoder comment\n"),
             ("pi", "package/pi_templates", "template mutation\n"),
             ("pi", "metadata/license", "license mutation\n"),
+            ("pi", "metadata/source_version", "\n"),
             ("codex", "base/plugin_metadata", "plugin metadata mutation\n"),
             ("codex", "base/init_template", "init mutation\n"),
             ("codex", "base/schema/overlay", "schema mutation\n"),
@@ -415,13 +385,8 @@ class SourceDigestTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="provenance-plugin-controls-") as root:
             base = regen_all._context()
             plugin = os.path.join(root, "plugin")
-            shutil.copytree(base.plugin_root, plugin)
-            ctx = regen_all._Context(
-                compiler_root=base.compiler_root,
-                repo_root=root,
-                plugin_root=plugin,
-                codex_overlays=[],
-            )
+            shutil.copytree(base.plugin_root, plugin, ignore=shutil.ignore_patterns(".task-lease.regex"))
+            ctx = replace(base, repo_root=root, plugin_root=plugin, codex_overlays=[])
             before_hashes = {
                 channel: provenance.source_sha256(
                     regen_all._distribution_inputs(channel, ctx)
@@ -470,13 +435,7 @@ class SourceDigestTest(unittest.TestCase):
             overlay = os.path.join(root, "overlay")
             os.makedirs(overlay)
             _write_overlay(overlay)
-            base = regen_all._context()
-            ctx = regen_all._Context(
-                compiler_root=base.compiler_root,
-                repo_root=root,
-                plugin_root=base.plugin_root,
-                codex_overlays=[overlay],
-            )
+            ctx = replace(regen_all._context(), repo_root=root, codex_overlays=[overlay])
             dest = os.path.join(root, "codex")
             before_hash = provenance.source_sha256(
                 regen_all._distribution_inputs("codex", ctx)
@@ -502,13 +461,7 @@ class SourceDigestTest(unittest.TestCase):
 class DistributionProvenanceTest(unittest.TestCase):
     def test_each_distribution_records_a_distinct_source_and_exact_artifact_tree(self):
         with tempfile.TemporaryDirectory() as repo:
-            base = regen_all._context()
-            ctx = regen_all._Context(
-                compiler_root=base.compiler_root,
-                repo_root=repo,
-                plugin_root=base.plugin_root,
-                codex_overlays=list(base.codex_overlays),
-            )
+            ctx = replace(regen_all._context(), repo_root=repo)
             records = {}
             for channel in ("codex", "pi"):
                 art = next(item for item in regen_all.REGISTRY if item.name == channel)
@@ -516,6 +469,8 @@ class DistributionProvenanceTest(unittest.TestCase):
                 art.builder(dest, ctx)
                 with open(os.path.join(dest, "PROVENANCE.json"), encoding="utf-8") as fh:
                     records[channel] = json.load(fh)
+                self.assertEqual(records[channel]["channel_version"], ctx.release_version)
+                self.assertEqual(records[channel]["compiler_version"], "0.1.0")
                 self.assertTrue(provenance.artifacts_match(dest, records[channel]))
                 self.assertTrue(records[channel]["artifact_inventory"])
                 self.assertEqual(len(records[channel]["artifact_sha256"]), 64)
@@ -665,22 +620,160 @@ class ArtifactDigestTest(unittest.TestCase):
 
 class ChannelVersionTest(unittest.TestCase):
     def test_codex_and_pi_consume_one_authoritative_version(self):
-        from system2_compiler.channel_version import CHANNEL_VERSION
-        from system2_compiler.backends import codex
-        import build_pi_package
+        source = regen_all._context()
+        expected = Path(source.repo_root, "VERSION").read_text(encoding="utf-8").strip()
+        other = "4.5.6" if expected != "4.5.6" else "4.5.7"
+        with tempfile.TemporaryDirectory() as root:
+            plugin = Path(root, "override")
+            shutil.copytree(source.plugin_root, plugin, ignore=shutil.ignore_patterns(".task-lease.regex"))
+            manifest = Path(plugin, ".claude-plugin/plugin.json")
+            metadata = json.loads(manifest.read_bytes())
+            metadata["version"] = other
+            manifest.write_text(json.dumps(metadata), encoding="utf-8")
+            Path(root, "VERSION").write_text(other + "\n", encoding="utf-8")
+            before = _artifact_bytes(plugin)
+            with mock.patch.dict(os.environ, {"SYSTEM2_PLUGIN_ROOT": str(plugin)}):
+                ctx = replace(regen_all._context(), repo_root=root)
+            for channel, manifest_name in (
+                ("codex", ".codex-plugin/plugin.json"), ("pi", "package.json"),
+            ):
+                with self.subTest(channel=channel):
+                    dest = Path(root, "distributions", channel)
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with mock.patch.object(regen_all, "_context", return_value=ctx), \
+                            contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        self.assertEqual(regen_all.main(["--only", channel]), 0, stderr.getvalue())
+                        self.assertEqual(regen_all.main(["--check", "--only", channel]), 0, stderr.getvalue())
+                    self.assertIn(f"{channel}: fresh\n", stdout.getvalue())
+                    self.assertEqual(json.loads((dest / manifest_name).read_bytes())["version"], expected)
+                    copied = dest / "compiler/base/.claude-plugin/plugin.json"
+                    self.assertEqual(copied.read_bytes(), before[".claude-plugin/plugin.json"].replace(
+                        f'"version": "{other}"'.encode(), f'"version": "{expected}"'.encode(), 1,
+                    ))
+                    record = json.loads((dest / "PROVENANCE.json").read_bytes())
+                    self.assertEqual(record["channel_version"], expected)
+                    self.assertEqual(record["source_sha256"], provenance.source_sha256(
+                        regen_all._distribution_inputs(channel, ctx)
+                    ))
+            lock = Path(root, "distributions/codex/system2.codex.lock.json")
+            self.assertEqual(json.loads(lock.read_bytes())["codex_plugin_version"], expected)
+            self.assertFalse(Path(root, "distributions/pi/system2.pi.lock.json").exists())
+            self.assertEqual(_artifact_bytes(plugin), before)
 
-        self.assertEqual(CHANNEL_VERSION, "0.2.5")
-        self.assertEqual(codex._CODEX_PLUGIN_VERSION, CHANNEL_VERSION)
-        self.assertEqual(build_pi_package.PACKAGE_VERSION, CHANNEL_VERSION)
+    def test_release_readers_refuse_ambiguous_json_without_writing(self):
+        ctx = regen_all._context()
+        cases = (
+            ("duplicate", '{"label": 1, "label": 1}'),
+            ("constant", 'NaN'),
+            ("non-finite conversion", '1e999'),
+        )
+        for label, extra in cases:
+            with self.subTest(category=label):
+                metadata = '{"fixture": ' + extra + '}'
+                with mock.patch.object(Path, "read_text", return_value=metadata), \
+                        mock.patch.object(regen_all, "_require_file"), \
+                        mock.patch.object(regen_all, "_stamp_manifest_version") as stamp:
+                    for check in (False, True):
+                        with self.assertRaisesRegex(
+                            ValueError, r"^Invalid release metadata: \.claude-plugin/marketplace\.json$",
+                        ):
+                            regen_all._sync_repo_manifests(ctx, check=check)
+                    stamp.assert_not_called()
+                    for surface in (
+                        "system2.codex.lock.json", "system2.pi.lock.json", ".codex-plugin/plugin.json",
+                        "package.json", "compiler/base/.claude-plugin/plugin.json",
+                    ):
+                        with self.assertRaises(ValueError) as error:
+                            regen_all._read_release_json(surface, trusted_root=".", surface=surface)
+                        self.assertEqual(str(error.exception), f"Invalid release metadata: {surface}")
+                    with self.assertRaisesRegex(ValueError, r"^Invalid release metadata: PROVENANCE\.json$"):
+                        regen_all._provenance_equivalent(
+                            "PROVENANCE.json", "PROVENANCE.json",
+                            committed_trusted_root=".", regen_trusted_root=".",
+                        )
+
+                pi = regen_all.build_pi_package
+                template = '{"name": ' + json.dumps(pi.PACKAGE_NAME) + ', "fixture": ' + extra + '}'
+                no_write = AssertionError("malformed metadata reached a writer")
+                with mock.patch.object(pi, "_read_template", return_value=template), \
+                        mock.patch.object(pi.shutil, "rmtree", side_effect=no_write) as remove, \
+                        mock.patch.object(pi.os, "makedirs", side_effect=no_write) as create:
+                    with self.assertRaisesRegex(
+                        ValueError, r"^Invalid Pi package template: compiler/tools/templates/pi_package\.json$",
+                    ):
+                        pi.build("staging", "package")
+                    remove.assert_not_called()
+                    create.assert_not_called()
 
     def test_emitted_version_mismatch_is_a_hard_error(self):
-        with self.assertRaisesRegex(RuntimeError, "version mismatch"):
-            regen_all._require_channel_version("codex", "0.2.2")
-        with self.assertRaisesRegex(RuntimeError, "version mismatch"):
-            regen_all._require_channel_version("pi", "0.0.0")
-        import build_pi_package
-        with self.assertRaisesRegex(ValueError, "version mismatch"):
-            build_pi_package.build(self.id(), self.id(), "0.0.0")
+        from system2_compiler.backends import codex
+
+        ctx = regen_all._context()
+        other = "0.0.0" if ctx.release_version != "0.0.0" else "0.0.1"
+        build = regen_all.build_pi_package.build
+
+        def wrong_package(staging, dest, version):
+            build(staging, dest, version)
+            path = Path(dest, "package.json")
+            payload = json.loads(path.read_bytes())
+            path.write_text(json.dumps({**payload, "version": other}), encoding="utf-8")
+
+        cases = (
+            ("codex", codex.CodexBackend, "_lock_details", "codex_plugin_version", "system2.codex.lock.json"),
+            ("codex", codex, "_build_manifest", "version", ".codex-plugin/plugin.json"),
+            ("pi", regen_all.PiBackend, "_lock_details", "pi_package_version", "system2.pi.lock.json"),
+            ("pi", regen_all.build_pi_package, "build", None, "package.json"),
+        )
+        for channel, owner, member, field, surface in cases:
+            with self.subTest(surface=surface), tempfile.TemporaryDirectory() as root:
+                patch = (mock.patch.object(owner, member, return_value={field: other})
+                         if field else mock.patch.object(owner, member, wrong_package))
+                stderr = io.StringIO()
+                with patch, mock.patch.object(regen_all, "_context", return_value=replace(ctx, repo_root=root)), \
+                        contextlib.redirect_stderr(stderr):
+                    self.assertEqual(regen_all.main(["--only", channel]), 1)
+                self.assertEqual(stderr.getvalue(), f"Release preparation failed: Channel version mismatch: {surface}\n")
+                self.assertFalse(Path(root, "distributions", channel, "PROVENANCE.json").exists())
+        with self.assertRaisesRegex(ValueError, r"^Pi package version mismatch: package\.json$"):
+            build(self.id(), self.id(), other)
+
+    def test_generated_doctor_uses_selected_base_and_preserves_diagnostic_priority(self):
+        ctx = regen_all._context()
+        with tempfile.TemporaryDirectory() as root:
+            base = Path(root, "base")
+            shutil.copytree(ctx.plugin_root, base, ignore=shutil.ignore_patterns(".task-lease.regex"))
+            manifest = base / ".claude-plugin/plugin.json"
+            metadata = json.loads(manifest.read_bytes())
+            for backend_type in (regen_all.CodexBackend, regen_all.PiBackend):
+                with self.subTest(channel=backend_type.name):
+                    project = Path(root, backend_type.name)
+                    project.mkdir()
+                    (project / "VERSION").write_text("9.9.9\n", encoding="utf-8")
+                    backend = backend_type(base_path=str(base), compose_fn=regen_all.ir.compose, workspace=True)
+                    report = backend.doctor(str(project))
+                    self.assertEqual((report.status, report.system2_version), (
+                        "no_lock", {"installed": "", "locked": ""},
+                    ))
+
+                    manifest.write_text(json.dumps({**metadata, "version": "4.5.6"}), encoding="utf-8")
+                    graph = regen_all.ir.compose(str(base), [], str(project)).graph
+                    self.assertIsNotNone(graph)
+                    backend.emit(graph, str(project))
+                    self.assertEqual(backend.doctor(str(project)).status, "ok")
+
+                    manifest.write_text(json.dumps({**metadata, "version": "4.5.7"}), encoding="utf-8")
+                    report = backend.doctor(str(project))
+                    self.assertEqual(report.status, "stale_base", report.details)
+                    self.assertEqual(report.system2_version, {"installed": "4.5.7", "locked": "4.5.6"})
+                    report = backend_type(workspace=True).doctor(str(project))
+                    self.assertEqual(report.status, "ok", report.details)
+                    self.assertEqual(report.system2_version, {"installed": "unknown", "locked": "4.5.6"})
+
+                    lock = json.loads(Path(backend.lock_path(str(project))).read_bytes())
+                    (project / lock["ownership"]["artifacts"][0]["path"]).unlink()
+                    report = backend.doctor(str(project))
+                    self.assertEqual(report.status, "broken", report.details)
+                    self.assertNotIn("stale_base", [detail["kind"] for detail in report.details])
 
     def test_swapped_channel_generator_inputs_are_detectable(self):
         ctx = regen_all._context()

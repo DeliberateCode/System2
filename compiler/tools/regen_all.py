@@ -5,14 +5,16 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import sys
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Callable, List, Optional
 
-_TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
+_TOOLS_DIR = os.path.dirname(os.path.realpath(__file__))
 _COMPILER_ROOT = os.path.dirname(_TOOLS_DIR)
 _REPO_ROOT = os.path.dirname(_COMPILER_ROOT)
 
@@ -30,7 +32,7 @@ from system2_compiler.ir import build as ir_build  # noqa: E402
 from system2_compiler.ir import manifest as ir_manifest  # noqa: E402
 from system2_compiler.backends.codex import CodexBackend  # noqa: E402
 from system2_compiler.backends.pi import PiBackend  # noqa: E402
-from system2_compiler.channel_version import CHANNEL_VERSION  # noqa: E402
+from system2_compiler.channel_version import _read_source_version  # noqa: E402
 
 __all__ = [
     "REGISTRY",
@@ -61,6 +63,12 @@ _WALK_EXCLUDE_DIRS = frozenset(
 # Empty overlays keep the committed Codex distribution portable across machines.
 _CODEX_OVERLAY_RELPATHS: tuple = ()
 
+_REPO_MANIFESTS = (
+    (".claude-plugin/marketplace.json", "system2"),
+    ("plugin/.claude-plugin/plugin.json", "system2"),
+    ("package.json", build_pi_package.PACKAGE_NAME),
+)
+
 
 @dataclass(frozen=True)
 class _Context:
@@ -68,17 +76,28 @@ class _Context:
     repo_root: str
     plugin_root: str
     codex_overlays: List[str]
+    release_version: str
 
 
-def _context() -> _Context:
+def _context(*, needs_release: bool = True) -> _Context:
     plugin_root = os.environ.get("SYSTEM2_PLUGIN_ROOT") or os.path.join(
         _REPO_ROOT, "plugin"
     )
+    release_version = ""  # The code-only bundle does not use a release version.
+    if needs_release:
+        try:
+            _require_file(
+                os.path.join(_REPO_ROOT, "VERSION"), "source VERSION", trusted_root=_REPO_ROOT,
+            )
+        except (OSError, ValueError):
+            raise ValueError("Cannot read source VERSION: expected a regular file") from None
+        release_version = _read_source_version(Path(_REPO_ROOT))
     return _Context(
         compiler_root=_COMPILER_ROOT,
         repo_root=_REPO_ROOT,
         plugin_root=os.path.abspath(plugin_root),
         codex_overlays=[os.path.join(_REPO_ROOT, r) for r in _CODEX_OVERLAY_RELPATHS],
+        release_version=release_version,
     )
 
 
@@ -199,6 +218,10 @@ def _bundle_channel_compiler(dest: str, channel: str, ctx: _Context) -> None:
         path = os.path.join(root, "base", os.path.relpath(source, ctx.plugin_root))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         shutil.copyfile(source, path)
+    base_manifest = os.path.join(root, "base", ".claude-plugin", "plugin.json")
+    surface = "compiler/base/.claude-plugin/plugin.json"
+    metadata = _read_release_json(base_manifest, trusted_root=dest, surface=surface)
+    _stamp_manifest_version(base_manifest, metadata, metadata, ctx.release_version, surface=surface)
     template = _channel_compiler_template(ctx)
     _require_file(template, "bundled compiler entry point", trusted_root=ctx.compiler_root)
     with open(template, encoding="utf-8") as stream:
@@ -217,7 +240,12 @@ def _distribution_inputs(channel: str, ctx: _Context):
     inputs = _plugin_graph_inputs(ctx) + [
         ("package/compiler", package_root, ctx.compiler_root),
         ("package/entrypoint", _channel_compiler_template(ctx), ctx.compiler_root),
+        # Both channels use the release metadata decoder in the Pi builder.
+        ("package/pi_builder", os.path.join(
+            ctx.compiler_root, "tools", "build_pi_package.py"
+        ), ctx.compiler_root),
         ("metadata/license", os.path.join(_REPO_ROOT, "LICENSE"), _REPO_ROOT),
+        ("metadata/source_version", os.path.join(_REPO_ROOT, "VERSION"), _REPO_ROOT),
         ("lowering/ir", os.path.join(package_root, "ir"), ctx.compiler_root),
         ("lowering/system2_compiler_init", os.path.join(
             package_root, "__init__.py"
@@ -268,9 +296,6 @@ def _distribution_inputs(channel: str, ctx: _Context):
             ("backend/capabilities/pi", os.path.join(
                 backend_root, "capabilities", "pi.json"
             ), ctx.compiler_root),
-            ("package/pi_builder", os.path.join(
-                ctx.compiler_root, "tools", "build_pi_package.py"
-            ), ctx.compiler_root),
             ("package/pi_templates", os.path.join(
                 ctx.compiler_root, "tools", "templates"
             ), ctx.compiler_root),
@@ -280,13 +305,26 @@ def _distribution_inputs(channel: str, ctx: _Context):
     return inputs
 
 
-def _require_channel_version(channel: str, emitted_version: str) -> None:
+def _require_channel_version(surface: str, emitted_version: object, expected: str) -> None:
     """Reject generated channel metadata that diverges from the authority."""
-    if emitted_version != CHANNEL_VERSION:
-        raise RuntimeError(
-            f"{channel} channel version mismatch: emitted {emitted_version!r}, "
-            f"expected {CHANNEL_VERSION!r}"
-        )
+    if emitted_version != expected:
+        raise ValueError(f"Channel version mismatch: {surface}")
+
+
+def _compose_release(ctx: _Context, overlays: List[str], dest: str, channel: str) -> ir.System2Graph:
+    surface = ".claude-plugin/plugin.json"
+    _read_release_json(
+        os.path.join(ctx.plugin_root, surface), trusted_root=ctx.plugin_root, surface=surface,
+    )
+    result = ir.compose(ctx.plugin_root, overlays, dest)
+    graph = result.graph
+    if graph is None:
+        raise ValueError(f"{channel} compose refused")
+    if graph.system2_version == "unknown":
+        raise ValueError(f"{channel} release requires valid base plugin metadata")
+    if graph.system2_version != ctx.release_version:
+        graph = replace(graph, system2_version=ctx.release_version)
+    return graph
 
 
 def _build_codex(dest_abs: str, ctx: _Context) -> None:
@@ -295,45 +333,44 @@ def _build_codex(dest_abs: str, ctx: _Context) -> None:
         shutil.rmtree(dest_abs)
     os.makedirs(dest_abs, exist_ok=True)
 
-    result = ir.compose(ctx.plugin_root, list(ctx.codex_overlays), dest_abs)
-    if result.graph is None:
-        raise RuntimeError(f"codex compose refused: {result.errors!r}")
-    CodexBackend(overlay_sources=list(ctx.codex_overlays)).emit(result.graph, dest_abs)
+    graph = _compose_release(ctx, ctx.codex_overlays, dest_abs, "codex")
+    backend = CodexBackend(overlay_sources=ctx.codex_overlays)
+    backend.emit(graph, dest_abs)
+    surface = "system2.codex.lock.json"
+    lock = _read_release_json(backend.lock_path(dest_abs), trusted_root=dest_abs, surface=surface)
+    _require_channel_version(surface, lock.get(backend.version_key), ctx.release_version)
+    surface = ".codex-plugin/plugin.json"
+    manifest = _read_release_json(os.path.join(dest_abs, surface), trusted_root=dest_abs, surface=surface)
+    _require_channel_version(surface, manifest.get("version"), ctx.release_version)
     _bundle_channel_compiler(dest_abs, "codex", ctx)
-
-    manifest = _read_json(
-        os.path.join(dest_abs, ".codex-plugin", "plugin.json"),
-        trusted_root=dest_abs,
-    )
-    emitted_version = str(manifest.get("version", ""))
-    _require_channel_version("codex", emitted_version)
     _provenance.write_provenance(
         dest_abs,
         inputs=_distribution_inputs("codex", ctx),
         generator=GENERATOR,
-        channel_version=emitted_version,
+        channel_version=ctx.release_version,
         compiler_root=ctx.compiler_root,
     )
+
+
 def _build_pi(dest_abs: str, ctx: _Context) -> None:
     """Regenerate the Pi package + PROVENANCE.json."""
     with tempfile.TemporaryDirectory(prefix="pi-emit-") as staging:
-        result = ir.compose(ctx.plugin_root, [], staging)
-        if result.graph is None:
-            raise RuntimeError(f"pi compose refused: {result.errors!r}")
-        PiBackend(overlay_sources=[]).emit(result.graph, staging)
-        build_pi_package.build(staging, dest_abs, build_pi_package.PACKAGE_VERSION)
+        graph = _compose_release(ctx, [], staging, "pi")
+        backend = PiBackend()
+        backend.emit(graph, staging)
+        surface = "system2.pi.lock.json"
+        lock = _read_release_json(backend.lock_path(staging), trusted_root=staging, surface=surface)
+        _require_channel_version(surface, lock.get(backend.version_key), ctx.release_version)
+        build_pi_package.build(staging, dest_abs, ctx.release_version)
+    surface = "package.json"
+    package = _read_release_json(os.path.join(dest_abs, surface), trusted_root=dest_abs, surface=surface)
+    _require_channel_version(surface, package.get("version"), ctx.release_version)
     _bundle_channel_compiler(dest_abs, "pi", ctx)
-
-    package = _read_json(
-        os.path.join(dest_abs, "package.json"), trusted_root=dest_abs
-    )
-    emitted_version = str(package.get("version", ""))
-    _require_channel_version("pi", emitted_version)
     _provenance.write_provenance(
         dest_abs,
         inputs=_distribution_inputs("pi", ctx),
         generator=GENERATOR,
-        channel_version=emitted_version,
+        channel_version=ctx.release_version,
         compiler_root=ctx.compiler_root,
     )
 
@@ -367,7 +404,87 @@ def _read_json(path: str, *, trusted_root=None) -> dict:
     trusted_root = os.path.abspath(trusted_root or os.path.dirname(path))
     _require_file(path, "JSON file", trusted_root=trusted_root)
     with open(path, "r", encoding="utf-8") as fh:
-        return json.load(fh)
+        payload = json.load(fh)
+    if not isinstance(payload, dict):
+        raise ValueError("Expected a JSON object")
+    return payload
+
+
+def _read_release_json(path: str, *, trusted_root: str, surface: str) -> dict:
+    try:
+        _require_file(path, "release metadata", trusted_root=trusted_root)
+        return build_pi_package._decode_release_json(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        raise ValueError(f"Invalid release metadata: {surface}") from None
+
+
+def _stamp_manifest_version(path: str, payload: dict, entry: dict, version: str, *, surface: str) -> None:
+    if not isinstance(entry.get("version"), str):
+        raise ValueError(f"Invalid release version field: {surface}")
+    if entry["version"] == version:
+        return
+    entry["version"] = version
+    # Reparse the edit to verify that only the structurally selected field changed.
+    try:
+        text = Path(path).read_bytes().decode("utf-8")
+        decoder = json.JSONDecoder()
+        for token in re.finditer(r'"(?:[^"\\]|\\.)*"', text):
+            if json.loads(token.group()) != "version":
+                continue
+            separator = re.match(r'\s*:\s*(?=")', text[token.end():])
+            if separator is None:
+                continue
+            start = token.end() + separator.end()
+            _, end = decoder.raw_decode(text, start)
+            updated = text[:start] + json.dumps(version) + text[end:]
+            if build_pi_package._decode_release_json(updated) == payload:
+                break
+        else:
+            raise ValueError
+    except (OSError, ValueError, RecursionError):
+        raise ValueError(f"Cannot validate manifest edit: {surface}") from None
+
+    try:
+        mode = os.lstat(path).st_mode
+        if not stat.S_ISREG(mode):
+            raise ValueError
+        with tempfile.NamedTemporaryFile(dir=os.path.dirname(path), delete=False) as stream:
+            temp = Path(stream.name)
+            try:
+                stream.write(updated.encode("utf-8"))
+                stream.close()
+                os.chmod(temp, mode & 0o777)
+                os.replace(temp, path)
+            finally:
+                temp.unlink(missing_ok=True)
+    except (OSError, ValueError):
+        raise ValueError(f"Cannot replace release manifest: {surface}") from None
+
+
+def _sync_repo_manifests(ctx: _Context, *, check: bool) -> None:
+    updates = []
+    for relative, identity in _REPO_MANIFESTS:
+        path = os.path.join(ctx.repo_root, relative)
+        payload = _read_release_json(path, trusted_root=ctx.repo_root, surface=relative)
+        entry = payload
+        if relative == ".claude-plugin/marketplace.json":
+            plugins = payload.get("plugins")
+            if not isinstance(plugins, list) or not all(isinstance(item, dict) for item in plugins):
+                raise ValueError(f"Invalid plugin list in {relative}")
+            entries = [item for item in plugins if item.get("name") == identity]
+            if len(entries) != 1 or entries[0].get("source") != "./plugin":
+                raise ValueError(f"Invalid System2 entry identity in {relative}")
+            entry = entries[0]
+        elif entry.get("name") != identity:
+            raise ValueError(f"Invalid release manifest identity: {relative}")
+        if not isinstance(entry.get("version"), str):
+            raise ValueError(f"Invalid release version field: {relative}")
+        if entry["version"] != ctx.release_version:
+            if check:
+                raise ValueError(stale_message(relative))
+            updates.append((path, payload, entry, relative))
+    for path, payload, entry, relative in updates:
+        _stamp_manifest_version(path, payload, entry, ctx.release_version, surface=relative)
 
 
 # check tree comparison
@@ -466,18 +583,12 @@ def _provenance_equivalent(
     regen_trusted_root: str,
 ) -> bool:
     """Compare two provenance JSON files field-wise, ignoring volatile breadcrumbs."""
-    try:
-        a = _read_json(committed_path, trusted_root=committed_trusted_root)
-        b = _read_json(regen_path, trusted_root=regen_trusted_root)
-    except (OSError, json.JSONDecodeError):
-        return _bytes_equal(
-            committed_path,
-            regen_path,
-            a_trusted_root=committed_trusted_root,
-            b_trusted_root=regen_trusted_root,
-        )
-    if not isinstance(a, dict) or not isinstance(b, dict):
-        return False
+    a = _read_release_json(
+        committed_path, trusted_root=committed_trusted_root, surface=_provenance.PROVENANCE_FILENAME,
+    )
+    b = _read_release_json(
+        regen_path, trusted_root=regen_trusted_root, surface=_provenance.PROVENANCE_FILENAME,
+    )
     strip = lambda d: {k: v for k, v in d.items() if k not in IGNORED_PROVENANCE_FIELDS}
     return strip(a) == strip(b)
 
@@ -533,6 +644,79 @@ def _trees_match(
 
 # Drivers
 
+def _preflight(selected: List[_Artifact], ctx: _Context, *, sync_manifests: bool) -> None:
+    """Validate registered write locations before manifest sync or any builder runs."""
+    try:
+        root = Path(ctx.repo_root).resolve(strict=True)
+        root_info = Path(ctx.repo_root).lstat()
+        if not stat.S_ISDIR(root_info.st_mode):
+            raise ValueError
+        root_chain = {(info.st_dev, info.st_ino) for info in (
+            root_info, *(parent.stat() for parent in root.parents),
+        )}
+    except (OSError, ValueError, RuntimeError):
+        raise ValueError("Invalid release layout: output root") from None
+
+    alternate_roots = set()
+    alternate_ancestors = set()
+    inputs = []
+    if any(not art.bundle_oracle for art in selected):
+        inputs = [("plugin input", ctx.plugin_root)] + [
+            ("Codex overlay input", path) for path in ctx.codex_overlays
+        ]
+    for surface, source in inputs:
+        try:
+            canonical_info = None
+            if surface == "plugin input":
+                try:
+                    canonical_info = (root / "plugin").lstat()
+                except FileNotFoundError:
+                    pass
+            physical = Path(source).resolve(strict=True)
+            info = physical.stat()
+            if not stat.S_ISDIR(info.st_mode):
+                raise ValueError
+            if (canonical_info is not None and stat.S_ISDIR(canonical_info.st_mode)
+                    and os.path.samestat(canonical_info, info)):
+                continue
+            alternate_roots.add((info.st_dev, info.st_ino))
+            for parent in physical.parents:
+                info = parent.stat()
+                alternate_ancestors.add((info.st_dev, info.st_ino))
+        except (OSError, ValueError, RuntimeError):
+            raise ValueError(f"Invalid release layout: {surface}") from None
+
+    destinations = [(Path(art.dest_rel, art.content_rel), stat.S_ISDIR) for art in selected]
+    if sync_manifests:
+        destinations.extend((Path(relative), stat.S_ISREG) for relative, _ in _REPO_MANIFESTS)
+    for relative, leaf_type in destinations:
+        try:
+            if relative.is_absolute() or not relative.parts or ".." in relative.parts:
+                raise ValueError
+            current = root
+            # Compare directory identities as well as validating the physical walk;
+            # alternate inputs need not use the same spelling as the checkout.
+            if root_chain & alternate_roots:
+                raise ValueError
+            for index, component in enumerate(relative.parts, 1):
+                current /= component
+                is_leaf = index == len(relative.parts)
+                try:
+                    info = current.lstat()
+                except FileNotFoundError:
+                    if leaf_type is stat.S_ISREG:
+                        raise
+                    break  # Only directory destinations may have an absent suffix.
+                predicate = leaf_type if is_leaf else stat.S_ISDIR
+                identity = (info.st_dev, info.st_ino)
+                if (not predicate(info.st_mode) or info.st_dev != root_info.st_dev
+                        or identity in alternate_roots
+                        or (is_leaf and identity in alternate_ancestors)):
+                    raise ValueError
+        except (OSError, ValueError):
+            raise ValueError(f"Unsafe release destination: {relative.as_posix()}") from None
+
+
 def _regen(selected: List[_Artifact], ctx: _Context) -> int:
     for art in selected:
         dest_abs = os.path.join(ctx.repo_root, art.dest_rel)
@@ -554,21 +738,14 @@ def _bundle_is_fresh(ctx: _Context, committed_root: str) -> bool:
     return rc == 0
 
 
-def _check(selected: List[_Artifact], ctx: _Context, explicit: bool) -> int:
+def _check(selected: List[_Artifact], ctx: _Context) -> int:
     for art in selected:
         committed_root = os.path.join(ctx.repo_root, art.dest_rel, art.content_rel)
         if not _is_regular_directory(
             committed_root, trusted_root=ctx.repo_root
         ):
-            if explicit:
-                sys.stderr.write(
-                    f"{art.name}: no committed tree at {art.dest_rel} yet\n"
-                )
-                return 1
-            sys.stdout.write(
-                f"skip {art.name}: not yet committed at {art.dest_rel}\n"
-            )
-            continue
+            sys.stderr.write(f"{art.name}: no committed tree at {art.dest_rel} yet\n")
+            return 1
         if art.bundle_oracle:
             if not _bundle_is_fresh(ctx, committed_root):
                 sys.stderr.write(stale_message(art.name) + "\n")
@@ -580,17 +757,17 @@ def _check(selected: List[_Artifact], ctx: _Context, explicit: bool) -> int:
             art.builder(dest_abs, ctx)
             regen_root = os.path.join(dest_abs, art.content_rel)
             if (
-                not _provenance.artifacts_match(
-                    committed_root, trusted_root=ctx.repo_root
-                )
-                or not _provenance.artifacts_match(
-                    regen_root, trusted_root=tmp
-                )
-                or not _trees_match(
+                not _trees_match(
                     committed_root,
                     regen_root,
                     committed_trusted_root=ctx.repo_root,
                     regen_trusted_root=tmp,
+                )
+                or not _provenance.artifacts_match(
+                    committed_root, trusted_root=ctx.repo_root
+                )
+                or not _provenance.artifacts_match(
+                    regen_root, trusted_root=tmp
                 )
             ):
                 sys.stderr.write(stale_message(art.name) + "\n")
@@ -612,8 +789,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     parser.add_argument(
         "--check", action="store_true",
-        help="Regenerate each artifact to a temp dir and byte-diff vs the committed "
-             "tree; exit 1 on the first divergence (names the artifact + regen command).",
+        help="Check committed trees for freshness without writing them; without --only, "
+             "also check the repo release manifests.",
     )
     parser.add_argument(
         "--only", choices=[art.name for art in REGISTRY], default=None,
@@ -621,12 +798,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    ctx = _context()
     selected = _select(args.only)
-    explicit = args.only is not None
-    if args.check:
-        return _check(selected, ctx, explicit)
-    return _regen(selected, ctx)
+    try:
+        ctx = _context(needs_release=args.only != "bundle")
+        if not args.check:
+            _preflight(selected, ctx, sync_manifests=args.only is None)
+        if args.only is None:
+            _sync_repo_manifests(ctx, check=args.check)
+        return _check(selected, ctx) if args.check else _regen(selected, ctx)
+    except (OSError, ValueError) as exc:
+        sys.stderr.write(f"Release preparation failed: {exc}\n")
+        return 1
 
 
 if __name__ == "__main__":

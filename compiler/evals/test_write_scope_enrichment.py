@@ -82,15 +82,12 @@ class WriteScopeEnrichmentTest(unittest.TestCase):
             )
 
     def test_every_scope_compiles_and_is_single_line(self):
-        # The OR-joined scope must be one valid regex (no interior newline that
-        # `new RegExp` would turn the scope into an accidental deny-all.
+        # The projected scope is guidance.
         for name in _EXPECTED:
             scope = self.roles[name].write_scope
-            self.assertNotIn(
-                "\n", scope,
-                f"role {name!r} scope contains a newline — `new RegExp` would brick "
-                "it, which would make the generated lease deny every path",
-            )
+            self.assertNotIn("\n", scope, f"role {name!r} scope contains a newline")
+            if name in {"docs-release", "executor"}:
+                self.assertEqual(1, scope.count("(?#positive-scope)"))
             try:
                 re.compile("^(?:" + scope + ")")
             except re.error as exc:
@@ -129,19 +126,24 @@ class WriteScopeEnrichmentTest(unittest.TestCase):
             "requirements.txt",
             "Cargo.lock",
             "go.mod",
+            "fixtures/data.json",
+            "fixtures/system2.pi.lock.backup.json",
         ):
-            self.assertTrue(rx.match(in_path), in_path)
+            self.assertTrue(rx.match(in_path))
         for denied in (
             ".pi/settings.json",
             ".claude/settings.json",
             "system2.pi.lock.json",
+            "system2.codex.lock.json",
+            "fixtures/nested/system2.pi.lock.json",
+            "fixtures/nested/system2.codex.lock.json",
             ".git/config",
             "vendor/dependency.py",
             "dist/generated.js",
             "packages/client/dist/generated.js",
             "permission-boundaries.md",
         ):
-            self.assertIsNone(rx.match(denied), denied)
+            self.assertIsNone(rx.match(denied))
 
     def test_docs_release_covers_task_approved_markdown_but_not_protected_trees(self):
         scope = self.roles["docs-release"].write_scope
@@ -151,20 +153,28 @@ class WriteScopeEnrichmentTest(unittest.TestCase):
             "permission-boundaries.md",
             "guides/operators/runbook.md",
             "LICENSE.md",
+            "guides/operators/CLAUDE-draft.md",
+            "agents.md",
         ):
-            self.assertTrue(rx.match(in_path), in_path)
+            self.assertTrue(rx.match(in_path))
+        prefix = re.compile(scope.split("(?#positive-scope)")[0])
+        for data in ("data.json", "system2.pi.lock.json", "guides/system2.codex.lock.json"):
+            self.assertIsNotNone(prefix.match(data))
+            self.assertIsNone(rx.match(data))
         for denied in (
             ".pi/settings.json",
             ".claude/slop-catalog.md",
             "CLAUDE.md",
             "AGENTS.md",
+            "guides/operators/CLAUDE.md",
+            "guides/operators/AGENTS.md",
             ".git/notes.md",
             "vendor/README.md",
             "dist/generated.md",
             "packages/client/dist/generated.md",
             "src/application.py",
         ):
-            self.assertIsNone(rx.match(denied), denied)
+            self.assertIsNone(rx.match(denied))
 
     def test_read_only_roles_have_empty_scope(self):
         for name in _READ_ONLY_ROLES:

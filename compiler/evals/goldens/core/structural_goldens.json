@@ -32,7 +32,7 @@
     },
     {
       "path": "evals/goldens/manifest_schemas.json",
-      "sha256": "ea3ddf6784b4b471bcc9433c417340d41c8fabebe469c76fe96842b63ddb8f8f"
+      "sha256": "939fc9b47d21b8a014182b1a44e9a02041e36e33bbd30cd816490c2fcfb8257f"
     },
     {
       "path": "evals/goldens/prohibited_patterns.json",

@@ -5,9 +5,13 @@ import inspect
 import io
 import json
 import os
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest import mock
 
 from system2_compiler import cli, ir
@@ -127,6 +131,113 @@ class GraphProvenanceTest(unittest.TestCase):
             second = second_graph.to_json(indent=2)
             self.assertEqual(first, second)
             self.assertEqual(json.loads(first)["overlay_sources"], list(sources))
+
+
+class ReleaseVersionTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="release-version-")
+        self.addCleanup(temp.cleanup)
+        scratch = Path(temp.name)
+        repo = Path(__file__).resolve().parents[2]
+        self.archive = scratch / "archive"
+        for name in ("compiler", "plugin", "evals/fixtures/test-overlay"):
+            shutil.copytree(
+                repo / name, self.archive / name,
+                ignore=shutil.ignore_patterns("__pycache__", "_system2_compiler", ".task-lease.regex"),
+            )
+        shutil.copyfile(repo / "CLAUDE.md", self.archive / "CLAUDE.md")
+        self.base = self.archive / "plugin"
+        self.authority = self.archive / "VERSION"
+        self.version = "9.8.7-rc.1+fixture"
+        self.authority.write_text(f"  {self.version}\n", encoding="utf-8")
+        self.overlay = self.archive / "evals" / "fixtures" / "test-overlay"
+        self.project = scratch / "project"
+        self.project.mkdir()
+        (self.project / "VERSION").write_text("7.6.5\n", encoding="utf-8")
+
+    def _run(self, *args, script="from system2_compiler.cli import main; sys.exit(main())"):
+        return subprocess.run(
+            [sys.executable, "-I", "-B", "-c",
+             "import sys; sys.path.insert(0, sys.argv.pop(1))\n" + script,
+             str(self.archive / "compiler"), *map(str, args)],
+            cwd=self.project, capture_output=True, text=True, timeout=15,
+        )
+
+    def _assert_claude_version(self, base, version):
+        args = ("--target", "claude-code", "--base", base,
+                "--project", self.project, "--format", "json")
+        result = self._run("compile", *args, "--overlays", self.overlay)
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        lock = self.project / "spec" / "overlay-manifest.lock"
+        self.assertEqual(json.loads(lock.read_text(encoding="utf-8"))["system2_version"], version)
+
+        result = self._run("doctor", *args)
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["status"], "current")
+        self.assertEqual(report["system2_version"], {"installed": version, "locked": version})
+
+    def test_source_archive_uses_version_for_graph_lock_and_doctor(self):
+        manifest = self.base / ".claude-plugin" / "plugin.json"
+        original = manifest.read_bytes()
+        self.assertNotEqual(json.loads(original)["version"], self.version)
+        alias = self.archive / "base-alias"
+        alias.symlink_to(self.base, target_is_directory=True)
+        self._assert_claude_version(alias, self.version)
+        self.assertEqual(manifest.read_bytes(), original)
+
+        graph = self._run(self.base, self.overlay, self.project, script=(
+            "from system2_compiler.ir import compose\n"
+            "base, overlay, project = sys.argv[1:]\n"
+            "result = compose(base, [overlay], project)\n"
+            "assert result.graph is not None, result.errors\n"
+            "print(result.graph.system2_version)\n"
+        ))
+        self.assertEqual(graph.returncode, 0, graph.stderr)
+        self.assertEqual(graph.stdout.strip(), self.version)
+
+        manifest.unlink()
+        self._assert_claude_version(self.base, self.version)
+
+    def test_explicit_base_uses_only_its_manifest(self):
+        base = self.archive / "alternate"
+        shutil.copytree(self.base, base)
+        manifest = base / ".claude-plugin" / "plugin.json"
+        version = json.loads(manifest.read_bytes())["version"]
+        self._assert_claude_version(base, version)
+
+        manifest.unlink()
+        self._assert_claude_version(base, "unknown")
+        for metadata in (b"{", b"[]", b'{"version": 2}', b'{"version": "not-semver"}'):
+            with self.subTest(metadata=metadata):
+                manifest.write_bytes(metadata)
+                self._assert_claude_version(base, "unknown")
+
+    def test_invalid_or_missing_source_authority_refuses_without_writing(self):
+        before = _tree_bytes(self.project)
+        for contents, message in (
+            (b"1.2.3-01\n", "expected one valid SemVer"),
+            (b"1.2.3\n2.0.0\n", "expected one valid SemVer"),
+            (b"\xff\n", "Cannot read source VERSION"),
+            (None, "expected a regular file"),
+        ):
+            if contents is None:
+                self.authority.unlink()
+            else:
+                self.authority.write_bytes(contents)
+            for fmt in ("json", "text"):
+                args = ("--target", "claude-code", "--base", self.base,
+                        "--project", self.project, "--format", fmt)
+                for verb, extras in (("compile", ("--overlays", self.overlay)), ("doctor", ())):
+                    with self.subTest(contents=contents, format=fmt, verb=verb):
+                        result = self._run(verb, *args, *extras)
+                        _assert_cli_error(
+                            self, result.returncode, result.stdout, result.stderr, fmt, message,
+                        )
+                        if fmt == "json":
+                            keys = {"status", "errors", "report"} if verb == "compile" else {"status", "message"}
+                            self.assertEqual(set(json.loads(result.stdout)), keys)
+                        self.assertEqual(_tree_bytes(self.project), before)
 
 
 class BackendProvenanceTest(unittest.TestCase):

@@ -28,6 +28,13 @@ _ROLE_EXCERPTS = {
         "## TDD Verification Loop",
         "bias toward small, reviewable changes and strong tests",
         "corrective requirement packet",
+        "Never hand-edit System2-generated `system2.pi.lock.json` or `system2.codex.lock.json` files "
+        "at any depth, even with an approved task lease; use the existing compiler workflows to "
+        "regenerate them when needed.",
+    ),
+    "docs-release": (
+        "Leave repository instructions and `AGENTS.md` files at any depth to the governance owner, "
+        "even with an approved task lease.",
     ),
     "test-engineer": (
         "Classify: flaky vs deterministic vs environment.",
