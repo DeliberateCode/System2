@@ -49,7 +49,8 @@ def _submitted_protection_view(path: str, workdir: str) -> str:
 def _path_views(path: str, workdir: str, resolved_workdir: str) -> tuple[list[str], list[str]]:
     if not path:
         raise ValueError
-    submitted = os.path.join(workdir, os.path.expanduser(path))
+    expanded = os.path.expanduser(path)
+    submitted = os.path.join(workdir, expanded)
     lexical = os.path.normpath(submitted)
 
     probe = submitted
@@ -68,7 +69,20 @@ def _path_views(path: str, workdir: str, resolved_workdir: str) -> tuple[list[st
         raise NotADirectoryError
     resolved = os.path.join(str(Path(probe).resolve(strict=True)), *reversed(missing))
 
-    protection = [_submitted_protection_view(path, workdir)]
+    # Linux and Darwin can spell the same root with two slashes. Leave the
+    # filesystem probe above on the original spelling and keep outside candidates unchanged.
+    if (
+        sys.platform in ("linux", "darwin")
+        and lexical.startswith("//")
+        and not workdir.startswith("//")
+        and os.path.samefile("/", "//")
+    ):
+        expanded = expanded[1:]
+        single_root = lexical[1:]
+        if single_root == workdir or single_root.startswith(workdir.rstrip(os.sep) + os.sep):
+            lexical = single_root
+
+    protection = [_submitted_protection_view(expanded, workdir)]
     for view, anchor in ((lexical, workdir), (resolved, resolved_workdir)):
         anchor_prefix = anchor.rstrip(os.sep) + os.sep
         if view == anchor:

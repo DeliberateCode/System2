@@ -906,14 +906,15 @@ def check_allowlist_regex_files_contain_valid_regex():
     )
 
 
-def _check_fixture_paths(workspace, policy, cases):
+def _check_fixture_paths(workspace, policy, cases, *, home=None):
     checker = REPO_ROOT / PLUGIN_DIR / "hooks" / "validate-file-paths.py"
     errors = []
     for label, paths, code, *diagnostics in cases:
         result = subprocess.run(
             [sys.executable, "-B", str(checker), str(policy)],
             cwd=workspace,
-            env={**os.environ, "HOME": str(workspace), "TOOL_INPUT": json.dumps(paths)},
+            env={**os.environ, "HOME": str(home if home is not None else workspace),
+                 "TOOL_INPUT": json.dumps(paths)},
             capture_output=True,
             text=True,
             timeout=10,
@@ -985,6 +986,69 @@ def check_standalone_stock_role_paths():
     record(
         "Security: Standalone stock role paths",
         f"Standalone stock role paths ({total} classifications)",
+        not errors,
+        "; ".join(errors),
+    )
+
+
+def check_standalone_workspace_prefix_equivalence():
+    """Equivalent prefixes preserve workspace scope and protection decisions."""
+    errors = []
+    total = 0
+    denial = "file path not allowed:"
+    lease_denial = "file path blocked by task lease:"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        home = root / "home"
+        workspace = home / "build" / "project"
+        note = workspace / "docs" / "note.md"
+        (note.parent / "dist").mkdir(parents=True)
+        note.touch()
+        (note.parent / "reference").symlink_to("dist", target_is_directory=True)
+        workspace.with_name("project-sibling").mkdir()
+        lease = root / ".task-lease.regex"
+
+        prefixes = [("home-relative", "~/build/project")]
+        if sys.platform in ("linux", "darwin") and all(
+            os.path.samefile(path, f"/{path}") for path in ("/", workspace, note)
+        ):
+            prefixes.append(("equivalent double-root", f"/{workspace}"))
+        ordinary = [("relative", "docs/note.md", 0), ("absolute", str(note), 0)]
+        ordinary.extend((label, f"{prefix}/docs/note.md", 0) for label, prefix in prefixes)
+
+        for role, name in (("docs-release", "AGENTS.md"), ("executor", "system2.pi.lock.json")):
+            policy = root / f"{role}.regex"
+            shutil.copyfile(REPO_ROOT / PLUGIN_DIR / "allowlists" / policy.name, policy)
+            protected = [
+                (f"{label} {kind}", f"{prefix}{suffix}", 1, denial)
+                for label, prefix in prefixes
+                for kind, suffix in (
+                    ("exact basename", f"/docs/{name}"),
+                    ("protected tree", "/docs/dist/note.md"),
+                    ("submitted parent context", "/docs/dist/../note.md"),
+                    ("resolved protected tree", "/docs/reference/note.md"),
+                    ("outside sibling", "-sibling/docs/note.md"),
+                )
+            ]
+            for context, patterns, cases in (
+                ("no lease", None, ordinary),
+                ("narrow lease", r"^docs/note\.md$", ordinary + [
+                    ("out of scope", "~/build/project/docs/other.md", 1, lease_denial),
+                ]),
+                ("absolute lease", re.escape(str(note)) + r"$", [
+                    ("no cross-form match", "~/build/project/docs/note.md", 1, lease_denial),
+                ]),
+                ("unrestricted lease", r"^.*$", protected),
+            ):
+                if patterns is not None:
+                    lease.write_text(patterns, encoding="utf-8")
+                errors.extend(f"{role}, {context}: {label}"
+                              for label in _check_fixture_paths(workspace, policy, cases, home=home))
+                total += len(cases)
+            lease.unlink()
+    record(
+        "Security: Standalone workspace prefix equivalence",
+        f"Standalone workspace prefix equivalence ({total} classifications)",
         not errors,
         "; ".join(errors),
     )
@@ -2518,6 +2582,7 @@ ALL_EVALS = [
     check_safety_instruction_present_in_claude_md_and_template,
     check_allowlist_regex_files_contain_valid_regex,
     check_standalone_stock_role_paths,
+    check_standalone_workspace_prefix_equivalence,
     check_standalone_stock_role_protection_views,
     check_standalone_role_lease_decisions,
     check_overlay_hook_security_catches_process_execution_and_dynamic_imports,
