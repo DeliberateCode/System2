@@ -607,27 +607,16 @@ export function applyWorkflowPatch(
   nowIso: string,
 ): { ok: true; state: WorkflowState } | { ok: false; error: string } {
   const next = cloneWorkflowState(prev);
-  let switchedObjective = false;
 
   if (patch.objectiveId !== undefined) {
     const newId = patch.objectiveId.trim();
-    if (newId && newId !== next.objectiveId) {
-      if (next.objectiveId) {
-        // Switching to a distinct objective clears prior authorization, tasks, pause/stall state, and budget.
-        switchedObjective = true;
-        next.authorization = undefined;
-        next.tasks = [];
-        next.pauseReason = undefined;
-        next.stallReason = undefined;
-        next.status = "awaiting_approval";
-        next.budget = {
-          noProgressCount: 0,
-          maxNoProgress: DEFAULT_MAX_NO_PROGRESS,
-          totalInterventions: 0,
-          maxTotalInterventions: DEFAULT_MAX_TOTAL_INTERVENTIONS,
-          lastProgressFingerprint: "",
-        };
-      }
+    if (newId && next.active && next.objectiveId && newId !== next.objectiveId) {
+      return {
+        ok: false,
+        error: `Cannot switch objectiveId from '${next.objectiveId}' to '${newId}' inside an active workflow; start a new workflow with /system2.`,
+      };
+    }
+    if (newId) {
       next.objectiveId = newId;
     }
   }
@@ -679,6 +668,18 @@ export function applyWorkflowPatch(
         return {
           ok: false,
           error: `Cannot narrow previously authorized task '${id}' without new user authorization provenance.`,
+        };
+      }
+      if (
+        existing &&
+        isTaskWithinAuthorization(existing, priorAuthorization) &&
+        (item.status === "skipped" || item.status === "deferred") &&
+        existing.status !== item.status &&
+        !hasNewAuthorization
+      ) {
+        return {
+          ok: false,
+          error: `Cannot mark authorized task '${id}' as '${item.status}' without new user authorization provenance.`,
         };
       }
       if (existing?.authorized === false && item.authorized === true && !hasNewAuthorization) {
@@ -747,7 +748,6 @@ export function applyWorkflowPatch(
   if (patch.status !== undefined) {
     if (
       prev.status === "stalled" &&
-      !switchedObjective &&
       patch.status !== "stalled" &&
       patch.status !== "inactive"
     ) {
@@ -862,7 +862,7 @@ export function classifyUserInput(rawText: string): UserInputClassification {
     /\b(?:pause|stop|halt|cancel|abort)\s+(?:here|now|for\s+now|the\s+workflow|the\s+run|execution|work|after\s+this)\b/.test(
       lower,
     ) ||
-    /\b(?:hold\s+on|hold\s+off|wait\s+here)\b/.test(lower) ||
+    /\b(?:hold\s+on|wait\s+here)\b/.test(lower) ||
     /\b(?:and|then)\s+(?:pause|stop|halt|abort)(?:\s*(?:$|now\b|here\b|for\s+now\b|this\b|the\s+(?:workflow|run|task|tasks|work|execution)\b|[.!?,]))/.test(
       lower,
     );

@@ -187,8 +187,6 @@ const WorkflowStateToolParams = Type.Object({
   pauseReason: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   stallReason: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   lastAttemptedAction: Type.Optional(Type.String()),
-  maxNoProgress: Type.Optional(Type.Number()),
-  maxTotalInterventions: Type.Optional(Type.Number()),
 });
 
 export default function (pi: ExtensionAPI) {
@@ -324,8 +322,6 @@ export default function (pi: ExtensionAPI) {
         pauseReason: params.pauseReason,
         stallReason: params.stallReason,
         lastAttemptedAction: params.lastAttemptedAction,
-        maxNoProgress: params.maxNoProgress,
-        maxTotalInterventions: params.maxTotalInterventions,
       };
 
       const applied = applyWorkflowPatch(state, patch, branch, new Date().toISOString());

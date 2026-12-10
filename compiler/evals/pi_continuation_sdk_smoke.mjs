@@ -301,7 +301,6 @@ async function createTestSession(options = {}) {
                 objectiveId: "obj-stall",
                 objective: "Finish TASK-010",
                 status: "executing",
-                maxNoProgress: 2,
                 authorization: {
                   source: "user_message",
                   reference: "latest",
@@ -692,7 +691,6 @@ async function createTestSession(options = {}) {
               arguments: {
                 action: "update",
                 active: true,
-                objectiveId: "obj-first",
                 objective: "First objective",
                 status: "executing",
                 authorization: {
@@ -749,7 +747,6 @@ async function createTestSession(options = {}) {
                 objectiveId: "obj-bash-spin",
                 objective: "Finish TASK-010",
                 status: "executing",
-                maxNoProgress: 2,
                 authorization: {
                   source: "user_message",
                   reference: "latest",

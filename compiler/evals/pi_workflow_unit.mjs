@@ -512,17 +512,34 @@ function evalBoundary(state, overrides = {}) {
   assert.equal(addedDefault.state.tasks.find((t) => t.id === "TASK-NOTE").authorized, false);
   assert.deepEqual(analyzeTaskGraph(addedDefault.state).runnableTasks.map((t) => t.id), ["TASK-010"]);
 
-  // Switching objectiveId clears prior authorization, tasks, and budget so old approval never carries over.
+  // Reject skipping or deferring an authorized task without new user authorization provenance.
+  const skippedUnauthorized = applyWorkflowPatch(
+    state,
+    { tasks: [{ id: "TASK-010", status: "skipped" }] },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(skippedUnauthorized.ok, false);
+  assert.match(skippedUnauthorized.error, /Cannot mark authorized task 'TASK-010' as 'skipped'/);
+
+  const deferredUnauthorized = applyWorkflowPatch(
+    state,
+    { tasks: [{ id: "TASK-010", status: "deferred" }] },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(deferredUnauthorized.ok, false);
+  assert.match(deferredUnauthorized.error, /Cannot mark authorized task 'TASK-010' as 'deferred'/);
+
+  // Reject switching objectiveId inside an active workflow (only /system2 starts a new objective).
   const switched = applyWorkflowPatch(
     state,
     { objectiveId: "obj-second", objective: "Second task" },
     BASE_BRANCH,
     NOW,
   );
-  assert.equal(switched.ok, true);
-  assert.equal(switched.state.authorization, undefined);
-  assert.deepEqual(switched.state.tasks, []);
-  assert.equal(switched.state.status, "awaiting_approval");
+  assert.equal(switched.ok, false);
+  assert.match(switched.error, /Cannot switch objectiveId/);
 
   // Model cannot self-unstall using reference: "latest" without a new user message after the stall entry.
   const stalled = { ...state, status: "stalled", stallReason: "no_material_progress" };
@@ -548,6 +565,9 @@ function evalBoundary(state, overrides = {}) {
   const technicalStatus = classifyUserInput("status? also check the cancel button and stop icon");
   assert.equal(technicalStatus.isStatusRequest, true);
   assert.equal(technicalStatus.isExplicitStopOrPause, false);
+
+  const holdOffTask = classifyUserInput("status? hold off on the migration task until tomorrow");
+  assert.equal(holdOffTask.isExplicitStopOrPause, false);
 
   const imperativeStop = classifyUserInput("stop");
   assert.equal(imperativeStop.isExplicitStopOrPause, true);
