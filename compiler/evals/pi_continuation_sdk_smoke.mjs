@@ -27,7 +27,18 @@ assert.ok(entry && packageRoot && scratch, "Usage: node pi_continuation_sdk_smok
 const piMod = await import(pathToFileURL(entry).href);
 const { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } = piMod;
 const req = createRequire(entry);
-const aiEntry = pathToFileURL(path.resolve(path.dirname(entry), "../../pi-ai/dist/index.js")).href;
+function resolveSiblingOrNestedPackageEntry(fromFile, pkgName, relDist = "dist/index.js") {
+  let dir = path.dirname(path.resolve(fromFile));
+  while (true) {
+    const candidate = path.join(dir, "node_modules", ...pkgName.split("/"), relDist);
+    if (fs.existsSync(candidate)) return pathToFileURL(candidate).href;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  throw new Error(`Could not locate ${pkgName}/${relDist} relative to ${fromFile}`);
+}
+const aiEntry = resolveSiblingOrNestedPackageEntry(entry, "@earendil-works/pi-ai");
 const coreEntry = new URL("./dist/index.js", pathToFileURL(req.resolve("@earendil-works/pi-agent-core/package.json"))).href;
 const { createAssistantMessageEventStream } = await import(aiEntry);
 const { runToolCall } = await import(coreEntry);
