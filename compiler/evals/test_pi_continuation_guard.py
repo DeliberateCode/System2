@@ -49,7 +49,7 @@ class PiContinuationGuardTest(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertIn("all 16 behavioral scenarios", result.stdout)
+        self.assertIn("all 19 behavioral scenarios", result.stdout)
 
     def test_pi_subagent_distribution_contains_runtime_modules_and_preserves_upstream_pin(self):
         for rel in ("index.ts", "workflow.ts", "diagnostics.ts", "upstream/index.ts", "upstream/agents.ts"):

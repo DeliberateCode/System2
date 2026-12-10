@@ -165,6 +165,12 @@ All three harnesses can preview and apply extra project rules (overlays) and swi
 
 See [Overlays and profiles](docs/overlays.md).
 
+## Shared cross-language quality checks
+
+System2 ships a shared quality policy and execution CLI (`system2 quality`) supporting Python and TypeScript repositories out of the box, with extensible language adapters, tiered verification (`fast`, `task`, `deep`), advisory cross-language `ast-grep` structural rules, identity-aware baselines, evidence freshness checks, and optional mutation-testing integrations (`StrykerJS`, `mutmut`).
+
+See [Shared Cross-Language Quality Checks](docs/quality.md).
+
 ## Engineering behavior
 
 ### Clear communication

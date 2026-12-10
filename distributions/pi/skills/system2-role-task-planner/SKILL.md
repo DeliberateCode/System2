@@ -50,7 +50,7 @@ Planning rules:
   * Goal
   * Files/areas expected to change (best guess; note uncertainty)
   * Steps (concrete)
-  * Verification (commands/tests; reference repository instructions; do not guess)
+  * Verification (commands/tests and applicable shared quality tier `fast`/`task`/`deep`; reference repository instructions and `.system2/quality.json` when present; do not guess; schedule expensive `deep` checks such as mutation or broad coverage at appropriate milestones rather than after every edit, and do not turn routine quality checks into separate human approval gates)
   * Rollback / Backout note (when applicable)
   * Change budget: max_files, max_new_symbols (functions, classes, exports), interface_policy (none / extend-only / breaking with approval)
   * Write lease (write_lease): a list of file path patterns (regex-per-line format matching the repository's regex-per-line path-pattern convention) that the executor is expected to modify during that task. Patterns should be anchored (e.g., `^src/auth/token\.py$`). Be conservative: include files the executor will likely edit, plus immediately adjacent test files. Patterns that are too broad defeat the purpose of lease enforcement. This field is optional for backward compatibility; tasks without it fall back to the default executor write scope.

@@ -217,6 +217,17 @@ Corrective iteration cap:
 - After **3** corrective cycles without convergence (i.e., each cycle introduces new regressions or fails to resolve the original ones), halt and escalate to user gate with a summary of what was attempted and why it is not converging.
 - Do not reset the counter unless the user explicitly approves a scope change or the verification suite passes cleanly.
 
+## Shared Quality Policy
+
+Use the repository's authoritative quality tooling through the shared contract (`.system2/quality.json`, or discovered native configuration when absent) and the documented `system2 quality` entry point (`discover`, `check`, `fix`, `baseline`, `verify-freshness`). Keep native tool configs authoritative; do not duplicate thresholds or rule lists across files.
+
+- **Invocation tiers**: run `fast` checks (format check, lint, typecheck, fast structural checks) during implementation; run `task` checks (required tests, integration, generated-artifact checks) for task verification; run `deep` checks (explicitly selected mutation testing, broader coverage, behavioral evals) only when scoped or at milestones.
+- **Check vs fix**: `check` is strictly read-only and must never rewrite files; `fix` is explicit, executes fixers sequentially within write-ownership boundaries, records modified files, and re-runs check-only verification.
+- **Required vs advisory**: established required checks gate task acceptance; heuristic structural rules are advisory by default, never auto-delete code, and never create a separate human approval gate when resolved in review.
+- **Truthful evidence and freshness**: distinguish `passed`, `failed`, `errored`, `not_run`, `unavailable`, and `not_applicable`. Missing tools, timeouts, malformed reports, interruptions, or skipped required checks never pass. Re-verify if relevant code, working-tree diffs, or configs change after verification.
+- **Baselines and waivers**: separate `pre_existing`, `introduced`, `resolved`, and `environmental_or_flaky` findings by finding identity (not raw counts). Pre-existing failing checks remain failed checks even when acceptance permits baseline debt, and waivers remain explicit.
+- **Workflow continuation**: a passing quality check or completed task lets the lead continue to the next authorized runnable task; routine required-check failures enter bounded in-scope correction; an unavailable required check blocks only dependent work while independent authorized tasks continue.
+
 ## Notes
 
 - Subagents cannot spawn other subagents. Use the main conversation to chain work.

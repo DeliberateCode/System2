@@ -227,6 +227,9 @@ def render_orchestrator_guidance(
         "evidence into the verification log.",
         "", *_workflow(ir).splitlines(),
     ])
+    quality_section = _template_section(ir, "Shared Quality Policy")
+    if quality_section:
+        lines.extend(["", *quality_section.splitlines()])
     lines.extend(_orchestrator_overlays(ir, skill_ref))
     return lines
 

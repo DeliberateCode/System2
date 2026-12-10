@@ -7,6 +7,29 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-09
+
+### Added
+
+- Shared cross-language quality policy contract (`.system2/quality.json` + JSON schema at `compiler/system2_compiler/quality/schemas/quality-policy.schema.json`) that references authoritative native repository configs without duplicating thresholds or rule lists.
+- Stdlib-only, Python `>=3.8`-compatible `system2 quality` CLI (`discover`, `check`, `fix`, `baseline`, `verify-freshness`) packaged into `system2-compiler`, the Claude Code plugin (`plugin/scripts/quality.py` + vendored `_system2_compiler`), and the Codex and Pi distributions (`distributions/{codex,pi}/compiler/run.py quality`).
+- Extensible `LanguageAdapter` registry with working **Python** (`ruff`, `black`, `mypy`, `pyright`, `pytest`, `unittest`, `coverage.py`, `mutmut`) and **TypeScript** (`package.json` scripts, monorepo `workspaces`, lockfile package-manager preservation, project-context `tsc --noEmit -p tsconfig.json`, `eslint`, `biome`, `prettier`, `node --test`, `StrykerJS`) adapters.
+- Explicit check-only vs sequential `fix` execution (non-format fixers ordered before formatters per `write_conflict_group`, capturing modified files and re-running check-only verification), tiered scopes (`fast`, `task`, `deep`), and independent optional profile disabling (`--disable-profile` / `disabled_profiles`).
+- Thin `ast-grep` integration (`structural:ast-grep`) and packaged cross-language advisory rule pack (`S2Q001` empty error handlers, `S2Q002` vacuous literal assertions, `S2Q003` thin forwarding helpers across Python and TypeScript) plus thin report normalizers for `StrykerJS` and `mutmut` and a temp-file `coverage.py` helper preserving statement vs branch metrics.
+- Strict 6-state check normalization (`passed`, `failed`, `errored`, `not_run`, `unavailable`, `not_applicable`), working-tree-aware evidence freshness (`git_head`, `git_dirty`, `tracked_diff_sha256`, `untracked_files_sha256`, `watched_files_sha256`, `policy_sha256`), identity-aware multiset baseline comparison (detecting same-count finding swaps while keeping pre-existing failed checks visibly `failed`), and explicit waivers.
+- Representative Python and TypeScript consuming fixtures (`compiler/evals/fixtures/quality_consumers/`), behavioral and packaging test suites (`compiler/evals/test_quality_core.py`, `compiler/evals/test_quality_consumers.py`), quality-workflow lifecycle scenarios in `compiler/evals/pi_workflow_unit.mjs`, documentation (`docs/quality.md`), and CI coverage in `.github/workflows/ci.yml`.
+
+### Changed
+
+- Added a canonical **Shared Quality Policy** section to `CLAUDE.md` and `plugin/skills/init/SKILL.md` (projected into Codex and Pi orchestrators) and integrated role-specific quality responsibilities into `repo-governor`, `executor`, `test-engineer`, `code-reviewer`, `task-planner`, `design-architect`, and `eval-engineer` without adding new roles or relaxing existing allowlists.
+- Updated Claude Code's `plugin/hooks/type-checker.py` PostToolUse hook to resolve the nearest `tsconfig.json` and local `node_modules/.bin/tsc` (`tsc --noEmit -p <tsconfig.json>`) instead of passing isolated `.ts` filenames.
+
+### Fixed
+
+- Tightened Pi workflow task-graph dependency evaluation (`compiler/tools/templates/pi_subagents/workflow.ts`) so a `done` prerequisite with `verificationStatus` `"pending"` or `"failed"` does not unlock downstream dependent tasks until verification passes.
+
+**Verification limits:** Core evals (`60/60`), root evals (`257/257`), compiler unit/integration tests (`337/337` on Python 3.12, plus `22/22` quality tests on Python 3.9.6), golden drivers, and artifact freshness guards passed. Live tool execution was exercised with `ruff 0.15.21`, `tsc 5.9.3`, `node v24.11.1 --test`, and `unittest` against the Python and TypeScript fixtures (including packaged Claude, Codex, and Pi runners outside the source checkout). Optional external binaries not installed offline in this environment (`mypy`, `pyright`, `eslint`, `biome`, `prettier`, `coverage.py` CLI, `ast-grep`, `mutmut`, `stryker`) were validated via discovery, parser, and `unavailable`/`not_applicable` tests; live LLM agent runs (`pi_live_continuation_eval.mjs`) were not executed offline.
+
 ## [1.2.2] - 2026-12-09
 
 ### Fixed

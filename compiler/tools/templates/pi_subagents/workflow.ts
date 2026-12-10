@@ -529,7 +529,12 @@ export function analyzeTaskGraph(state: WorkflowState): TaskGraphAnalysis {
     const prereqsSatisfied = task.dependsOn.every((depId) => {
       const dep = byId.get(depId);
       if (!dep) return false;
-      return dep.status === "done" || dep.status === "skipped";
+      if (dep.status === "skipped") return true;
+      return (
+        dep.status === "done" &&
+        dep.verificationStatus !== "pending" &&
+        dep.verificationStatus !== "failed"
+      );
     });
     if (prereqsSatisfied) {
       runnableTasks.push(task);

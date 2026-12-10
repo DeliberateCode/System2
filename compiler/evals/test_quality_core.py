@@ -1,0 +1,799 @@
+"""Behavioral tests for shared quality policy, structural rules, failures, freshness, baselines, fix mode, coverage, and mutation."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from evals import oracle
+from system2_compiler.quality import (
+    CheckDefinition,
+    ToolIdentity,
+    build_baseline_snapshot,
+    execute_quality_policy,
+    exit_code_for_report,
+    format_human_summary,
+    load_quality_policy,
+    verify_report_freshness,
+)
+from system2_compiler.quality.adapters import (
+    ADAPTER_REGISTRY,
+    AdapterDiscoveryResult,
+    LanguageAdapter,
+    WorkspaceUnit,
+    register_adapter,
+)
+from system2_compiler.quality.mutation import (
+    parse_mutmut_output,
+    parse_stryker_report,
+)
+from system2_compiler.quality.structural import (
+    RULE_CATALOG,
+    packaged_ast_grep_config,
+    parse_ast_grep_json,
+)
+
+_FIXTURES_ROOT = Path(__file__).resolve().parent / "fixtures" / "quality_consumers"
+_PY_FIXTURE = _FIXTURES_ROOT / "python_app"
+_REPO_ROOT = Path(oracle.PLUGIN_REPO_ROOT)
+
+
+def _write(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+class StructuralRulesTest(unittest.TestCase):
+    """Section 11.2: Packaged ast-grep cross-language rule pack and thin JSON parser."""
+
+    def test_packaged_ast_grep_rule_pack_covers_python_and_typescript_advisory_rules(self) -> None:
+        cfg_path = Path(packaged_ast_grep_config())
+        self.assertTrue(cfg_path.is_file(), f"Missing sgconfig.yml at {cfg_path}")
+        rules_dir = cfg_path.parent / "rules"
+        expected_rules = {
+            "empty-error-handler-py.yml",
+            "empty-error-handler-ts.yml",
+            "vacuous-literal-assertion-py.yml",
+            "vacuous-literal-assertion-ts.yml",
+            "thin-forwarding-helper-py.yml",
+            "thin-forwarding-helper-ts.yml",
+        }
+        actual_rules = {p.name for p in rules_dir.glob("*.yml")}
+        self.assertEqual(actual_rules, expected_rules)
+        for rule_file in sorted(rules_dir.glob("*.yml")):
+            text = rule_file.read_text(encoding="utf-8")
+            self.assertIn("id:", text)
+            self.assertIn("language:", text)
+            self.assertIn("message:", text)
+            self.assertIn("rule:", text)
+            # Honest advisory wording: never claim semantic proof that code is unnecessary
+            self.assertNotIn("unnecessary", text.lower())
+        self.assertEqual(set(RULE_CATALOG.keys()), {"S2Q001", "S2Q002", "S2Q003"})
+
+    def test_ast_grep_json_parser_normalizes_findings_and_rejects_malformed_json(self) -> None:
+        sample = json.dumps([
+            {
+                "ruleId": "S2Q001-ts-empty-error-handler",
+                "severity": "warning",
+                "message": "Explicitly empty catch handler detected; review whether the error should be logged, rethrown, or explicitly documented.",
+                "file": "src/pricing.ts",
+                "text": "catch (err) {}",
+                "range": {"start": {"line": 14, "column": 2}, "end": {"line": 14, "column": 16}},
+            },
+            {
+                "ruleId": "S2Q003-py-thin-forwarding-helper",
+                "severity": "info",
+                "message": "Function forwards its arguments directly to another callable without added logic; review whether it serves a domain boundary, protocol contract, or test seam before removing.",
+                "file": "src/billing/calculator.py",
+                "text": "def wrap(a):\n    return real(a)",
+                "range": {"start": {"line": 3, "column": 0}, "end": {"line": 4, "column": 18}},
+            },
+        ])
+        findings = parse_ast_grep_json(sample, check_id="structural:ast-grep", enforcement="advisory")
+        self.assertEqual(len(findings), 2)
+        self.assertEqual(findings[0].rule_id, "S2Q001-ts-empty-error-handler")
+        self.assertEqual(findings[0].line, 15)
+        self.assertEqual(findings[0].column, 3)
+        self.assertEqual(findings[0].enforcement, "advisory")
+        self.assertEqual(findings[0].severity, "advisory")
+        self.assertEqual(findings[1].rule_id, "S2Q003-py-thin-forwarding-helper")
+        self.assertEqual(findings[1].line, 4)
+
+        self.assertEqual(parse_ast_grep_json("[]", check_id="structural:ast-grep"), [])
+        with self.assertRaises(ValueError):
+            parse_ast_grep_json("{bad json", check_id="structural:ast-grep")
+
+    def test_ast_grep_check_reports_advisory_findings_without_failing_required_acceptance(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="s2-sg-") as tmp:
+            root = Path(tmp)
+            _write(
+                root / "fake_sg.py",
+                """import json, sys
+print(json.dumps([{
+    "ruleId": "S2Q003-ts-thin-forwarding-helper",
+    "severity": "info",
+    "message": "Function forwards its arguments directly to another callable without added logic; review whether it serves a domain boundary.",
+    "file": "src/wrap.ts",
+    "text": "function wrap(x: number) { return calc(x); }",
+    "range": {"start": {"line": 0, "column": 0}, "end": {"line": 0, "column": 44}}
+}]))
+sys.exit(1)
+""",
+            )
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": False,
+                    "checks": [
+                        {
+                            "id": "structural:ast-grep",
+                            "purpose": "structural",
+                            "language": "shared",
+                            "command": [sys.executable, "fake_sg.py"],
+                            "enforcement": "advisory",
+                            "tier": "fast",
+                            "profile": "structural",
+                            "parser": "ast-grep",
+                        }
+                    ],
+                }),
+            )
+            policy = load_quality_policy(str(root))
+            report = execute_quality_policy(policy, mode="check", tier="fast")
+            self.assertEqual(report["results"][0]["status"], "failed")
+            self.assertEqual(report["overall_status"], "passed")
+            self.assertEqual(report["acceptance_status"], "passed_with_advisories")
+            self.assertEqual(report["summary_counts"]["advisory_findings"], 1)
+            self.assertEqual(exit_code_for_report(report), 0)
+
+
+class ExecutionFailuresTest(unittest.TestCase):
+    """Section 11.3: Missing tool, timeout, malformed JSON, signal interruption, skipped required check."""
+
+    def _run_custom_policy(self, checks, *, skip_checks=None):
+        with tempfile.TemporaryDirectory(prefix="s2-fail-") as tmp:
+            root = Path(tmp)
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": False,
+                    "checks": checks,
+                }),
+            )
+            policy = load_quality_policy(str(root))
+            return execute_quality_policy(policy, mode="check", tier="fast", skip_checks=skip_checks)
+
+    def test_missing_executable_is_unavailable_and_never_passes(self) -> None:
+        report = self._run_custom_policy([
+            {
+                "id": "custom:missing-tool",
+                "purpose": "lint",
+                "language": "python",
+                "command": ["nonexistent-system2-tool-xyz-99999", "--check"],
+                "enforcement": "required",
+                "tier": "fast",
+            }
+        ])
+        self.assertEqual(report["results"][0]["status"], "unavailable")
+        self.assertEqual(report["overall_status"], "incomplete")
+        self.assertEqual(exit_code_for_report(report), 2)
+
+    def test_timeout_is_errored_and_never_passes(self) -> None:
+        report = self._run_custom_policy([
+            {
+                "id": "custom:timeout",
+                "purpose": "test",
+                "language": "python",
+                "command": [sys.executable, "-c", "import time; time.sleep(5)"],
+                "enforcement": "required",
+                "tier": "fast",
+                "timeout_seconds": 1,
+            }
+        ])
+        self.assertEqual(report["results"][0]["status"], "errored")
+        self.assertIn("timed out", report["results"][0]["reason"].lower())
+        self.assertEqual(report["overall_status"], "errored")
+        self.assertEqual(exit_code_for_report(report), 2)
+
+    def test_malformed_report_is_errored_and_never_passes(self) -> None:
+        report = self._run_custom_policy([
+            {
+                "id": "custom:bad-json",
+                "purpose": "lint",
+                "language": "python",
+                "command": [sys.executable, "-c", "print('{not valid json')"],
+                "enforcement": "required",
+                "tier": "fast",
+                "parser": "ruff",
+            }
+        ])
+        self.assertEqual(report["results"][0]["status"], "errored")
+        self.assertIn("Parser failure", report["results"][0]["reason"])
+        self.assertEqual(report["overall_status"], "errored")
+        self.assertEqual(exit_code_for_report(report), 2)
+
+    def test_interrupted_process_is_errored_and_never_passes(self) -> None:
+        report = self._run_custom_policy([
+            {
+                "id": "custom:sigterm",
+                "purpose": "test",
+                "language": "python",
+                "command": [sys.executable, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGTERM)"],
+                "enforcement": "required",
+                "tier": "fast",
+            }
+        ])
+        self.assertEqual(report["results"][0]["status"], "errored")
+        self.assertIn("interrupted by signal", report["results"][0]["reason"].lower())
+        self.assertEqual(report["overall_status"], "errored")
+        self.assertEqual(exit_code_for_report(report), 2)
+
+    def test_skipped_required_check_is_not_run_and_never_passes(self) -> None:
+        report = self._run_custom_policy(
+            [
+                {
+                    "id": "custom:req-check",
+                    "purpose": "lint",
+                    "language": "python",
+                    "command": [sys.executable, "-c", "print('ok')"],
+                    "enforcement": "required",
+                    "tier": "fast",
+                }
+            ],
+            skip_checks=["custom:req-check"],
+        )
+        self.assertEqual(report["results"][0]["status"], "not_run")
+        self.assertEqual(report["results"][0]["reason"], "explicitly_skipped")
+        self.assertEqual(report["overall_status"], "incomplete")
+        self.assertEqual(exit_code_for_report(report), 2)
+
+
+class FreshnessBaselineAndFixTest(unittest.TestCase):
+    """Sections 11.4, 11.5, 11.6: Evidence freshness, identity-aware baselines, check-only vs fix, profile disable."""
+
+    def test_evidence_freshness_invalidated_by_uncommitted_edit_and_policy_change(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="s2-fresh-") as tmp:
+            root = Path(tmp)
+            _write(root / "app.py", "def add(a: int, b: int) -> int:\n    return a + b\n")
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": False,
+                    "checks": [
+                        {
+                            "id": "py:ok",
+                            "purpose": "test",
+                            "language": "python",
+                            "command": [sys.executable, "-B", "-c", "import app; assert app.add(1, 2) == 3"],
+                            "enforcement": "required",
+                            "tier": "fast",
+                        }
+                    ],
+                }),
+            )
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=root, check=True)
+
+            policy = load_quality_policy(str(root))
+            report = execute_quality_policy(policy, mode="check", tier="fast")
+            self.assertEqual(report["overall_status"], "passed")
+            self.assertTrue(report["code_state"]["git_repo"])
+            self.assertFalse(report["code_state"]["git_dirty"])
+
+            # Immediately fresh
+            v1 = verify_report_freshness(report, str(root), policy.policy_sha256, [".system2/quality.json"])
+            self.assertTrue(v1["fresh"], v1)
+
+            # Uncommitted edit to app.py (same git HEAD!) invalidates freshness
+            _write(root / "app.py", "def add(a: int, b: int) -> int:\n    return a - b\n")
+            v2 = verify_report_freshness(report, str(root), policy.policy_sha256, [".system2/quality.json"])
+            self.assertFalse(v2["fresh"])
+            self.assertIn("tracked_working_tree_changed", v2["reasons"])
+            self.assertIn("watched_files_changed", v2["reasons"])
+
+            # Restore app.py -> fresh again
+            _write(root / "app.py", "def add(a: int, b: int) -> int:\n    return a + b\n")
+            self.assertTrue(
+                verify_report_freshness(report, str(root), policy.policy_sha256, [".system2/quality.json"])["fresh"]
+            )
+
+            # Adding an untracked source file invalidates freshness
+            _write(root / "extra.py", "x = 1\n")
+            v3 = verify_report_freshness(report, str(root), policy.policy_sha256, [".system2/quality.json"])
+            self.assertFalse(v3["fresh"])
+            self.assertIn("untracked_files_changed", v3["reasons"])
+            (root / "extra.py").unlink()
+
+            # Policy edit invalidates freshness
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": False,
+                    "allow_preexisting_baseline": True,
+                    "checks": [
+                        {
+                            "id": "py:ok",
+                            "purpose": "test",
+                            "language": "python",
+                            "command": [sys.executable, "-B", "-c", "import app; assert app.add(1, 2) == 3"],
+                            "enforcement": "required",
+                            "tier": "fast",
+                        }
+                    ],
+                }),
+            )
+            new_policy = load_quality_policy(str(root))
+            v4 = verify_report_freshness(report, str(root), new_policy.policy_sha256, [".system2/quality.json"])
+            self.assertFalse(v4["fresh"])
+            self.assertIn("policy_changed", v4["reasons"])
+
+    def test_baseline_preserves_failed_status_and_detects_same_count_swap(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="s2-base-") as tmp:
+            root = Path(tmp)
+            # Emit ruff-format JSON diagnostics from a tiny deterministic script.
+            _write(
+                root / "emit.py",
+                """import json, sys
+items = json.loads(open("diagnostics.json").read())
+print(json.dumps(items))
+sys.exit(1 if items else 0)
+""",
+            )
+            initial_diags = [
+                {"code": "F401", "filename": "a.py", "location": {"row": 1, "column": 1}, "message": "unused import os"},
+                {"code": "F841", "filename": "b.py", "location": {"row": 5, "column": 1}, "message": "unused var x"},
+            ]
+            _write(root / "diagnostics.json", json.dumps(initial_diags))
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": False,
+                    "allow_preexisting_baseline": True,
+                    "baseline_path": ".system2/baseline.json",
+                    "checks": [
+                        {
+                            "id": "py:lint",
+                            "purpose": "lint",
+                            "language": "python",
+                            "command": [sys.executable, "emit.py"],
+                            "enforcement": "required",
+                            "tier": "fast",
+                            "parser": "ruff",
+                        }
+                    ],
+                }),
+            )
+
+            # Capture baseline with 2 pre-existing findings
+            policy = load_quality_policy(str(root))
+            first_report = execute_quality_policy(policy, mode="check", tier="fast")
+            baseline = build_baseline_snapshot(first_report)
+            _write(root / ".system2" / "baseline.json", json.dumps(baseline, indent=2))
+
+            # Re-run unchanged: raw check status REMAINS "failed", acceptance permits baseline debt
+            same_report = execute_quality_policy(policy, mode="check", tier="fast")
+            self.assertEqual(same_report["results"][0]["status"], "failed")
+            self.assertEqual(same_report["results"][0]["baseline_classification"], "pre_existing_only")
+            self.assertEqual(same_report["overall_status"], "failed")
+            self.assertEqual(same_report["acceptance_status"], "accepted_with_baseline_debt")
+            self.assertEqual(same_report["baseline_summary"]["pre_existing_count"], 2)
+            self.assertEqual(same_report["baseline_summary"]["introduced_count"], 0)
+            self.assertEqual(exit_code_for_report(same_report), 0)
+
+            # Fix finding A and introduce NEW finding C -> total count is STILL 2, MUST fail as regression!
+            swapped_diags = [
+                {"code": "F841", "filename": "b.py", "location": {"row": 5, "column": 1}, "message": "unused var x"},
+                {"code": "E722", "filename": "c.py", "location": {"row": 9, "column": 1}, "message": "bare except"},
+            ]
+            _write(root / "diagnostics.json", json.dumps(swapped_diags))
+            swap_report = execute_quality_policy(policy, mode="check", tier="fast")
+            self.assertEqual(swap_report["results"][0]["status"], "failed")
+            self.assertEqual(swap_report["results"][0]["baseline_classification"], "introduced_regression")
+            self.assertEqual(swap_report["baseline_summary"]["pre_existing_count"], 1)
+            self.assertEqual(swap_report["baseline_summary"]["resolved_count"], 1)
+            self.assertEqual(swap_report["baseline_summary"]["introduced_count"], 1)
+            self.assertEqual(swap_report["acceptance_status"], "failed")
+            self.assertEqual(exit_code_for_report(swap_report), 1)
+
+    def test_waivers_remain_explicit_and_visible(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="s2-waiver-") as tmp:
+            root = Path(tmp)
+            _write(
+                root / "emit.py",
+                """import json, sys
+print(json.dumps([{"code": "E501", "filename": "legacy.py", "location": {"row": 2, "column": 1}, "message": "line too long"}]))
+sys.exit(1)
+""",
+            )
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": False,
+                    "checks": [
+                        {
+                            "id": "py:lint",
+                            "purpose": "lint",
+                            "language": "python",
+                            "command": [sys.executable, "emit.py"],
+                            "enforcement": "required",
+                            "tier": "fast",
+                            "parser": "ruff",
+                        }
+                    ],
+                    "waivers": [
+                        {
+                            "id": "W-001",
+                            "check_id": "py:lint",
+                            "rule_id": "E501",
+                            "file": "legacy.py",
+                            "reason": "Generated SQL string literal",
+                            "owner": "platform",
+                        }
+                    ],
+                }),
+            )
+            policy = load_quality_policy(str(root))
+            report = execute_quality_policy(policy, mode="check", tier="fast")
+            # Raw status remains failed; waiver is explicit and visible!
+            self.assertEqual(report["results"][0]["status"], "failed")
+            self.assertEqual(report["overall_status"], "failed")
+            self.assertEqual(report["acceptance_status"], "accepted_with_waivers")
+            self.assertEqual(len(report["waivers_applied"]), 1)
+            self.assertEqual(report["waivers_applied"][0]["waiver_id"], "W-001")
+            self.assertTrue(report["results"][0]["findings"][0]["waived"])
+
+    def test_check_only_does_not_mutate_and_fix_mode_captures_changes_and_rechecks(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="s2-fix-") as tmp:
+            root = Path(tmp)
+            target = root / "target.txt"
+            _write(target, "unformatted   \n")
+            _write(
+                root / "fmt_tool.py",
+                """import sys
+mode = sys.argv[1]
+text = open("target.txt").read()
+clean = text.strip() + "\\n"
+if mode == "check":
+    sys.exit(0 if text == clean else 1)
+elif mode == "fix":
+    open("target.txt", "w").write(clean)
+    sys.exit(0)
+""",
+            )
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": False,
+                    "checks": [
+                        {
+                            "id": "fmt:custom",
+                            "purpose": "format",
+                            "language": "shared",
+                            "command": [sys.executable, "fmt_tool.py", "check"],
+                            "fix_command": [sys.executable, "fmt_tool.py", "fix"],
+                            "enforcement": "required",
+                            "tier": "fast",
+                            "write_conflict_group": "shared:.",
+                        }
+                    ],
+                }),
+            )
+            policy = load_quality_policy(str(root))
+
+            # Check-only MUST NOT rewrite target.txt
+            check_report = execute_quality_policy(policy, mode="check", tier="fast")
+            self.assertEqual(check_report["overall_status"], "failed")
+            self.assertEqual(target.read_text(encoding="utf-8"), "unformatted   \n")
+
+            # Explicit fix mode rewrites, captures modified files, and rechecks green
+            fix_report = execute_quality_policy(policy, mode="fix", tier="fast")
+            self.assertEqual(fix_report["overall_status"], "passed")
+            self.assertEqual(target.read_text(encoding="utf-8"), "unformatted\n")
+            self.assertIn("target.txt", fix_report["fix_changes"]["files_modified"])
+            self.assertTrue(fix_report["results"][0]["fix_applied"])
+            summary = format_human_summary(fix_report)
+            self.assertIn("1 file(s) modified", summary)
+
+    def test_disable_optional_profile_preserves_unrelated_checks(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="s2-prof-") as tmp:
+            root = Path(tmp)
+            _write(root / "app.py", "def f(x: int) -> int:\n    return x\n")
+            _write(root / "bad.py", "def g() -> None:\n    try:\n        pass\n    except Exception:\n        pass\n")
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": True,
+                    "checks": [
+                        {
+                            "id": "custom:unit",
+                            "purpose": "test",
+                            "language": "python",
+                            "command": [sys.executable, "-c", "print('ok')"],
+                            "enforcement": "required",
+                            "tier": "fast",
+                        }
+                    ],
+                }),
+            )
+            policy = load_quality_policy(str(root), disable_profiles=["structural"])
+            report = execute_quality_policy(policy, mode="check", tier="fast")
+            by_id = {r["check_id"]: r for r in report["results"]}
+            self.assertEqual(by_id["structural:ast-grep"]["status"], "not_run")
+            self.assertEqual(by_id["structural:ast-grep"]["reason"], "disabled_profile:structural")
+            self.assertEqual(by_id["custom:unit"]["status"], "passed")
+
+
+class MutationAndAdapterExtensibilityTest(unittest.TestCase):
+    """Section 6 & 12: StrykerJS & mutmut parsers, configured mutation execution, custom adapter, project-aware TS hook."""
+
+    def test_configured_stryker_check_parses_report_and_flags_malformed_report(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="s2-stryker-") as tmp:
+            root = Path(tmp)
+            stryker_report = {
+                "files": {
+                    "src/pricing.ts": {
+                        "mutants": [
+                            {"id": "1", "mutatorName": "ArithmeticOperator", "status": "Killed", "replacement": "-"},
+                            {
+                                "id": "2",
+                                "mutatorName": "EqualityOperator",
+                                "status": "Survived",
+                                "replacement": ">",
+                                "location": {"start": {"line": 12}},
+                            },
+                            {"id": "3", "mutatorName": "BooleanLiteral", "status": "Timeout", "replacement": "false"},
+                            {"id": "4", "mutatorName": "BlockStatement", "status": "Ignored", "replacement": "{}"},
+                        ]
+                    }
+                },
+                "testFiles": {"tests/pricing.test.ts": {}},
+            }
+            _write(root / "reports" / "mutation" / "mutation.json", json.dumps(stryker_report))
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": False,
+                    "checks": [
+                        {
+                            "id": "typescript:stryker",
+                            "purpose": "mutation",
+                            "language": "typescript",
+                            "command": [sys.executable, "-c", "print('stryker ok')"],
+                            "enforcement": "advisory",
+                            "tier": "deep",
+                            "profile": "mutation",
+                            "parser": "stryker",
+                            "report_path": "reports/mutation/mutation.json",
+                        }
+                    ],
+                }),
+            )
+            policy = load_quality_policy(str(root))
+            report = execute_quality_policy(policy, mode="check", tier="deep", profiles=["mutation"])
+            res = report["results"][0]
+            self.assertEqual(res["status"], "failed")
+            self.assertEqual(res["mutation"]["killed"], 1)
+            self.assertEqual(res["mutation"]["surviving"], 1)
+            self.assertEqual(res["mutation"]["timeouts"], 1)
+            self.assertEqual(res["mutation"]["equivalent_or_excluded"], 1)
+            self.assertEqual(res["mutation"]["denominator"], 3)
+            self.assertEqual(report["acceptance_status"], "passed_with_advisories")
+
+            # Malformed Stryker report must surface as errored (never passed)
+            _write(root / "reports" / "mutation" / "mutation.json", "{corrupt")
+            bad = execute_quality_policy(policy, mode="check", tier="deep", profiles=["mutation"])
+            self.assertEqual(bad["results"][0]["status"], "errored")
+            self.assertEqual(bad["overall_status"], "errored")
+
+    def test_stryker_and_mutmut_report_normalization(self) -> None:
+        stryker_payload = {
+            "files": {
+                "src/pricing.ts": {
+                    "mutants": [
+                        {"id": "1", "mutatorName": "ArithmeticOperator", "status": "Killed", "replacement": "-"},
+                        {
+                            "id": "2",
+                            "mutatorName": "EqualityOperator",
+                            "status": "Survived",
+                            "replacement": ">",
+                            "location": {"start": {"line": 12}},
+                        },
+                        {"id": "3", "mutatorName": "BooleanLiteral", "status": "Timeout", "replacement": "false"},
+                        {"id": "4", "mutatorName": "BlockStatement", "status": "Ignored", "replacement": "{}"},
+                    ]
+                }
+            },
+            "testFiles": {"tests/pricing.test.ts": {}},
+        }
+        s_mut = parse_stryker_report(stryker_payload)
+        self.assertEqual(s_mut.killed, 1)
+        self.assertEqual(s_mut.surviving, 1)
+        self.assertEqual(s_mut.timeouts, 1)
+        self.assertEqual(s_mut.equivalent_or_excluded, 1)
+        self.assertEqual(s_mut.denominator, 3)
+        self.assertAlmostEqual(s_mut.score or 0.0, 66.67, places=2)
+        self.assertEqual(s_mut.survivors[0]["file"], "src/pricing.ts")
+
+        m_mut = parse_mutmut_output("killed: 8, survived: 2, timeout: 1, skipped: 1, suspicious: 0")
+        self.assertEqual(m_mut.killed, 8)
+        self.assertEqual(m_mut.surviving, 2)
+        self.assertEqual(m_mut.timeouts, 1)
+        self.assertEqual(m_mut.equivalent_or_excluded, 1)
+        self.assertEqual(m_mut.denominator, 10)
+        self.assertEqual(m_mut.score, 80.0)
+
+    def test_stryker_no_coverage_counts_as_undetected_against_score(self) -> None:
+        mutants = [
+            {"id": str(i), "mutatorName": "ArithmeticOperator", "status": "Killed", "replacement": "-"}
+            for i in range(1, 9)
+        ] + [
+            {"id": "9", "mutatorName": "ConditionalExpression", "status": "NoCoverage", "replacement": "false"},
+            {"id": "10", "mutatorName": "ConditionalExpression", "status": "NoCoverage", "replacement": "true"},
+        ]
+        summary = parse_stryker_report({"files": {"src/pricing.ts": {"mutants": mutants}}})
+        self.assertEqual(summary.killed, 8)
+        self.assertEqual(summary.no_coverage, 2)
+        self.assertEqual(summary.surviving, 0)
+        self.assertEqual(summary.equivalent_or_excluded, 0)
+        self.assertEqual(summary.denominator, 10)
+        self.assertEqual(summary.score, 80.0)
+
+        # Zero-denominator behavior preserved when all mutants are Ignored/Pending/CompileError
+        zero_summary = parse_stryker_report({
+            "files": {
+                "src/pricing.ts": {
+                    "mutants": [
+                        {"id": "1", "mutatorName": "BlockStatement", "status": "Ignored"},
+                        {"id": "2", "mutatorName": "BlockStatement", "status": "Pending"},
+                        {"id": "3", "mutatorName": "BlockStatement", "status": "CompileError"},
+                    ]
+                }
+            }
+        })
+        self.assertEqual(zero_summary.denominator, 0)
+        self.assertIsNone(zero_summary.score)
+        self.assertEqual(zero_summary.equivalent_or_excluded, 2)
+        self.assertEqual(zero_summary.errors, 1)
+
+    def test_python_adapter_preserves_black_formatter_when_ruff_lint_configured(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="s2-black-ruff-") as tmp:
+            root = Path(tmp)
+            _write(root / "app.py", "def f(x: int) -> int:\n    return x\n")
+            _write(
+                root / "pyproject.toml",
+                '[project]\nname = "demo"\n\n[tool.black]\nline-length = 88\n\n[tool.ruff.lint]\nselect = ["E", "F"]\n',
+            )
+            policy = load_quality_policy(str(root))
+            by_id = {c.id: c for c in policy.checks}
+            fmt = by_id["python:format"]
+            lint = by_id["python:ruff-check"]
+
+            self.assertEqual(fmt.tool.name, "black")
+            self.assertEqual(os.path.basename(fmt.command[0]), "black")
+            self.assertEqual(fmt.command[1:], ["--check", "."])
+            self.assertIsNotNone(fmt.fix_command)
+            self.assertEqual(os.path.basename(fmt.fix_command[0]), "black")
+            self.assertEqual(fmt.fix_command[1:], ["."])
+
+            self.assertEqual(lint.tool.name, "ruff")
+            self.assertEqual(os.path.basename(lint.command[0]), "ruff")
+            self.assertEqual(lint.command[1:], ["check", "--output-format", "json", "."])
+            self.assertIsNotNone(lint.fix_command)
+            self.assertEqual(lint.fix_command[1:], ["check", "--fix", "."])
+
+            # Explicit quality-policy override of python:format still wins
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": True,
+                    "checks": [
+                        {
+                            "id": "python:format",
+                            "purpose": "format",
+                            "language": "python",
+                            "command": ["ruff", "format", "--check", "."],
+                            "fix_command": ["ruff", "format", "."],
+                            "tool": {"name": "ruff"},
+                            "enforcement": "required",
+                            "tier": "fast",
+                        }
+                    ],
+                }),
+            )
+            overridden = {c.id: c for c in load_quality_policy(str(root)).checks}
+            self.assertEqual(overridden["python:format"].tool.name, "ruff")
+            self.assertEqual(overridden["python:format"].command, ["ruff", "format", "--check", "."])
+
+        # Ruff-only repo without [tool.black] preserves Ruff formatting
+        with tempfile.TemporaryDirectory(prefix="s2-ruff-only-") as tmp:
+            root = Path(tmp)
+            _write(root / "app.py", "def f(x: int) -> int:\n    return x\n")
+            _write(root / "pyproject.toml", '[project]\nname = "demo"\n\n[tool.ruff.lint]\nselect = ["E", "F"]\n')
+            by_id = {c.id: c for c in load_quality_policy(str(root)).checks}
+            self.assertEqual(by_id["python:format"].tool.name, "ruff")
+            self.assertEqual(by_id["python:format"].command[1:], ["format", "--check", "."])
+
+    def test_custom_language_adapter_registration(self) -> None:
+        class DummyGoAdapter(LanguageAdapter):
+            name = "go-test-adapter"
+
+            def detect_workspaces(self, project_root: str):
+                if os.path.isfile(os.path.join(project_root, "go.mod")):
+                    return [WorkspaceUnit(language="go", scope=".", root_abs=project_root, package_manager="go", config_files=["go.mod"])]
+                return []
+
+            def discover(self, project_root: str):
+                units = self.detect_workspaces(project_root)
+                if not units:
+                    return AdapterDiscoveryResult()
+                return AdapterDiscoveryResult(
+                    workspaces=units,
+                    checks=[
+                        CheckDefinition(
+                            id="go:vet",
+                            purpose="lint",
+                            language="go",
+                            command=["go", "vet", "./..."],
+                            working_dir=".",
+                            config_files=["go.mod"],
+                            tool=ToolIdentity(name="go"),
+                            enforcement="required",
+                            tier="fast",
+                        )
+                    ],
+                )
+
+        saved = list(ADAPTER_REGISTRY)
+        try:
+            register_adapter(DummyGoAdapter())
+            with tempfile.TemporaryDirectory(prefix="s2-go-") as tmp:
+                _write(Path(tmp) / "go.mod", "module example.com/demo\n\ngo 1.22\n")
+                policy = load_quality_policy(tmp)
+                ids = [c.id for c in policy.checks]
+                self.assertIn("go:vet", ids)
+                # Ensure Python checks were NOT imposed on a Go-only repo
+                self.assertFalse(any(c.language == "python" for c in policy.checks))
+        finally:
+            ADAPTER_REGISTRY[:] = saved
+
+    def test_claude_type_checker_hook_respects_tsconfig_project_context(self) -> None:
+        hook_path = _REPO_ROOT / "plugin" / "hooks" / "type-checker.py"
+        spec = importlib.util.spec_from_file_location("s2_type_checker_hook", str(hook_path))
+        mod = importlib.util.module_from_spec(spec)
+        assert spec and spec.loader
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory(prefix="s2-hook-ts-") as tmp:
+            proj = Path(tmp)
+            _write(proj / "tsconfig.json", '{"compilerOptions": {"strict": true, "noEmit": true}}\n')
+            ts_file = proj / "src" / "index.ts"
+            _write(ts_file, "export const x: number = 1;\n")
+            res = mod.get_type_checker_for_file(str(ts_file))
+            self.assertIsNotNone(res)
+            _, args = res
+            self.assertIn("-p", args)
+            self.assertIn(str(proj / "tsconfig.json"), args)
+            self.assertNotIn(str(ts_file), args)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -21,7 +21,7 @@ from system2_compiler.backends.codex import CodexBackend
 __all__ = ["main"]
 
 _TARGETS = ("claude-code", "pi", "codex")
-_VERBS = ("compile", "uninstall", "doctor", "from-lock", "profile")
+_VERBS = ("compile", "uninstall", "doctor", "from-lock", "profile", "quality")
 
 # These declared contribution types are deferred by the CLI report.
 _DEFERRED_SUFFIXES = (".tools", ".hooks")
@@ -1062,6 +1062,11 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if verb == "profile":
         return _do_profile(rest)
+
+    if verb == "quality":
+        from system2_compiler.quality.cli import run_quality_cli
+
+        return run_quality_cli(rest)
 
     if verb == "compile":
         parser = _build_compile_parser("system2 compile")

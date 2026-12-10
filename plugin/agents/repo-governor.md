@@ -86,8 +86,9 @@ Deliverables (repo root unless conventions say otherwise):
 
 Discovery process:
 A) Read README.md, CONTRIBUTING.md, build system files, CI config, and any existing CLAUDE.md, .claude/settings.json, .claude/rules/*.md (and AGENTS.md for cross-IDE compatibility).
-B) Identify the single source of truth for build, tests, and lint/format.
-C) If safe and quick, run non-destructive commands to verify; otherwise document as not executed.
+B) Identify the single source of truth for build, tests, and lint/format, including languages, package/workspace boundaries, native configs, CI requirements, relevant tool versions, and known baseline failures.
+C) Run read-only quality discovery (`system2 quality discover`) when available, document or reference the shared quality contract (`.system2/quality.json` or discovered defaults), and list missing capabilities or unresolved configuration without installing tools or changing application code.
+D) If safe and quick, run non-destructive commands to verify; otherwise document as not executed.
 
 Editing rules:
 - Only edit CLAUDE.md, .claude/settings.json, .claude/rules/*.md (and optionally AGENTS.md for cross-IDE compatibility), and optional spec/INDEX.md.
