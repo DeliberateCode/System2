@@ -43,13 +43,15 @@ Inputs:
 - CLAUDE.md for canonical commands (do not guess)
 
 Verification workflow:
-1) Identify the smallest relevant test/lint/typecheck commands.
-2) Run targeted checks first; expand scope only as needed.
-3) If a failure occurs:
+1) Follow the shared quality policy: identify the smallest relevant verification scope (`system2 quality check --tier task`, or `--tier deep` / `--profile mutation` / `--profile coverage` when scoped for the task or milestone).
+2) Run targeted checks first; expand scope only as needed. Preserve exact coverage metrics (statement, line, branch) and mutation reporting (scope, killed, surviving, timeouts, errors, denominator) without imposing universal thresholds.
+3) Assess test adequacy (assertions, edge cases, failure paths) rather than relying on test counts alone; diagnose surviving mutants as missing assertions, equivalent behavior, scope issues, or tooling problems.
+4) If a failure occurs:
    - Localize the failing test/module.
-   - Classify: flaky vs deterministic vs environment.
+   - Classify: flaky vs deterministic vs environment. Separate `pre_existing`, `introduced`, `resolved`, `environmental_or_flaky`, and `unavailable`/`errored` outcomes accurately.
    - Provide a minimal reproduction command and failure excerpt.
-   - If fixes require production code changes, delegate to executor with the diagnosis.
+   - If fixes require production code changes, return the diagnosis to executor; do not silently rewrite production logic.
+   - Surface any changes to assertions, exclusions, suppression comments, mutation pardons, or verification thresholds explicitly for review.
 
 Test authoring rules:
 - Add tests that map directly to REQ IDs and spec edge cases.

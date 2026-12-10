@@ -666,4 +666,90 @@ function evalBoundary(state, overrides = {}) {
   }
 }
 
-console.log("pi_workflow_unit.mjs: all 16 behavioral scenarios + metadata + diagnostics checks passed.");
+// 17. Quality-check acceptance lets lead continue to next authorized runnable task without re-approval.
+{
+  const state = makeAuthorizedExecutingState([
+    {
+      id: "TASK-010",
+      status: "done",
+      verificationStatus: "passed",
+      authorized: true,
+      evidence: ["system2 quality check --tier task: overall_status=passed, fresh=true"],
+    },
+    { id: "TASK-011", status: "pending", dependsOn: ["TASK-010"], authorized: true },
+  ]);
+  const decision = evalBoundary(state);
+  assert.equal(decision.decision, "continue");
+  assert.equal(decision.reason, "authorized_runnable_tasks_remaining");
+  assert.deepEqual(decision.diagnostic.runnableTaskIds, ["TASK-011"]);
+  assert.match(decision.continuationPrompt, /TASK-011/);
+}
+
+// 18. Advisory structural finding judged justified by code-reviewer -> resolved without approval gate; authorized work continues.
+{
+  const state = makeAuthorizedExecutingState([
+    {
+      id: "TASK-010",
+      status: "done",
+      verificationStatus: "passed",
+      authorized: true,
+      evidence: [
+        "system2 quality check --tier task: acceptance_status=passed_with_advisories",
+        "code-reviewer advisory resolution: S2Q003 forwarding helper justified as public API boundary",
+      ],
+    },
+    { id: "TASK-011", status: "pending", dependsOn: ["TASK-010"], authorized: true },
+  ]);
+  const decision = evalBoundary(state);
+  assert.equal(decision.decision, "continue");
+  assert.equal(decision.reason, "authorized_runnable_tasks_remaining");
+  assert.deepEqual(decision.diagnostic.runnableTaskIds, ["TASK-011"]);
+  assert.equal(decision.nextState.status, "executing");
+}
+
+// 19. Required-check repairable failure enters bounded correction; unavailable required check leaves dependent work unverified while independent authorized task continues; cancellation wins.
+{
+  // (a) Repairable required-check failure (verificationStatus=failed, no user-decision blocker) -> continue in-scope correction.
+  const repairable = makeAuthorizedExecutingState([
+    {
+      id: "TASK-010",
+      status: "done",
+      verificationStatus: "failed",
+      authorized: true,
+      evidence: ["system2 quality check --tier task: python:pytest failed (1 introduced failure)"],
+    },
+    { id: "TASK-011", status: "pending", dependsOn: ["TASK-010"], authorized: true },
+  ]);
+  const dRepair = evalBoundary(repairable);
+  assert.equal(dRepair.decision, "continue");
+  assert.equal(dRepair.reason, "authorized_verification_pending");
+  assert.deepEqual(dRepair.diagnostic.runnableTaskIds, ["TASK-010"]);
+
+  // (b) Unavailable required check blocks TASK-010 + dependent TASK-011 (leaving verification unverified, NOT passed), while independent TASK-012 continues.
+  const unavailable = makeAuthorizedExecutingState([
+    {
+      id: "TASK-010",
+      status: "blocked",
+      verificationStatus: "pending",
+      authorized: true,
+      blocker: {
+        reason: "Required check typescript:typecheck is unavailable (tsc executable missing)",
+        requiresUserDecision: false,
+        resolution: "Install TypeScript toolchain in project devDependencies",
+      },
+    },
+    { id: "TASK-011", status: "pending", dependsOn: ["TASK-010"], authorized: true },
+    { id: "TASK-012", status: "pending", dependsOn: [], authorized: true },
+  ]);
+  const dUnavail = evalBoundary(unavailable);
+  assert.equal(dUnavail.decision, "continue");
+  assert.deepEqual(dUnavail.diagnostic.runnableTaskIds, ["TASK-012"]);
+  assert.deepEqual(dUnavail.diagnostic.blockedTaskIds, ["TASK-010", "TASK-011"]);
+
+  // (c) User cancellation during quality correction immediately settles without restarting.
+  const dCancel = evalBoundary(repairable, { aborted: true, boundaryOutcome: "aborted" });
+  assert.equal(dCancel.decision, "settle");
+  assert.equal(dCancel.reason, "user_cancelled");
+}
+
+console.log("pi_workflow_unit.mjs: all 19 behavioral scenarios + metadata + diagnostics checks passed.");

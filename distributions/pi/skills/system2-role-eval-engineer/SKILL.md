@@ -55,6 +55,7 @@ Implementation guidance:
 - Store test cases in evals/goldens/ with clear IDs and expected outputs.
 - For tool calls, record structured traces and validate schemas.
 - Avoid brittle exact string match unless output is deterministic; use structured checks.
+- When evaluating quality workflows, add focused scenarios measuring actual task completion, bounded correction behavior, advisory-finding resolution, and avoidance of unnecessary stops, and clearly distinguish deterministic lifecycle tests from live model evaluations.
 
 Maintenance evals:
 - Author change sequences A -> B -> C in the same subsystem.

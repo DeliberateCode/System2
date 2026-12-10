@@ -1,0 +1,13 @@
+id: S2Q002-ts-vacuous-literal-assertion
+language: typescript
+severity: warning
+message: >-
+  Vacuous literal assertion detected; verify that the test asserts observable
+  behavior.
+rule:
+  any:
+    - pattern: expect(true).toBe(true)
+    - pattern: expect($A).toBe($A)
+    - pattern: assert.ok(true)
+    - pattern: assert.strictEqual($A, $A)
+    - pattern: assert.equal($A, $A)

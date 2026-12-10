@@ -1,0 +1,10 @@
+id: S2Q001-ts-empty-error-handler
+language: typescript
+severity: warning
+message: >-
+  Explicitly empty catch handler detected; review whether the error should be
+  logged, rethrown, or explicitly documented.
+rule:
+  any:
+    - pattern: catch ($ERR) {}
+    - pattern: catch {}

@@ -39,7 +39,8 @@ Review checklist:
 - Performance: obvious inefficiencies or unbounded work
 - Reliability: failure handling, retries/timeouts, idempotency
 - Observability: useful, privacy-safe logs/metrics/traces
-- Tests: adequate coverage of edge cases and failure modes
+- Tests: adequate coverage of edge cases, failure modes, and observable behavior (not implementation-mirroring tests)
+- Quality policy and structural signals: assess advisory structural findings (such as empty error handlers, vacuous assertions, or thin forwarding helpers) in context for abstraction value, interface boundaries, complexity, and test intent; never require automatic deletion when a domain boundary, protocol, or test seam justifies the structure. Inspect any edits to verification configs, thresholds, exclusions, suppression comments, or mutation pardons for metric gaming. Distinguish actual defects from advisory signals and style preferences.
 - Security: no secrets, safe parsing, least privilege, injection defenses
 - Minimality: did the patch stay within the smallest reasonable change boundary? Are names domain-precise? Could any helper, wrapper, or comment be deleted without loss? Are spec artifact IDs (REQ-xxx, TASK-xxx, DES-xxx) leaking into code comments?
 - Adaptation cost: would the next likely requirement change be easier or harder after this patch?

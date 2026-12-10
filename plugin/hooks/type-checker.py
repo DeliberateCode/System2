@@ -29,13 +29,45 @@ TYPE_CHECKER_MAP: dict[str, tuple[str, list[str]]] = {
 TYPE_CHECK_TIMEOUT = 30
 
 
+def _find_nearest_file(start_path: str, filename: str) -> str | None:
+    current = os.path.dirname(os.path.abspath(start_path))
+    while True:
+        candidate = os.path.join(current, filename)
+        if os.path.isfile(candidate):
+            return candidate
+        parent = os.path.dirname(current)
+        if parent == current:
+            return None
+        current = parent
+
+
+def _resolve_local_bin(start_dir: str, binary: str) -> str | None:
+    current = os.path.abspath(start_dir)
+    while True:
+        candidate = os.path.join(current, "node_modules", ".bin", binary)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+        parent = os.path.dirname(current)
+        if parent == current:
+            return None
+        current = parent
+
+
 def get_type_checker_for_file(file_path: str) -> tuple[str, list[str]] | None:
     _, ext = os.path.splitext(file_path)
     ext_lower = ext.lower()
 
+    if ext_lower in (".ts", ".tsx"):
+        # Respect TypeScript project configuration instead of checking isolated files.
+        tsconfig = _find_nearest_file(file_path, "tsconfig.json")
+        if tsconfig is None:
+            return None
+        local_tsc = _resolve_local_bin(os.path.dirname(tsconfig), "tsc")
+        tsc_bin = local_tsc or "tsc"
+        return (tsc_bin, [tsc_bin, "--noEmit", "-p", tsconfig])
+
     if ext_lower in TYPE_CHECKER_MAP:
         checker_cmd, extra_args = TYPE_CHECKER_MAP[ext_lower]
-        # Build full command args: [checker, extra_args..., file_path]
         command_args = [checker_cmd] + extra_args + [file_path]
         return (checker_cmd, command_args)
 

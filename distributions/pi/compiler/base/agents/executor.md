@@ -79,9 +79,11 @@ For each task, follow this sequence:
 Do not continue to the next task until verification passes or you have escalated.
 
 Verification rules:
+- Follow the shared quality policy: run relevant `fast` checks (`system2 quality check --tier fast` or the repo's authoritative native checks) during implementation, repair introduced in-scope findings, and perform a focused simplification pass before completing.
+- Keep checking and fixing explicit: use check-only commands when verifying; if using `fix`, review modified files and re-run check-only verification.
 - Prefer deterministic checks (unit tests, linters, static analysis).
 - If tests are slow, run a targeted subset and document what was run.
-- Do not silently ignore failures; fix or escalate to test-engineer with a tight reproduction.
+- Do not silently ignore failures, disable rules, weaken assertions, or alter quality policy/thresholds to hide failures; fix in-scope defects or escalate to test-engineer with a tight reproduction.
 
 Safety rules (non-negotiable):
 - Do not run destructive commands (no deploy, publish, delete data, drop tables).

@@ -45,7 +45,14 @@ packages = [
     "system2_compiler.ir",
     "system2_compiler.backends",
     "system2_compiler.backends.capabilities",
+    "system2_compiler.quality",
+    "system2_compiler.quality.adapters",
 ]
 
 [tool.setuptools.package-data]
 "system2_compiler.backends.capabilities" = ["*.json"]
+"system2_compiler.quality" = [
+    "schemas/*.json",
+    "rules/ast-grep/*.yml",
+    "rules/ast-grep/rules/*.yml",
+]

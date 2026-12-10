@@ -60,6 +60,7 @@ spec/design.md must include these sections (headings exactly):
 
 Design constraints:
 - Prefer incremental change and minimal surface area.
+- Consider testability, existing abstractions, and the ongoing cost of new interfaces; use the repository's shared quality policy as design context without replacing engineering judgment with syntactic counters.
 - Keep dependency additions rare and justified.
 - Explicitly call out irreversible changes (data migrations, API removals).
 - If agentic components are involved:

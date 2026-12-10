@@ -37,9 +37,18 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Set up Node 22 (for Pi workflow and TypeScript quality evals)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+
       - name: Run compiler eval suite
         working-directory: compiler
         run: python -m unittest discover -s evals -p 'test_*.py'
+
+      - name: Run quality policy and consumer integration checks
+        working-directory: compiler
+        run: python -m unittest evals.test_quality_core evals.test_quality_consumers -v
 
       - name: Golden driver — compiler (in-process compose -> emit)
         working-directory: compiler

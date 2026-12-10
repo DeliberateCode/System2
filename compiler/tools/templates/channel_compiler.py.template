@@ -9,9 +9,9 @@ def main():
         raise SystemExit("Run the bundled compiler with python3 -ISB.")
     if sys.version_info < (3, 11):
         raise SystemExit("System2 overlay commands require Python 3.11 or newer.")
-    verbs = {"compile", "from-lock", "uninstall", "doctor", "profile"}
+    verbs = {"compile", "from-lock", "uninstall", "doctor", "profile", "quality"}
     if len(sys.argv) < 2 or sys.argv[1] not in verbs:
-        raise SystemExit("Usage: python3 -ISB run.py {compile|from-lock|uninstall|doctor|profile} [options]")
+        raise SystemExit("Usage: python3 -ISB run.py {compile|from-lock|uninstall|doctor|profile|quality} [options]")
 
     root = Path(__file__).resolve().parent
     sys.dont_write_bytecode = True
@@ -19,6 +19,10 @@ def main():
     from system2_compiler.cli import main as compile_command
 
     verb, *args = sys.argv[1:]
+    if verb == "quality":
+        has_project = any(a == "--project" or a.startswith("--project=") for a in args)
+        quality_args = list(args) if has_project else [*args, "--project", str(Path.cwd())]
+        return compile_command([verb, *quality_args])
     options = ["--target", "__CHANNEL__", "--workspace", "--project", str(Path.cwd())]
     if verb != "profile":
         options += ["--base", str(root / "base")]

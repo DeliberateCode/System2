@@ -28,6 +28,7 @@ _ROLE_EXCERPTS = {
         "## TDD Verification Loop",
         "bias toward small, reviewable changes and strong tests",
         "corrective requirement packet",
+        "system2 quality check --tier fast",
         "Never hand-edit System2-generated `system2.pi.lock.json` or `system2.codex.lock.json` files "
         "at any depth, even with an approved task lease; use the existing compiler workflows to "
         "regenerate them when needed.",
@@ -99,6 +100,9 @@ _ORCHESTRATOR_EXCERPTS = (
     "Do not reset the counter unless the user explicitly approves a scope change or the verification suite passes cleanly",
     "previously passing tests now failing",
     "changed-file summary (files modified since last green run)",
+    "## Shared Quality Policy",
+    ".system2/quality.json",
+    "heuristic structural rules are advisory by default",
 )
 
 _FORBIDDEN_NEUTRAL_MECHANICS = (
