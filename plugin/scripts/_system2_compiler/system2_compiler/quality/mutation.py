@@ -15,6 +15,7 @@ def parse_stryker_report(data: Dict[str, Any]) -> MutationSummary:
 
     killed = 0
     surviving = 0
+    no_coverage = 0
     equivalent_or_excluded = 0
     errors = 0
     timeouts = 0
@@ -48,15 +49,19 @@ def parse_stryker_report(data: Dict[str, Any]) -> MutationSummary:
                         "equivalent behavior, inappropriate scope, or tooling issue."
                     ),
                 })
+            elif status == "NoCoverage":
+                no_coverage += 1
             elif status == "Timeout":
                 timeouts += 1
-            elif status in ("NoCoverage", "Ignored", "Pending"):
+            elif status in ("Ignored", "Pending"):
                 equivalent_or_excluded += 1
             elif status in ("CompileError", "RuntimeError"):
                 errors += 1
 
-    denominator = killed + surviving + timeouts
-    score = round(((killed + timeouts) / denominator) * 100.0, 2) if denominator > 0 else None
+    detected = killed + timeouts
+    undetected = surviving + no_coverage
+    denominator = detected + undetected
+    score = round((detected / denominator) * 100.0, 2) if denominator > 0 else None
     test_files = data.get("testFiles")
     test_scope = sorted(test_files.keys()) if isinstance(test_files, dict) else []
 
@@ -71,8 +76,9 @@ def parse_stryker_report(data: Dict[str, Any]) -> MutationSummary:
         errors=errors,
         timeouts=timeouts,
         denominator=denominator,
-        denominator_formula="killed + surviving + timeouts (StrykerJS detected/undetected)",
+        denominator_formula="(killed + timeouts) / (killed + timeouts + surviving + no_coverage) (StrykerJS detected/undetected)",
         score=score,
+        no_coverage=no_coverage,
         survivors=survivors,
         source_tool="stryker",
     )

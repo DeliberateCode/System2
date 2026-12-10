@@ -224,6 +224,7 @@ class MutationSummary:
     denominator: int
     denominator_formula: str
     score: Optional[float]
+    no_coverage: int = 0
     survivors: List[Dict[str, Any]] = field(default_factory=list)
     source_tool: str = ""
 

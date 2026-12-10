@@ -640,6 +640,98 @@ class MutationAndAdapterExtensibilityTest(unittest.TestCase):
         self.assertEqual(m_mut.denominator, 10)
         self.assertEqual(m_mut.score, 80.0)
 
+    def test_stryker_no_coverage_counts_as_undetected_against_score(self) -> None:
+        mutants = [
+            {"id": str(i), "mutatorName": "ArithmeticOperator", "status": "Killed", "replacement": "-"}
+            for i in range(1, 9)
+        ] + [
+            {"id": "9", "mutatorName": "ConditionalExpression", "status": "NoCoverage", "replacement": "false"},
+            {"id": "10", "mutatorName": "ConditionalExpression", "status": "NoCoverage", "replacement": "true"},
+        ]
+        summary = parse_stryker_report({"files": {"src/pricing.ts": {"mutants": mutants}}})
+        self.assertEqual(summary.killed, 8)
+        self.assertEqual(summary.no_coverage, 2)
+        self.assertEqual(summary.surviving, 0)
+        self.assertEqual(summary.equivalent_or_excluded, 0)
+        self.assertEqual(summary.denominator, 10)
+        self.assertEqual(summary.score, 80.0)
+
+        # Zero-denominator behavior preserved when all mutants are Ignored/Pending/CompileError
+        zero_summary = parse_stryker_report({
+            "files": {
+                "src/pricing.ts": {
+                    "mutants": [
+                        {"id": "1", "mutatorName": "BlockStatement", "status": "Ignored"},
+                        {"id": "2", "mutatorName": "BlockStatement", "status": "Pending"},
+                        {"id": "3", "mutatorName": "BlockStatement", "status": "CompileError"},
+                    ]
+                }
+            }
+        })
+        self.assertEqual(zero_summary.denominator, 0)
+        self.assertIsNone(zero_summary.score)
+        self.assertEqual(zero_summary.equivalent_or_excluded, 2)
+        self.assertEqual(zero_summary.errors, 1)
+
+    def test_python_adapter_preserves_black_formatter_when_ruff_lint_configured(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="s2-black-ruff-") as tmp:
+            root = Path(tmp)
+            _write(root / "app.py", "def f(x: int) -> int:\n    return x\n")
+            _write(
+                root / "pyproject.toml",
+                '[project]\nname = "demo"\n\n[tool.black]\nline-length = 88\n\n[tool.ruff.lint]\nselect = ["E", "F"]\n',
+            )
+            policy = load_quality_policy(str(root))
+            by_id = {c.id: c for c in policy.checks}
+            fmt = by_id["python:format"]
+            lint = by_id["python:ruff-check"]
+
+            self.assertEqual(fmt.tool.name, "black")
+            self.assertEqual(os.path.basename(fmt.command[0]), "black")
+            self.assertEqual(fmt.command[1:], ["--check", "."])
+            self.assertIsNotNone(fmt.fix_command)
+            self.assertEqual(os.path.basename(fmt.fix_command[0]), "black")
+            self.assertEqual(fmt.fix_command[1:], ["."])
+
+            self.assertEqual(lint.tool.name, "ruff")
+            self.assertEqual(os.path.basename(lint.command[0]), "ruff")
+            self.assertEqual(lint.command[1:], ["check", "--output-format", "json", "."])
+            self.assertIsNotNone(lint.fix_command)
+            self.assertEqual(lint.fix_command[1:], ["check", "--fix", "."])
+
+            # Explicit quality-policy override of python:format still wins
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": True,
+                    "checks": [
+                        {
+                            "id": "python:format",
+                            "purpose": "format",
+                            "language": "python",
+                            "command": ["ruff", "format", "--check", "."],
+                            "fix_command": ["ruff", "format", "."],
+                            "tool": {"name": "ruff"},
+                            "enforcement": "required",
+                            "tier": "fast",
+                        }
+                    ],
+                }),
+            )
+            overridden = {c.id: c for c in load_quality_policy(str(root)).checks}
+            self.assertEqual(overridden["python:format"].tool.name, "ruff")
+            self.assertEqual(overridden["python:format"].command, ["ruff", "format", "--check", "."])
+
+        # Ruff-only repo without [tool.black] preserves Ruff formatting
+        with tempfile.TemporaryDirectory(prefix="s2-ruff-only-") as tmp:
+            root = Path(tmp)
+            _write(root / "app.py", "def f(x: int) -> int:\n    return x\n")
+            _write(root / "pyproject.toml", '[project]\nname = "demo"\n\n[tool.ruff.lint]\nselect = ["E", "F"]\n')
+            by_id = {c.id: c for c in load_quality_policy(str(root)).checks}
+            self.assertEqual(by_id["python:format"].tool.name, "ruff")
+            self.assertEqual(by_id["python:format"].command[1:], ["format", "--check", "."])
+
     def test_custom_language_adapter_registration(self) -> None:
         class DummyGoAdapter(LanguageAdapter):
             name = "go-test-adapter"

@@ -256,8 +256,8 @@ class PythonAdapter(LanguageAdapter):
                 "reason": "ruff is not configured or installed in this environment",
             })
 
-        # 2. Format (never introduce competing formatters: prefer existing config)
-        if has_black_cfg and not has_ruff_cfg:
+        # 2. Format (never introduce competing formatters: preserve explicit Black config even when Ruff lints)
+        if has_black_cfg:
             exe = black_bin or "black"
             result.checks.append(
                 CheckDefinition(

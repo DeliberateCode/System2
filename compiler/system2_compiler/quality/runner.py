@@ -454,7 +454,11 @@ def _parse_stryker(
         )
         for s in mut.survivors
     ]
-    status = "passed" if (exit_code == 0 and mut.surviving == 0 and mut.errors == 0) else "failed"
+    status = (
+        "passed"
+        if (exit_code == 0 and mut.surviving == 0 and mut.no_coverage == 0 and mut.errors == 0)
+        else "failed"
+    )
     return status, findings, mut, ""
 
 
