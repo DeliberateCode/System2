@@ -27,9 +27,13 @@ _PI_LOCK = "system2.pi.lock.json"
 
 _RUNTIME_BOUNDARY = (
     "System2 supplies workflow and role guidance through Pi prompt templates and "
-    "skills, and delegates through Pi's official example `subagent` tool. The "
-    "child runs in a separate Pi process with fresh context, not a new permission "
-    "sandbox. Pi's tools, project trust, and user configuration remain authoritative."
+    "skills, delegates through Pi's official example `subagent` tool, and runs "
+    "a lead-only, bounded continuation check on Pi's `agent_before_settle` "
+    "boundary when a System2 workflow is active. The child runs in a separate "
+    "Pi process with fresh context, not a new permission sandbox, and the "
+    "continuation check is a scheduling safeguard rather than a permission "
+    "boundary or proof of engineering correctness. Pi's tools, project trust, "
+    "and user configuration remain authoritative."
 )
 _DISPATCH = (
     "For each specialist step, use the exact role skill path listed below when "
@@ -81,6 +85,17 @@ def _build_orchestrator_prompt(ir: System2Graph, workspace: bool) -> str:
     lines.extend(render_orchestrator_guidance(ir, role_ref, _DISPATCH))
     lines.extend([
         "",
+        "## Pi workflow state and continuation guard",
+        "",
+        "Use the lead-only `system2_workflow_state` tool to maintain inspectable "
+        "workflow state on the active Pi session branch: record the active objective, "
+        "user authorization provenance (citing the actual user message or recorded "
+        "decision), authorized tasks and dependencies, explicit user exclusions or "
+        "`stopAfterTasks` boundaries, task progress/verification status, and scoped "
+        "blockers. Update task status and evidence as tasks finish, and mark the "
+        "workflow `ready_for_gate5`, `awaiting_decision`, `paused`, or `completed` "
+        "only when that state actually holds. Specialists do not use this tool.",
+        "",
         "Use `/system2-doctor` for a read-only summary of project workflow state.",
     ])
     return "\n".join(lines).rstrip() + "\n"
@@ -94,6 +109,12 @@ def _build_doctor_prompt() -> str:
         "# System2 doctor (Pi)",
         "",
         *workflow_status(), "",
+        "4. Call the read-only `system2_runtime_diagnostics` tool and report:",
+        "   - Installed System2 version, source path, and revision/provenance alongside the Pi version.",
+        "   - Which `subagent` implementation is active (bundled System2 example vs. separately configured extension) and whether `system2-specialist` is valid.",
+        "   - Whether a System2 workflow and the lead-only continuation guard are active on the current session branch, including current budget/stalled state and explicit stop boundaries.",
+        "   - Any legacy or shadowing System2 files in the project (`.pi/SYSTEM.md`, root `system2.pi.lock.json`, `.pi/extensions/system2.ts`, or local `.pi/prompts/system2*.md` / `.pi/skills/system2-role-*`). Inspect any detected file before recommending archival; preserve custom user content and never recommend deleting `.pi/` wholesale.",
+        "   - The reason and terminal metadata (`stopReason`, `rawStopReason`, `endTurn`, tool call count, disposition) for the most recent legitimate or premature settlement, if recorded.", "",
         *overlay_doctor_guidance("pi", f".system2/pi/{_PI_LOCK}"), _RUNTIME_BOUNDARY,
     ])
     return "\n".join(lines).rstrip() + "\n"

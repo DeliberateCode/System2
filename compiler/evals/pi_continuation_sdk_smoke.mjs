@@ -1,0 +1,663 @@
+// End-to-end integration test through the real supported Pi SDK and extension lifecycle.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+// Deterministic child process mode for testing subagent stopReason="length" with exit code 0.
+if (process.argv[2] === "--mode") {
+  console.log(
+    JSON.stringify({
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "Truncated partial specialist output without completion evidence" }],
+        usage: { input: 10, output: 20, cacheRead: 0, cacheWrite: 0, cost: { total: 0 }, totalTokens: 30 },
+        stopReason: "length",
+      },
+    }),
+  );
+  process.exit(0);
+}
+
+const [entry, packageRoot, scratch] = process.argv.slice(2);
+assert.ok(entry && packageRoot && scratch, "Usage: node pi_continuation_sdk_smoke.mjs <pi-entry> <repo-root> <scratch>");
+
+const piMod = await import(pathToFileURL(entry).href);
+const { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } = piMod;
+const req = createRequire(entry);
+const aiEntry = pathToFileURL(path.resolve(path.dirname(entry), "../../pi-ai/dist/index.js")).href;
+const coreEntry = new URL("./dist/index.js", pathToFileURL(req.resolve("@earendil-works/pi-agent-core/package.json"))).href;
+const { createAssistantMessageEventStream } = await import(aiEntry);
+const { runToolCall } = await import(coreEntry);
+
+const agentDir = path.join(scratch, "agent");
+const project = path.join(scratch, "project");
+fs.mkdirSync(agentDir, { recursive: true });
+fs.mkdirSync(project, { recursive: true });
+fs.writeFileSync(path.join(agentDir, "settings.json"), JSON.stringify({ packages: [packageRoot] }));
+// Synthetic in-process key only; all model calls are intercepted by session.agent.streamFn.
+process.env.OPENAI_API_KEY = "synthetic-test-key";
+
+const settings = SettingsManager.create(project, agentDir);
+settings.setProjectTrusted(true);
+await settings.reload();
+
+const SYNTHETIC_MODEL = {
+  id: "gpt-5.6-sol",
+  name: "Synthetic GPT",
+  api: "openai-codex-responses",
+  provider: "openai",
+  baseUrl: "https://synthetic.invalid",
+  reasoning: true,
+  input: ["text"],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: 128000,
+  maxTokens: 16384,
+};
+
+function makeAssistantMessage(spec) {
+  return {
+    role: "assistant",
+    content: spec.content ?? [{ type: "text", text: spec.text ?? "Done." }],
+    api: SYNTHETIC_MODEL.api,
+    provider: SYNTHETIC_MODEL.provider,
+    model: SYNTHETIC_MODEL.id,
+    usage: {
+      input: 10,
+      output: 5,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 15,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: spec.stopReason ?? "stop",
+    rawStopReason: spec.rawStopReason,
+    endTurn: spec.endTurn,
+    errorMessage: spec.errorMessage,
+    timestamp: Date.now(),
+  };
+}
+
+function makeScriptedStream(turns, recordedContexts) {
+  let index = 0;
+  return (_model, context) => {
+    recordedContexts.push(context);
+    const spec = turns[index++] ?? { text: "Fallback settle.", stopReason: "stop" };
+    const message = makeAssistantMessage(spec);
+    const stream = createAssistantMessageEventStream();
+    queueMicrotask(() => {
+      stream.push({ type: "start", partial: message });
+      if (message.stopReason === "error" || message.stopReason === "aborted") {
+        stream.push({ type: "error", reason: message.stopReason, error: message });
+      } else {
+        stream.push({ type: "done", reason: message.stopReason, message });
+      }
+      stream.end();
+    });
+    return stream;
+  };
+}
+
+function callTool(session, name, args) {
+  const { state, beforeToolCall, afterToolCall } = session.agent;
+  const toolCall = { type: "toolCall", id: `tc-${name}-${Date.now()}`, name, arguments: args };
+  return runToolCall(toolCall, {
+    tools: state.tools,
+    assistantMessage: { role: "assistant", content: [toolCall] },
+    context: state,
+    beforeToolCall,
+    afterToolCall,
+  });
+}
+
+async function createTestSession(options = {}) {
+  const resources = new DefaultResourceLoader({
+    cwd: options.cwd ?? project,
+    agentDir,
+    settingsManager: settings,
+    additionalExtensionPaths: options.additionalExtensionPaths ?? [],
+    appendSystemPromptOverride: options.appendSystemPrompt ? () => [options.appendSystemPrompt] : undefined,
+  });
+  await resources.reload();
+  assert.deepEqual(resources.getExtensions().errors, [], "Extension load errors");
+
+  const { session } = await createAgentSession({
+    cwd: options.cwd ?? project,
+    agentDir,
+    settingsManager: settings,
+    resourceLoader: resources,
+    sessionManager: options.sessionManager ?? SessionManager.inMemory(options.cwd ?? project),
+    model: SYNTHETIC_MODEL,
+    sessionStartEvent: options.sessionStartEvent,
+  });
+  await session.bindExtensions({
+    uiContext: { notify: () => {} },
+    onError: (err) => {
+      if (!options.allowExtensionErrors) assert.fail(`Extension error: ${JSON.stringify(err)}`);
+    },
+  });
+  return session;
+}
+
+// ============================================================================
+// Test A: Premature stop after Tasks 007-009 with Task 010 runnable ->
+// agent_before_settle injects custom_message, continues automatically, completes
+// Task 010, and settles cleanly into ready_for_gate5. Also tests diagnostics.
+// ============================================================================
+{
+  const session = await createTestSession();
+  const contexts = [];
+  const commentarySig = JSON.stringify({ id: "msg_commentary_1", phase: "commentary" });
+  try {
+    session.agent.streamFunction = makeScriptedStream(
+      [
+        // Turn 1: Lead records authorized plan (Tasks 007-010) with Tasks 007-009 done, Task 010 pending.
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-state-1",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                active: true,
+                objectiveId: "obj-a",
+                objective: "Implement Tasks 007-010",
+                status: "executing",
+                authorization: {
+                  source: "user_message",
+                  reference: "latest",
+                  summary: "User approved full plan Tasks 007-010",
+                  authorizedTasks: ["*"],
+                },
+                tasks: [
+                  { id: "TASK-007", status: "done", verificationStatus: "passed", authorized: true },
+                  { id: "TASK-008", status: "done", verificationStatus: "passed", authorized: true },
+                  { id: "TASK-009", status: "done", verificationStatus: "passed", authorized: true },
+                  { id: "TASK-010", status: "pending", dependsOn: ["TASK-009"], authorized: true },
+                  { id: "BACKLOG-999", status: "pending", authorized: false },
+                ],
+              },
+            },
+          ],
+        },
+        // Turn 2: Model prematurely stops with a polished summary and endTurn=false + commentary phase.
+        {
+          stopReason: "stop",
+          rawStopReason: "completed",
+          endTurn: false,
+          content: [
+            { type: "text", text: "Tasks 007-009 are complete and verified!", textSignature: commentarySig },
+          ],
+        },
+        // Turn 3 (triggered automatically by agent_before_settle!): Lead marks TASK-010 done (verification pending).
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-state-2",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                tasks: [{ id: "TASK-010", status: "done", verificationStatus: "pending" }],
+              },
+            },
+          ],
+        },
+        // Turn 4: Model stops before running routine verification -> guard continues for routine verification!
+        {
+          stopReason: "stop",
+          content: [{ type: "text", text: "TASK-010 implemented." }],
+        },
+        // Turn 5 (auto-continued for routine verification!): Lead marks verification passed.
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-state-3",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                tasks: [{ id: "TASK-010", status: "done", verificationStatus: "passed", evidence: ["all tests passed"] }],
+              },
+            },
+          ],
+        },
+        // Turn 6: All authorized tasks and verification complete -> settles cleanly into ready_for_gate5!
+        {
+          stopReason: "stop",
+          content: [{ type: "text", text: "All authorized tasks 007-010 and verification are complete." }],
+        },
+      ],
+      contexts,
+    );
+
+    await session.prompt("Approved Gate 4: execute Tasks 007-010.");
+    assert.equal(contexts.length, 6, `Expected 6 turns (2 automatic continuations), got ${contexts.length}`);
+
+    const branch = session.sessionManager.getBranch();
+    const continuations = branch.filter((e) => e.type === "custom_message" && e.customType === "system2-continuation");
+    assert.equal(continuations.length, 2);
+    assert.match(continuations[0].content, /Next authorized runnable task\(s\): TASK-010/);
+    assert.match(continuations[0].content, /endTurn=false/);
+    assert.match(continuations[1].content, /Routine verification \/ in-scope correction pending for: TASK-010/);
+
+    const diagOutcome = await callTool(session, "system2_runtime_diagnostics", {});
+    assert.equal(diagOutcome.isError, false);
+    const diagRes = diagOutcome.result;
+    assert.equal(diagRes.details.workflow.status, "ready_for_gate5");
+    assert.equal(diagRes.details.subagent.implementation, "bundled-system2-upstream");
+    assert.equal(diagRes.details.lastSettlement.decision, "settle");
+    assert.equal(diagRes.details.lastSettlement.reason, "authorized_scope_complete");
+
+    const settlementEntries = branch.filter(
+      (e) => e.type === "custom" && e.customType === "system2-settlement-diagnostic",
+    );
+    assert.equal(settlementEntries[0].data.endTurn, false);
+    assert.deepEqual(settlementEntries[0].data.textPhases, ["commentary"]);
+  } finally {
+    session.dispose();
+  }
+}
+
+// ============================================================================
+// Test B: Narrative-only stall + persistence across reload without budget reset
+// + status query does NOT unstall or reset budget.
+// ============================================================================
+{
+  const sessionFile = path.join(scratch, "stall-session.jsonl");
+  const sm1 = SessionManager.open(sessionFile);
+  const session1 = await createTestSession({ sessionManager: sm1 });
+  const contexts1 = [];
+  try {
+    session1.agent.streamFunction = makeScriptedStream(
+      [
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-stall-init",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                active: true,
+                objectiveId: "obj-stall",
+                objective: "Finish TASK-010",
+                status: "executing",
+                maxNoProgress: 2,
+                authorization: {
+                  source: "user_message",
+                  reference: "latest",
+                  summary: "Approved TASK-010",
+                  authorizedTasks: ["TASK-010"],
+                },
+                tasks: [{ id: "TASK-010", status: "pending", authorized: true }],
+              },
+            },
+          ],
+        },
+        // Turn 2: Initial premature stop right after recording tasks -> intervention #1 (noProgressCount=0).
+        { stopReason: "stop", content: [{ type: "text", text: "Narrative summary #1." }] },
+        // Turn 3: Narrative-only after continuation -> intervention #2 (noProgressCount=1).
+        { stopReason: "stop", content: [{ type: "text", text: "Narrative summary #2." }] },
+        // Turn 4: Second consecutive narrative-only response -> hits maxNoProgress=2 -> stalls cleanly!
+        { stopReason: "stop", content: [{ type: "text", text: "Narrative summary #3." }] },
+      ],
+      contexts1,
+    );
+
+    await session1.prompt("Execute TASK-010.");
+    assert.equal(contexts1.length, 4);
+    const branch = session1.sessionManager.getBranch();
+    const visibleStall = branch.find(
+      (e) => e.type === "custom_message" && e.customType === "system2-continuation" && e.display === true,
+    );
+    assert.ok(visibleStall, "Expected visible stall message");
+    assert.match(visibleStall.content, /System2 workflow stalled/);
+    assert.match(visibleStall.content, /not task completion and not a missing user approval/);
+  } finally {
+    session1.dispose();
+  }
+
+  // Reload from disk: stalled budget MUST NOT reset!
+  const sm2 = SessionManager.open(sessionFile);
+  const session2 = await createTestSession({
+    sessionManager: sm2,
+    sessionStartEvent: { type: "session_start", reason: "reload" },
+  });
+  const contexts2 = [];
+  try {
+    session2.agent.streamFunction = makeScriptedStream(
+      [{ stopReason: "stop", content: [{ type: "text", text: "Current status: stalled on TASK-010." }] }],
+      contexts2,
+    );
+    await session2.prompt("What's the current status?");
+    assert.equal(contexts2.length, 1, "Status query on stalled workflow must not auto-continue");
+    const diag = (await callTool(session2, "system2_runtime_diagnostics", {})).result;
+    assert.equal(diag.details.workflow.status, "stalled");
+    assert.equal(diag.details.workflow.budget.noProgressCount, 2);
+  } finally {
+    session2.dispose();
+  }
+}
+
+// ============================================================================
+// Test C: Terminal stopReason="length" (with outcome="completed"), explicit
+// stop boundary, abandoned branch via /tree, and compaction reminder!
+// ============================================================================
+{
+  const session = await createTestSession();
+  const contexts = [];
+  try {
+    session.agent.streamFunction = makeScriptedStream(
+      [
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-len-init",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                active: true,
+                objectiveId: "obj-len",
+                objective: "Test length stop",
+                status: "executing",
+                authorization: {
+                  source: "user_message",
+                  reference: "latest",
+                  summary: "Approved TASK-010",
+                  authorizedTasks: ["TASK-010"],
+                },
+                tasks: [{ id: "TASK-010", status: "pending", authorized: true }],
+              },
+            },
+          ],
+        },
+        // Length-limited terminal response -> MUST NOT continue!
+        { stopReason: "length", content: [{ type: "text", text: "Truncated response..." }] },
+      ],
+      contexts,
+    );
+    await session.prompt("Run TASK-010.");
+    assert.equal(contexts.length, 2, "stopReason='length' must not trigger semantic continuation");
+    const diag = (await callTool(session, "system2_runtime_diagnostics", {})).result;
+    assert.equal(diag.details.lastSettlement.decision, "settle");
+    assert.equal(diag.details.lastSettlement.reason, "terminal_stop_reason_length");
+
+    // Test compaction preserves workflow state & injects reminder without overriding pause.
+    await callTool(session, "system2_workflow_state", {
+      action: "update",
+      status: "paused",
+      pauseReason: "explicit_user_pause",
+    });
+    const leafId = session.sessionManager.getLeafId();
+    session.sessionManager.appendCompaction("Compacted earlier conversation.", leafId, 500);
+    const postCompactContexts = [];
+    session.agent.streamFunction = makeScriptedStream(
+      [{ stopReason: "stop", content: [{ type: "text", text: "Still paused." }] }],
+      postCompactContexts,
+    );
+    await session.prompt("Status check after compaction?");
+    assert.equal(postCompactContexts.length, 1);
+    const branchAfterCompact = session.sessionManager.getBranch();
+    const reminder = branchAfterCompact.find(
+      (e) => e.type === "custom_message" && e.customType === "system2-workflow-context",
+    );
+    assert.ok(reminder, "Expected post-compaction workflow reminder");
+    assert.match(reminder.content, /Status: paused \(pause: explicit_user_pause\)/);
+
+    // Branch navigation to root (abandoning the active workflow branch):
+    // must NOT carry abandoned branch's tasks into the new branch!
+    const rootId = branchAfterCompact[0].id;
+    session.sessionManager.branch(rootId);
+    const branchContexts = [];
+    session.agent.streamFunction = makeScriptedStream(
+      [{ stopReason: "stop", content: [{ type: "text", text: "Clean branch reply." }] }],
+      branchContexts,
+    );
+    await session.prompt("Ordinary question on clean branch.");
+    assert.equal(branchContexts.length, 1);
+    const cleanDiag = (await callTool(session, "system2_runtime_diagnostics", {})).result;
+    assert.equal(cleanDiag.details.workflow.active, false);
+  } finally {
+    session.dispose();
+  }
+}
+
+// ============================================================================
+// Test D: Cancellation during async agent_before_settle wins (no restart).
+// ============================================================================
+{
+  const aborterPath = path.join(scratch, "abort-during-boundary.ts");
+  fs.writeFileSync(
+    aborterPath,
+    `export default function (pi) {
+      pi.on("agent_before_settle", async (_event, ctx) => {
+        await new Promise((r) => setTimeout(r, 15));
+        ctx.abort();
+      });
+    }\n`,
+  );
+  const session = await createTestSession({ additionalExtensionPaths: [aborterPath] });
+  const contexts = [];
+  try {
+    session.agent.streamFunction = makeScriptedStream(
+      [
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-abort-init",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                active: true,
+                objectiveId: "obj-abort",
+                objective: "Test abort during boundary",
+                status: "executing",
+                authorization: {
+                  source: "user_message",
+                  reference: "latest",
+                  summary: "Approved TASK-010",
+                  authorizedTasks: ["TASK-010"],
+                },
+                tasks: [{ id: "TASK-010", status: "pending", authorized: true }],
+              },
+            },
+          ],
+        },
+        { stopReason: "stop", content: [{ type: "text", text: "Stopping before boundary abort." }] },
+      ],
+      contexts,
+    );
+    await session.prompt("Execute TASK-010.");
+    assert.equal(contexts.length, 2, "Cancellation during async agent_before_settle must suppress continuation");
+  } finally {
+    session.dispose();
+  }
+}
+
+// ============================================================================
+// Test E: Another boundary handler already set continue=true -> ZERO duplicate
+// continuation from System2, and earlier handler's entry/continue preserved.
+// ============================================================================
+{
+  const otherPath = path.join(scratch, "other-boundary-handler.ts");
+  fs.writeFileSync(
+    otherPath,
+    `export default function (pi) {
+      let ran = false;
+      pi.on("agent_before_settle", async (event) => {
+        if (ran) return;
+        ran = true;
+        return {
+          entries: [
+            ...event.entries,
+            { type: "custom_message", customType: "other-ext-continue", content: "Other extension continuation", display: false },
+          ],
+          continue: true,
+        };
+      });
+    }\n`,
+  );
+  // Load otherPath via additionalExtensionPaths; verify whether System2 runs before or after, no duplicate is emitted.
+  const session = await createTestSession({ additionalExtensionPaths: [otherPath] });
+  const contexts = [];
+  try {
+    session.agent.streamFunction = makeScriptedStream(
+      [
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-dup-init",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                active: true,
+                objectiveId: "obj-dup",
+                objective: "Test dedup",
+                status: "executing",
+                authorization: {
+                  source: "user_message",
+                  reference: "latest",
+                  summary: "Approved TASK-010",
+                  authorizedTasks: ["TASK-010"],
+                },
+                tasks: [{ id: "TASK-010", status: "pending", authorized: true }],
+              },
+            },
+          ],
+        },
+        { stopReason: "stop", content: [{ type: "text", text: "First stop." }] },
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-dup-done",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                tasks: [{ id: "TASK-010", status: "done", verificationStatus: "passed" }],
+              },
+            },
+          ],
+        },
+        { stopReason: "stop", content: [{ type: "text", text: "Done." }] },
+      ],
+      contexts,
+    );
+    await session.prompt("Run TASK-010.");
+    const branch = session.sessionManager.getBranch();
+    const otherEntries = branch.filter((e) => e.type === "custom_message" && e.customType === "other-ext-continue");
+    assert.equal(otherEntries.length, 1, "Other boundary handler entry must be preserved");
+    assert.equal(contexts.length, 4, "Should run exactly one continued cycle without duplicate extra turns");
+  } finally {
+    session.dispose();
+  }
+}
+
+// ============================================================================
+// Test F: Subagent stopReason="length" with exit 0 -> marked isError=true!
+// And specialist context keeps guard inactive + blocks state mutation!
+// ============================================================================
+{
+  const session = await createTestSession();
+  try {
+    const toolCall = {
+      type: "toolCall",
+      id: "tc-subagent-len",
+      name: "subagent",
+      arguments: { agent: "system2-specialist", agentScope: "user", task: "Run TASK-009" },
+    };
+    const { state, beforeToolCall, afterToolCall } = session.agent;
+    const outcome = await runToolCall(toolCall, {
+      tools: state.tools,
+      assistantMessage: { role: "assistant", content: [toolCall] },
+      context: state,
+      beforeToolCall,
+      afterToolCall,
+    });
+    assert.equal(outcome.isError, true, "Child stopReason='length' with exit 0 must be marked isError=true");
+    const combinedText = outcome.result.content.map((c) => c.text ?? "").join("\n");
+    assert.match(combinedText, /stopReason="length"/);
+  } finally {
+    session.dispose();
+  }
+
+  // Specialist context test
+  const specialistSession = await createTestSession({
+    appendSystemPrompt: "Read the role SKILL.md identified in the handoff before acting.",
+  });
+  try {
+    const res = (await callTool(specialistSession, "system2_workflow_state", {
+      action: "update",
+      active: true,
+      status: "executing",
+    })).result;
+    assert.equal(res.details.refused, true);
+    assert.match(res.content[0].text, /Refused: specialists cannot modify parent System2 workflow state/);
+  } finally {
+    specialistSession.dispose();
+  }
+}
+
+// ============================================================================
+// Test G: Ordinary conversation -> guard inactive, ZERO System2 entries!
+// Provenance rejection + Legacy .pi/SYSTEM.md diagnostics!
+// ============================================================================
+{
+  fs.mkdirSync(path.join(project, ".pi"), { recursive: true });
+  fs.writeFileSync(path.join(project, ".pi", "SYSTEM.md"), "Legacy system2_delegate instructions.\n");
+  const session = await createTestSession();
+  const contexts = [];
+  try {
+    session.agent.streamFunction = makeScriptedStream(
+      [{ stopReason: "stop", content: [{ type: "text", text: "Hello!" }] }],
+      contexts,
+    );
+    await session.prompt("Just a normal question.");
+    assert.equal(contexts.length, 1);
+    const branch = session.sessionManager.getBranch();
+    assert.equal(
+      branch.filter((e) => e.type === "custom" && String(e.customType).startsWith("system2-")).length,
+      0,
+      "Ordinary conversation must not write System2 state or continuation entries",
+    );
+
+    // Fabricated provenance entry ID rejected
+    const rejected = (await callTool(session, "system2_workflow_state", {
+      action: "update",
+      active: true,
+      status: "executing",
+      authorization: {
+        source: "user_message",
+        reference: "fabricated-id-999",
+        summary: "User supposedly approved everything",
+        authorizedTasks: ["*"],
+      },
+    })).result;
+    assert.equal(rejected.details.rejected, true);
+    assert.match(rejected.content[0].text, /not found on the active session branch/);
+
+    // Diagnostics exposes legacy .pi/SYSTEM.md
+    const diag = (await callTool(session, "system2_runtime_diagnostics", {})).result;
+    assert.ok(diag.details.legacyAndShadowing.some((f) => f.kind === "legacy_system_prompt"));
+  } finally {
+    session.dispose();
+    fs.unlinkSync(path.join(project, ".pi", "SYSTEM.md"));
+  }
+}
+
+console.log("pi_continuation_sdk_smoke.mjs: real Pi SDK lifecycle tests (continuation, verification, stall+reload, length-stop, abort, dedup, subagent truncation, specialist isolation, compaction, branch isolation, provenance, diagnostics) passed.");

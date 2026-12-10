@@ -16,7 +16,7 @@ Use `/system2-doctor` for a read-only summary of the current workflow state. `/s
 
 ## Runtime boundary
 
-System2 uses a configured `subagent` tool or loads the bundled official Pi example if none is registered. Before dispatching a reserved System2 specialist, it validates the specialist definition and refuses the call if the definition is missing or invalid. This check does not grant permissions, sandbox the specialist, or govern its actions after dispatch. Each specialist runs in a separate Pi process and receives its role skill; the parent session retains approvals. The separate process isolates context, not permissions. Pi remains responsible for tools, trust, permissions, and sandboxing.
+System2 uses a configured `subagent` tool or loads the bundled official Pi example if none is registered. Before dispatching a reserved System2 specialist, it validates the specialist definition and refuses the call if the definition is missing or invalid; on return, System2's adapter marks truncated (`stopReason="length"`) or empty specialist results incomplete even when the child exited zero. For active lead workflows, System2 also runs a lead-only, bounded continuation check on Pi's `agent_before_settle` boundary using branch-scoped workflow state (`system2_workflow_state`) and exposes read-only runtime diagnostics (`system2_runtime_diagnostics` / `/system2-doctor`). Neither the dispatch check nor the continuation guard grants permissions, sandboxes specialists, or proves engineering correctness. Each specialist runs in a separate Pi process and receives its role skill; the parent session retains approvals. The separate process isolates context, not permissions. Pi remains responsible for tools, trust, permissions, and sandboxing.
 
 ## Update or remove
 

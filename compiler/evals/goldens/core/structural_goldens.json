@@ -1,6 +1,6 @@
 {
   "description": "Static inventory invariant for the 13-agent, 6-gate workflow and its hook and allowlist bindings.",
-  "base_template_sha256": "2dd62d858f2af8d62c0f04ab7d6a39a0f4052e564532426222899c5fc118dd10",
+  "base_template_sha256": "dbe11d7580a0fa6414bdce79a8a4629566e6f2a17d4908d91a7babc6b2f0b4db",
   "structural_goldens": [
     {
       "path": "evals/goldens/agent_inventory.json",
