@@ -24,6 +24,8 @@ export interface AuthorizationProvenance {
   reference: string;
   summary: string;
   authorizedTasks: string[];
+  /** Task IDs snapshotted when authorizedTasks includes "*" so later added tasks do not silently widen scope. */
+  authorizedSnapshotTaskIds?: string[];
   exclusions: string[];
   stopAfterTasks: string[];
   recordedAt: string;
@@ -152,7 +154,6 @@ export interface WorkflowStatePatch {
   lastAttemptedAction?: string;
   maxNoProgress?: number;
   maxTotalInterventions?: number;
-  resetBudget?: boolean;
 }
 
 export interface TaskGraphAnalysis {
@@ -256,6 +257,9 @@ export function cloneWorkflowState(state: WorkflowState): WorkflowState {
       ? {
           ...state.authorization,
           authorizedTasks: [...state.authorization.authorizedTasks],
+          authorizedSnapshotTaskIds: state.authorization.authorizedSnapshotTaskIds
+            ? [...state.authorization.authorizedSnapshotTaskIds]
+            : undefined,
           exclusions: [...state.authorization.exclusions],
           stopAfterTasks: [...state.authorization.stopAfterTasks],
         }
@@ -418,7 +422,14 @@ export function validateAuthorizationProvenance(
 
 function isTaskWithinAuthorization(task: WorkflowTask, auth?: AuthorizationProvenance): boolean {
   if (!task.authorized || !auth) return false;
-  return auth.authorizedTasks.includes("*") || auth.authorizedTasks.includes(task.id);
+  if (auth.authorizedTasks.includes(task.id)) return true;
+  if (auth.authorizedTasks.includes("*")) {
+    if (auth.authorizedSnapshotTaskIds && auth.authorizedSnapshotTaskIds.length > 0) {
+      return auth.authorizedSnapshotTaskIds.includes(task.id);
+    }
+    return true;
+  }
+  return false;
 }
 
 export function analyzeTaskGraph(state: WorkflowState): TaskGraphAnalysis {
@@ -470,7 +481,11 @@ export function analyzeTaskGraph(state: WorkflowState): TaskGraphAnalysis {
     let requiresDecision = false;
     for (const depId of task.dependsOn) {
       const dep = byId.get(depId);
-      if (!dep) continue;
+      if (!dep) {
+        // Fail closed: an unknown dependency ID blocks the task rather than counting as satisfied.
+        blocked = true;
+        continue;
+      }
       if (dep.status === "done" || dep.status === "skipped") continue;
       const depBlock = evaluateBlockStatus(depId);
       if (depBlock.blocked) {
@@ -513,7 +528,7 @@ export function analyzeTaskGraph(state: WorkflowState): TaskGraphAnalysis {
 
     const prereqsSatisfied = task.dependsOn.every((depId) => {
       const dep = byId.get(depId);
-      if (!dep) return true;
+      if (!dep) return false;
       return dep.status === "done" || dep.status === "skipped";
     });
     if (prereqsSatisfied) {
@@ -563,6 +578,28 @@ export function computeMaterialProgressFingerprint(
   ].join(";");
 }
 
+function findLatestBranchIndices(branchEntries: readonly BranchEntryLike[]): {
+  latestUserMessageIndex: number;
+  latestStallIndex: number;
+} {
+  let latestUserMessageIndex = -1;
+  let latestStallIndex = -1;
+  for (let i = 0; i < branchEntries.length; i++) {
+    const entry = branchEntries[i];
+    if (entry.type === "message" && entry.message?.role === "user") {
+      latestUserMessageIndex = i;
+    } else if (
+      entry.type === "custom" &&
+      entry.customType === WORKFLOW_STATE_ENTRY_TYPE &&
+      isValidWorkflowState(entry.data) &&
+      entry.data.status === "stalled"
+    ) {
+      latestStallIndex = i;
+    }
+  }
+  return { latestUserMessageIndex, latestStallIndex };
+}
+
 export function applyWorkflowPatch(
   prev: WorkflowState,
   patch: WorkflowStatePatch,
@@ -570,12 +607,28 @@ export function applyWorkflowPatch(
   nowIso: string,
 ): { ok: true; state: WorkflowState } | { ok: false; error: string } {
   const next = cloneWorkflowState(prev);
+  let switchedObjective = false;
 
   if (patch.objectiveId !== undefined) {
     const newId = patch.objectiveId.trim();
     if (newId && newId !== next.objectiveId) {
+      if (next.objectiveId) {
+        // Switching to a distinct objective clears prior authorization, tasks, pause/stall state, and budget.
+        switchedObjective = true;
+        next.authorization = undefined;
+        next.tasks = [];
+        next.pauseReason = undefined;
+        next.stallReason = undefined;
+        next.status = "awaiting_approval";
+        next.budget = {
+          noProgressCount: 0,
+          maxNoProgress: DEFAULT_MAX_NO_PROGRESS,
+          totalInterventions: 0,
+          maxTotalInterventions: DEFAULT_MAX_TOTAL_INTERVENTIONS,
+          lastProgressFingerprint: "",
+        };
+      }
       next.objectiveId = newId;
-      // Starting a distinct objective requires explicit authorization/reset if switching from stalled.
     }
   }
   if (patch.objective !== undefined) {
@@ -584,6 +637,10 @@ export function applyWorkflowPatch(
       next.objectiveId = `obj-${next.objective.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}`;
     }
   }
+
+  const hadPriorAuthorization = Boolean(next.authorization);
+  const priorAuthorization = next.authorization;
+  const hasNewAuthorization = patch.authorization !== undefined;
 
   if (patch.authorization !== undefined) {
     const validated = validateAuthorizationProvenance(patch.authorization, branchEntries, nowIso);
@@ -596,6 +653,19 @@ export function applyWorkflowPatch(
     for (const task of next.tasks) {
       existingById.set(task.id, task);
     }
+
+    if (patch.replaceTasks && hadPriorAuthorization && !hasNewAuthorization) {
+      const incomingIds = new Set(patch.tasks.map((item) => item.id.trim()).filter(Boolean));
+      for (const prevTask of next.tasks) {
+        if (isTaskWithinAuthorization(prevTask, priorAuthorization) && !incomingIds.has(prevTask.id)) {
+          return {
+            ok: false,
+            error: `Cannot drop previously authorized task '${prevTask.id}' via replaceTasks without new user authorization provenance.`,
+          };
+        }
+      }
+    }
+
     const updatedOrder: string[] = patch.replaceTasks ? [] : next.tasks.map((t) => t.id);
     const mergedById = new Map<string, WorkflowTask>(patch.replaceTasks ? [] : existingById);
 
@@ -605,18 +675,41 @@ export function applyWorkflowPatch(
         return { ok: false, error: "Every workflow task must have a non-empty id." };
       }
       const existing = existingById.get(id);
-      if (existing?.authorized === true && item.authorized === false && !patch.authorization) {
+      if (existing?.authorized === true && item.authorized === false && !hasNewAuthorization) {
         return {
           ok: false,
           error: `Cannot narrow previously authorized task '${id}' without new user authorization provenance.`,
         };
       }
+      if (existing?.authorized === false && item.authorized === true && !hasNewAuthorization) {
+        return {
+          ok: false,
+          error: `Cannot widen unauthorized task '${id}' to authorized without new user authorization provenance.`,
+        };
+      }
+
+      const explicitlyNamedInPriorAuth = Boolean(
+        priorAuthorization &&
+          (priorAuthorization.authorizedTasks.includes(id) ||
+            priorAuthorization.authorizedSnapshotTaskIds?.includes(id)),
+      );
+      if (!existing && hadPriorAuthorization && !hasNewAuthorization && item.authorized === true && !explicitlyNamedInPriorAuth) {
+        return {
+          ok: false,
+          error: `Cannot add newly authorized task '${id}' without new user authorization provenance.`,
+        };
+      }
+
+      const defaultAuthorized = existing
+        ? existing.authorized
+        : hasNewAuthorization || !hadPriorAuthorization || explicitlyNamedInPriorAuth;
+
       const merged: WorkflowTask = {
         id,
         title: item.title !== undefined ? item.title : existing?.title,
         status: item.status ?? existing?.status ?? "pending",
         dependsOn: item.dependsOn !== undefined ? normalizeStringArray(item.dependsOn) : (existing?.dependsOn ?? []),
-        authorized: item.authorized !== undefined ? item.authorized : (existing?.authorized ?? true),
+        authorized: item.authorized !== undefined ? item.authorized : defaultAuthorized,
         blocker:
           item.blocker === null
             ? undefined
@@ -639,11 +732,33 @@ export function applyWorkflowPatch(
       .filter((task): task is WorkflowTask => task !== undefined);
   }
 
+  // Snapshot task IDs covered by "*" at authorization time so tasks added later cannot silently enter scope.
+  if (hasNewAuthorization && next.authorization && next.authorization.authorizedTasks.includes("*")) {
+    const snapshotIds = next.tasks.filter((task) => task.authorized).map((task) => task.id);
+    if (snapshotIds.length > 0) {
+      next.authorization.authorizedSnapshotTaskIds = snapshotIds;
+    }
+  }
+
   if (patch.active !== undefined) {
     next.active = patch.active;
   }
 
   if (patch.status !== undefined) {
+    if (
+      prev.status === "stalled" &&
+      !switchedObjective &&
+      patch.status !== "stalled" &&
+      patch.status !== "inactive"
+    ) {
+      const { latestUserMessageIndex, latestStallIndex } = findLatestBranchIndices(branchEntries);
+      if (latestStallIndex < 0 || latestUserMessageIndex <= latestStallIndex) {
+        return {
+          ok: false,
+          error: "Cannot leave 'stalled' status without a new user message after the stall.",
+        };
+      }
+    }
     if (patch.status === "executing" && !next.authorization) {
       return {
         ok: false,
@@ -672,18 +787,6 @@ export function applyWorkflowPatch(
   }
   if (patch.maxTotalInterventions !== undefined) {
     next.budget.maxTotalInterventions = Math.max(1, Math.floor(patch.maxTotalInterventions));
-  }
-  if (patch.resetBudget === true) {
-    if (!patch.authorization) {
-      return {
-        ok: false,
-        error: "Resetting the continuation budget requires explicit authorization provenance from the user.",
-      };
-    }
-    next.budget.noProgressCount = 0;
-    next.budget.totalInterventions = 0;
-    next.budget.lastProgressFingerprint = "";
-    next.stallReason = undefined;
   }
 
   next.updatedAt = nowIso;
@@ -750,9 +853,21 @@ export function classifyUserInput(rawText: string): UserInputClassification {
   const activatesSystem2 = /^\/system2(?:\s|$)/.test(text);
   const lower = text.toLowerCase();
 
-  const isExplicitStopOrPause =
-    /\b(pause|stop|halt|cancel|abort|hold on|hold off|wait here)\b/.test(lower) &&
-    !/\b(don't stop|do not stop|never stop|without stopping|premature stop)\b/.test(lower);
+  const negatedStop = /\b(don't stop|do not stop|never stop|without stopping|premature stop)\b/.test(lower);
+  const leadingStopDirective =
+    /^(?:please\s+)?(?:pause|stop|halt|cancel|abort|hold\s+on|hold\s+off|wait\s+here)(?:\s*(?:$|now\b|here\b|for\s+now\b|this\b|the\s+(?:workflow|run|task|tasks|work|execution)\b|[.!?,]))/.test(
+      lower,
+    );
+  const explicitStopClause =
+    /\b(?:pause|stop|halt|cancel|abort)\s+(?:here|now|for\s+now|the\s+workflow|the\s+run|execution|work|after\s+this)\b/.test(
+      lower,
+    ) ||
+    /\b(?:hold\s+on|hold\s+off|wait\s+here)\b/.test(lower) ||
+    /\b(?:and|then)\s+(?:pause|stop|halt|abort)(?:\s*(?:$|now\b|here\b|for\s+now\b|this\b|the\s+(?:workflow|run|task|tasks|work|execution)\b|[.!?,]))/.test(
+      lower,
+    );
+
+  const isExplicitStopOrPause = !negatedStop && (leadingStopDirective || explicitStopClause);
 
   const isExplicitResume = /\b(resume|continue|proceed|keep going|unpause)\b/.test(lower);
 
@@ -1131,7 +1246,8 @@ export function inspectSubagentToolResult(
         }
         if (assistantText) break;
       }
-      if (targetsSpecialist && !assistantText) {
+      const itemIsSpecialist = agentName === "system2-specialist";
+      if (itemIsSpecialist && !assistantText) {
         issues.push(`Child '${agentName}' returned empty assistant output without completion evidence.`);
         continue;
       }

@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Lead-only, bounded Pi continuation guard on `agent_before_settle` with branch-scoped workflow state (`system2_workflow_state`), provenance validation, finite no-progress/intervention stall caps, `message_end` terminal `stopReason` tracking, handler deduplication, cancellation handling, and compaction/reload/`/tree` lifecycle persistence.
+- Lead-only, bounded Pi continuation guard on `agent_before_settle` with branch-scoped workflow state (`system2_workflow_state`), structural authorization provenance recording (verifying `user_message` entry IDs on the active branch and guarding scope narrowing/widening and stall resets), finite no-progress/intervention stall caps, `message_end` terminal `stopReason` tracking, handler deduplication, cancellation handling, and compaction/reload/`/tree` lifecycle persistence.
 - Read-only Pi runtime diagnostics (`system2_runtime_diagnostics`, surfaced via `/system2-doctor` and `/system2-setup`) exposing installed System2 source/version/revision, active `subagent` implementation, workflow/continuation guard status, legacy or shadowing `.pi/` files, and last settlement telemetry (`stopReason`, `rawStopReason`, `endTurn`, tool call count, and OpenAI Responses text phases).
 - Deterministic behavioral unit tests (`compiler/evals/pi_workflow_unit.mjs`, `compiler/evals/test_pi_continuation_guard.py`), real Pi SDK integration tests (`compiler/evals/pi_continuation_sdk_smoke.mjs`, wired into `channel_upgrade_smoke.sh`), and an opt-in live Pi/GPT evaluation script (`compiler/evals/pi_live_continuation_eval.mjs`).
 

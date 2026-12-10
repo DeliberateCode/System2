@@ -460,6 +460,7 @@ function evalBoundary(state, overrides = {}) {
   const state = makeAuthorizedExecutingState([
     { id: "TASK-007", status: "done", verificationStatus: "passed", authorized: true },
     { id: "TASK-010", status: "pending", authorized: true },
+    { id: "BACKLOG-999", status: "pending", authorized: false },
   ]);
   const narrowed = applyWorkflowPatch(
     state,
@@ -470,9 +471,126 @@ function evalBoundary(state, overrides = {}) {
   assert.equal(narrowed.ok, false);
   assert.match(narrowed.error, /Cannot narrow previously authorized task 'TASK-010'/);
 
-  // Reject resetting budget without user authorization provenance.
-  const badReset = applyWorkflowPatch(state, { resetBudget: true }, BASE_BRANCH, NOW);
-  assert.equal(badReset.ok, false);
+  // Reject dropping a previously authorized task via replaceTasks without new authorization.
+  const droppedViaReplace = applyWorkflowPatch(
+    state,
+    { replaceTasks: true, tasks: [{ id: "TASK-007", status: "done", verificationStatus: "passed", authorized: true }] },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(droppedViaReplace.ok, false);
+  assert.match(droppedViaReplace.error, /Cannot drop previously authorized task 'TASK-010'/);
+
+  // Reject widening an unauthorized backlog task without new authorization.
+  const widened = applyWorkflowPatch(
+    state,
+    { tasks: [{ id: "BACKLOG-999", authorized: true }] },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(widened.ok, false);
+  assert.match(widened.error, /Cannot widen unauthorized task 'BACKLOG-999'/);
+
+  // Under authorizedTasks: ["*"], adding a new task mid-run with explicit authorized: true is rejected,
+  // and adding one without an authorized flag defaults to authorized: false (does not creep into scope).
+  const addedAuthorized = applyWorkflowPatch(
+    state,
+    { tasks: [{ id: "TASK-CREEP", status: "pending", authorized: true }] },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(addedAuthorized.ok, false);
+  assert.match(addedAuthorized.error, /Cannot add newly authorized task 'TASK-CREEP'/);
+
+  const addedDefault = applyWorkflowPatch(
+    state,
+    { tasks: [{ id: "TASK-NOTE", status: "pending" }] },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(addedDefault.ok, true);
+  assert.equal(addedDefault.state.tasks.find((t) => t.id === "TASK-NOTE").authorized, false);
+  assert.deepEqual(analyzeTaskGraph(addedDefault.state).runnableTasks.map((t) => t.id), ["TASK-010"]);
+
+  // Switching objectiveId clears prior authorization, tasks, and budget so old approval never carries over.
+  const switched = applyWorkflowPatch(
+    state,
+    { objectiveId: "obj-second", objective: "Second task" },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(switched.ok, true);
+  assert.equal(switched.state.authorization, undefined);
+  assert.deepEqual(switched.state.tasks, []);
+  assert.equal(switched.state.status, "awaiting_approval");
+
+  // Model cannot self-unstall using reference: "latest" without a new user message after the stall entry.
+  const stalled = { ...state, status: "stalled", stallReason: "no_material_progress" };
+  const branchWithStall = [
+    ...BASE_BRANCH,
+    { id: "st1", type: "custom", customType: WORKFLOW_STATE_ENTRY_TYPE, data: stalled },
+  ];
+  const selfUnstall = applyWorkflowPatch(
+    stalled,
+    {
+      status: "executing",
+      authorization: { source: "user_message", reference: "latest", summary: "Re-citing old message", authorizedTasks: ["*"] },
+    },
+    branchWithStall,
+    NOW,
+  );
+  assert.equal(selfUnstall.ok, false);
+  assert.match(selfUnstall.error, /Cannot leave 'stalled' status without a new user message after the stall/);
+}
+
+// Review regressions: stop-word false positives, unknown dependsOn fail-closed, per-item mixed subagent check.
+{
+  const technicalStatus = classifyUserInput("status? also check the cancel button and stop icon");
+  assert.equal(technicalStatus.isStatusRequest, true);
+  assert.equal(technicalStatus.isExplicitStopOrPause, false);
+
+  const imperativeStop = classifyUserInput("stop");
+  assert.equal(imperativeStop.isExplicitStopOrPause, true);
+
+  const pauseNow = classifyUserInput("please pause the workflow here");
+  assert.equal(pauseNow.isExplicitStopOrPause, true);
+
+  // Unknown dependsOn ID fails closed (blocks task rather than counting as satisfied).
+  const typoState = makeAuthorizedExecutingState([
+    { id: "TASK-010", status: "pending", dependsOn: ["TASK-TYPO"], authorized: true },
+  ]);
+  const typoGraph = analyzeTaskGraph(typoState);
+  assert.deepEqual(typoGraph.runnableTasks.map((t) => t.id), []);
+  assert.deepEqual(typoGraph.blockedTasks.map((t) => t.id), ["TASK-010"]);
+
+  // Mixed tasks call: non-specialist empty output is not rejected by specialist-only empty check.
+  const mixedCheck = inspectSubagentToolResult(
+    { tasks: [{ agent: "system2-specialist", task: "A" }, { agent: "other-agent", task: "B" }] },
+    [],
+    {
+      mode: "parallel",
+      isError: false,
+      results: [
+        {
+          agent: "system2-specialist",
+          status: "completed",
+          exitCode: 0,
+          stopReason: "stop",
+          messages: [{ role: "assistant", content: [{ type: "text", text: "status: success" }] }],
+        },
+        {
+          agent: "other-agent",
+          status: "completed",
+          exitCode: 0,
+          stopReason: "stop",
+          messages: [],
+        },
+      ],
+    },
+    false,
+  );
+  assert.equal(mixedCheck.shouldMarkIncomplete, false);
+  assert.equal(mixedCheck.completedCount, 2);
 }
 
 // Metadata extraction verifies textSignature phase + endTurn + toolCall counts.

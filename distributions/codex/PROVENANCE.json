@@ -80,9 +80,9 @@
     "skills/system2/SKILL.md",
     "system2.codex.lock.json"
   ],
-  "generated_from": "System2@9462de2",
+  "generated_from": "System2@1ad9ceb",
   "generator": "compiler/tools/regen_all.py",
   "channel_version": "1.2.2",
   "compiler_version": "0.1.0",
-  "generated_at": "2026-12-10T05:01:56.976168+00:00"
+  "generated_at": "2026-12-10T05:20:30.085099+00:00"
 }

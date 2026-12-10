@@ -51,10 +51,9 @@ description: Run one delegated System2 role using the skill supplied in the hand
 ${SPECIALIST_SIGNATURE} If it is missing or unreadable, report that blocker without attempting the task. Follow the role and the handoff limits. Return the completion summary to the orchestrator. Do not delegate further or advance gates.
 `;
 
-const ACTION_TOOL_NAMES = new Set(["write", "edit", "bash"]);
+const ACTION_TOOL_NAMES = new Set(["write", "edit"]);
 
 function isSpecialistContext(ctx: ExtensionContext): boolean {
-  if (process.env.SYSTEM2_SPECIALIST_CONTEXT === "1") return true;
   try {
     const prompt = ctx.getSystemPrompt();
     if (!prompt) return false;
@@ -190,7 +189,6 @@ const WorkflowStateToolParams = Type.Object({
   lastAttemptedAction: Type.Optional(Type.String()),
   maxNoProgress: Type.Optional(Type.Number()),
   maxTotalInterventions: Type.Optional(Type.Number()),
-  resetBudget: Type.Optional(Type.Boolean()),
 });
 
 export default function (pi: ExtensionAPI) {
@@ -328,7 +326,6 @@ export default function (pi: ExtensionAPI) {
         lastAttemptedAction: params.lastAttemptedAction,
         maxNoProgress: params.maxNoProgress,
         maxTotalInterventions: params.maxTotalInterventions,
-        resetBudget: params.resetBudget,
       };
 
       const applied = applyWorkflowPatch(state, patch, branch, new Date().toISOString());
@@ -427,10 +424,6 @@ export default function (pi: ExtensionAPI) {
     runTerminalAssistant = undefined;
   });
 
-  pi.on("session_compact", async () => {
-    // State remains reconstructible from ctx.sessionManager.getBranch(); no extra mutation needed here.
-  });
-
   pi.on("session_shutdown", async () => {
     sessionGeneration++;
     isShutDown = true;
@@ -477,7 +470,14 @@ export default function (pi: ExtensionAPI) {
     const branch = getBranchEntries(ctx);
     const { state, latestCompactionIndex, latestContextReminderIndex } = reconstructWorkflowStateFromBranch(branch);
 
-    if (!state.active && event.prompt.includes("# System2 orchestrator (Pi)")) {
+    const startsFreshObjective =
+      !state.active ||
+      state.status === "inactive" ||
+      state.status === "completed" ||
+      state.status === "ready_for_gate5" ||
+      state.status === "stalled";
+
+    if (startsFreshObjective && event.prompt.includes("# System2 orchestrator (Pi)")) {
       const nowIso = new Date().toISOString();
       const objective = extractObjectiveFromSystem2Prompt(event.prompt);
       const initial: WorkflowState = {

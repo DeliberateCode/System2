@@ -671,4 +671,120 @@ async function createTestSession(options = {}) {
   }
 }
 
-console.log("pi_continuation_sdk_smoke.mjs: real Pi SDK lifecycle tests (continuation, verification, stall+reload, length-stop, abort, dedup, subagent truncation, specialist isolation, compaction, branch isolation, provenance, diagnostics) passed.");
+// ============================================================================
+// Test H: Second /system2 in the same session after completed/ready_for_gate5
+// starts fresh without inheriting old authorization, AND read-only bash calls
+// do NOT reset noProgressCount!
+// ============================================================================
+{
+  const session = await createTestSession();
+  const contexts1 = [];
+  try {
+    session.agent.streamFunction = makeScriptedStream(
+      [
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-first-obj",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                active: true,
+                objectiveId: "obj-first",
+                objective: "First objective",
+                status: "executing",
+                authorization: {
+                  source: "user_message",
+                  reference: "latest",
+                  summary: "Approved first objective",
+                  authorizedTasks: ["*"],
+                },
+                tasks: [{ id: "TASK-001", status: "done", verificationStatus: "passed", authorized: true }],
+              },
+            },
+          ],
+        },
+        { stopReason: "stop", content: [{ type: "text", text: "First objective done." }] },
+      ],
+      contexts1,
+    );
+    await session.prompt("/system2 First objective");
+    const firstDiag = (await callTool(session, "system2_runtime_diagnostics", {})).result;
+    assert.equal(firstDiag.details.workflow.status, "ready_for_gate5");
+
+    // Second /system2 in the SAME session must reset state to awaiting_approval with NO inherited authorization!
+    const contexts2 = [];
+    session.agent.streamFunction = makeScriptedStream(
+      [{ stopReason: "stop", content: [{ type: "text", text: "Ready to review Gate 0 for second objective." }] }],
+      contexts2,
+    );
+    await session.prompt("/system2 Second unrelated objective");
+    assert.equal(contexts2.length, 1, "Second /system2 must not auto-continue using old authorization");
+    const secondDiag = (await callTool(session, "system2_runtime_diagnostics", {})).result;
+    assert.equal(secondDiag.details.workflow.status, "awaiting_approval");
+    assert.equal(secondDiag.details.workflow.authorizationSummary, undefined);
+    assert.equal(secondDiag.details.workflow.budget.totalInterventions, 0);
+  } finally {
+    session.dispose();
+  }
+
+  // Read-only bash spin must NOT reset noProgressCount (must stall at maxNoProgress=2).
+  const bashSession = await createTestSession();
+  const bashContexts = [];
+  try {
+    bashSession.agent.streamFunction = makeScriptedStream(
+      [
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-bash-init",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                active: true,
+                objectiveId: "obj-bash-spin",
+                objective: "Finish TASK-010",
+                status: "executing",
+                maxNoProgress: 2,
+                authorization: {
+                  source: "user_message",
+                  reference: "latest",
+                  summary: "Approved TASK-010",
+                  authorizedTasks: ["TASK-010"],
+                },
+                tasks: [{ id: "TASK-010", status: "pending", authorized: true }],
+              },
+            },
+          ],
+        },
+        { stopReason: "stop", content: [{ type: "text", text: "Initial stop." }] },
+        // Continuation 1: runs only read-only bash, no write/edit/specialist/task progress
+        {
+          stopReason: "toolUse",
+          content: [{ type: "toolCall", id: "tc-bash-1", name: "bash", arguments: { command: "echo status-check" } }],
+        },
+        { stopReason: "stop", content: [{ type: "text", text: "Checked status #1." }] },
+        // Continuation 2: runs only read-only bash again -> hits maxNoProgress=2 -> stalls!
+        {
+          stopReason: "toolUse",
+          content: [{ type: "toolCall", id: "tc-bash-2", name: "bash", arguments: { command: "echo status-check-2" } }],
+        },
+        { stopReason: "stop", content: [{ type: "text", text: "Checked status #2." }] },
+      ],
+      bashContexts,
+    );
+    await bashSession.prompt("Execute TASK-010.");
+    assert.equal(bashContexts.length, 6, "Read-only bash loop must stall at maxNoProgress=2 instead of resetting progress");
+    const bashDiag = (await callTool(bashSession, "system2_runtime_diagnostics", {})).result;
+    assert.equal(bashDiag.details.workflow.status, "stalled");
+    assert.equal(bashDiag.details.workflow.budget.noProgressCount, 2);
+  } finally {
+    bashSession.dispose();
+  }
+}
+
+console.log("pi_continuation_sdk_smoke.mjs: real Pi SDK lifecycle tests (continuation, verification, stall+reload, length-stop, abort, dedup, subagent truncation, specialist isolation, compaction, branch isolation, provenance, second-objective reset, bash-spin stall, diagnostics) passed.");
