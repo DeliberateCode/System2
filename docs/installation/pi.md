@@ -38,11 +38,28 @@ Open your project and start the workflow with:
 
 For an existing System2 project, ask it to read the current `spec/` files and diff, then continue the next unfinished task.
 
-Use `/system2-doctor` for a read-only summary of the current workflow state. `/system2-compose` and `/system2-profile` work with the bundled compiler. See [examples for overlays and profiles](../overlays/codex-pi.md).
+Use `/system2-doctor` for a read-only summary of the current workflow state and runtime diagnostics (installed System2 revision/source, active `subagent` implementation, workflow and continuation guard status, legacy or shadowing `.pi/` files, and the most recent settlement metadata). `/system2-compose` and `/system2-profile` work with the bundled compiler. See [examples for overlays and profiles](../overlays/codex-pi.md).
 
-## Runtime boundary
+## Runtime boundary and continuation guard
 
 The parent session keeps user approvals and dispatches each specialist through the `subagent` tool. System2 checks its specialist definition before dispatch and blocks the call if the definition is missing or conflicting. The official extension starts a separate Pi process with the task and role skill. The child runs with Pi's normal subprocess configuration and permissions. If delegation is unavailable, the workflow pauses.
+
+System2's Pi adapter also validates `subagent` results without modifying the vendored Pi v1.6.0 upstream example: if a child stops with `stopReason="length"`, `error`, `aborted`, or empty evidence (even with process exit code `0`), System2 marks the result incomplete (`isError: true`) so truncated output is never accepted as proof of task completion.
+
+When a System2 workflow is explicitly active in the parent session, System2 runs a lead-only, bounded continuation check on Pi's `agent_before_settle` boundary:
+
+- The lead records active scope, user authorization provenance (grounded in an actual user message or recorded decision), explicit exclusions or `stopAfterTasks` boundaries, task status/verification state, and scoped blockers via `system2_workflow_state`.
+- If the model stops normally (`stopReason="stop"`) while authorized runnable work or routine verification remains, and no cancellation, explicit stop boundary, queued user message, or other boundary continuation applies, System2 appends a hidden `custom_message` and requests one further run.
+- Interventions are bounded by a finite no-progress limit (default `2` consecutive stops without material task or action-tool progress) and an overall intervention budget (default `8`). Rewritten summaries, timestamps, or log entries alone do not count as material progress. Exhausting the budget reports a **stalled** outcome with the last attempted action and remaining work rather than claiming success or missing user approval.
+- Ordinary conversations, specialist subprocess runs, unrelated backlog (`authorized: false`), and abandoned session branches never activate the guard.
+- State is persisted on the active Pi session branch (`ctx.sessionManager.getBranch()`) so compaction, `/tree` navigation, `/reload`, and `/resume` preserve scope, pause state, blockers, and stalled budgets without resetting a stalled budget or overriding a recorded pause.
+- This continuation check is a bounded scheduling safeguard, not a permission sandbox and not proof of engineering correctness.
+
+### Provider-specific settlement diagnostics (`endTurn` and text phases)
+
+Each active-workflow settlement records terminal metadata inspectable via `system2_runtime_diagnostics` and `/system2-doctor`: Pi and System2 versions, provider/API/model, `stopReason`, `rawStopReason`, optional `endTurn`, structured tool-call count, OpenAI Responses text-phase metadata (`commentary` vs. `final_answer`), workflow disposition, and continuation decision.
+
+In verified Pi 1.6.1 and 1.8.0 runtimes, `@earendil-works/pi-ai`'s `openai-codex-responses` adapter preserves `endTurn` on assistant messages, while Pi's core agent loop does not treat `endTurn=false` as a default continuation trigger. System2 captures `endTurn=false` as diagnostic evidence rather than unrestricted permission to retry; continuation always remains governed by active workflow authorization, runnable scope, stop boundaries, and the finite progress budget.
 
 Pause any other agent before allowing Pi to edit the same checkout.
 

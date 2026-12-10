@@ -1,6 +1,6 @@
 {
   "backend": "codex",
-  "codex_plugin_version": "1.2.1",
+  "codex_plugin_version": "1.2.2",
   "enforcement": "host-managed",
   "subagent_isolation": "separate-thread-context",
   "delegation_mode": "native-subagents",
@@ -48,15 +48,15 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "31c476e565087e8a413227e5ed14aa166f7ff7c61dc72dec4cff2a19818f5566"
+        "sha256": "ce8a1b9b04cb6e744fdd3cbd4694dbac8fceb2b5cac9b68e858ef6f18d00a761"
       },
       {
         "path": ".codex-plugin/plugin.json",
-        "sha256": "106238c6ab00c67540a2220fc6cc440c7bf7201c97df055e3aaed0b75ddbaa87"
+        "sha256": "994e9584ea85725ee5ed1de91410a8ccfa1a3546341aa39ff129619630e10f4f"
       },
       {
         "path": "skills/system2-doctor/SKILL.md",
-        "sha256": "66da01c1e258978f7368c36ea87bab2a52dcf0e2320f80ed48795b01470c5727"
+        "sha256": "fe09e78acd0cd2eadc8426ea1f90b43f36c9b86620de4d07738c664972ee06c1"
       },
       {
         "path": "skills/system2-compose/SKILL.md",

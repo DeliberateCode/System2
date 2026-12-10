@@ -17,7 +17,7 @@ The fixture has the legacy seven-key top-level shape and old provenance values:
   the currently installed plugin version (`plugin/.claude-plugin/plugin.json`), so
   `doctor` sees a version mismatch and reports `stale_base` (the standard
   "run --from-lock" nudge).
-- `content_fingerprint: sha256:02a1ed55…` — the **genuine** fingerprint the engine
+- `content_fingerprint: sha256:3bf28d19…` — the **genuine** fingerprint the engine
   produces for the test-overlay content at `system2_version` `1.1.0`. Because the
   fingerprint hashes the version string, it differs from the current
   `core+overlay` golden fingerprint (the value in

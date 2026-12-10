@@ -7,6 +7,24 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-09
+
+### Fixed
+
+- Added an explicit parent **Authorized Execution Loop** between Gate 4 authorization and Gate 5 ship approval across Claude Code, Codex, and Pi so completed child tasks, batches, and review cycles act as internal checkpoints rather than stop boundaries.
+- Removed the redundant per-batch approval pause (`Wait for user approval or override`) before routine post-execution verification and triggered reviews; routine tests, reviews, and bounded in-scope fixes now proceed under the existing implementation mandate while keeping human authority decisions distinct.
+- Separated user authorization (grounded in actual user messages or recorded decisions) from lead scheduling/batching and bounded child assignments, and distinguished routine task-status/evidence updates from substantive plan changes so progress updates do not invalidate approval of unchanged scope.
+- Scoped blockers strictly to the affected task and its dependencies so independent authorized runnable tasks continue, and required recovering missing specialist evidence from specialists or repository artifacts before asking the user.
+- Added Pi subagent result validation in System2's adapter (without mutating the vendored Pi v1.6.0 upstream example) so truncated (`stopReason="length"`), empty, failed, or aborted specialist outputs are marked incomplete (`isError: true`) even when the child process exits `0`.
+
+### Added
+
+- Lead-only, bounded Pi continuation guard on `agent_before_settle` with branch-scoped workflow state (`system2_workflow_state`), structural authorization provenance recording (verifying `user_message` entry IDs on the active branch and guarding scope narrowing/widening and stall resets), finite no-progress/intervention stall caps, `message_end` terminal `stopReason` tracking, handler deduplication, cancellation handling, and compaction/reload/`/tree` lifecycle persistence.
+- Read-only Pi runtime diagnostics (`system2_runtime_diagnostics`, surfaced via `/system2-doctor` and `/system2-setup`) exposing installed System2 source/version/revision, active `subagent` implementation, workflow/continuation guard status, legacy or shadowing `.pi/` files, and last settlement telemetry (`stopReason`, `rawStopReason`, `endTurn`, tool call count, and OpenAI Responses text phases).
+- Deterministic behavioral unit tests (`compiler/evals/pi_workflow_unit.mjs`, `compiler/evals/test_pi_continuation_guard.py`), real Pi SDK integration tests (`compiler/evals/pi_continuation_sdk_smoke.mjs`, wired into `channel_upgrade_smoke.sh`), and an opt-in live Pi/GPT evaluation script (`compiler/evals/pi_live_continuation_eval.mjs`).
+
+**Verification limits:** Core evals, compiler unit/golden tests, freshness guards, and real Pi SDK lifecycle integration tests passed on Pi `1.6.1` and `1.8.0`. Live Pi/GPT testing on `openai-codex` / `gpt-5.6-sol` covered 2 short open-task trials and 1 stop-boundary control at `thinkingLevel: "low"`; upstream Pi still does not treat provider `endTurn=false` as a generic continuation trigger outside active System2 workflows.
+
 ## [1.2.1] - 2026-12-06
 
 ### Changed

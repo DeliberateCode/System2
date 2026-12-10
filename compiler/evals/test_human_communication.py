@@ -150,8 +150,9 @@ class HumanCommunicationPolicyTest(unittest.TestCase):
         self.assertNotIn("Present a summary in this format", self.template)
         self.assertNotIn("Post-execution agents to run:", self.template)
         self.assertIn("spec/post-execution-log.md", self.template)
-        self.assertIn("Wait for user approval or override", self.template)
-        self.assertIn("Current lease patterns", self.template)
+        self.assertIn("Authorized Execution Loop", self.template)
+        self.assertNotIn("Wait for user approval or override", self.template)
+        self.assertIn("current lease patterns", self.template)
 
 
 if __name__ == "__main__":

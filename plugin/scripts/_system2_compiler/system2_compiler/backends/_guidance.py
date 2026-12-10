@@ -34,8 +34,8 @@ def _workflow(ir: System2Graph) -> str:
     for native, guidance in (
         (" completes with `attempt_completion`", " returns a completion summary"),
         (
-            "Create or clear `spec/post-execution-log.md` with header (timestamp, executor summary reference)",
-            "Start a new run in `spec/post-execution-log.md` with a timestamp and executor summary "
+            "Create or update `spec/post-execution-log.md` with a header (timestamp, task/batch identifier, executor summary reference)",
+            "Start or update a run in `spec/post-execution-log.md` with a timestamp, task/batch identifier, and executor summary "
             "reference. Carry forward approved scope overrides for this task.",
         ),
         ("modify CLAUDE.md", "modify repository instructions"),
@@ -133,11 +133,20 @@ def render_orchestrator_guidance(
         "For engineering work, start at the earliest gate that lacks approval for "
         "the current scope or artifact. A draft, child completion, or successful "
         "tool call is not approval. When resuming, use the current files and the "
-        "user's recorded approvals; if an artifact changed since approval or the "
-        "approval is unclear, ask again before dispatching dependent work. Record "
-        "the user's decision and the approved scope or artifact version with the "
-        "project evidence, so a new session can resume. A user override applies "
-        "only to the gate or scope they explicitly named.", "",
+        "user's recorded approvals. Distinguish substantive plan changes (changes "
+        "to deliverables, interfaces, constraints, risk, or authority) from routine "
+        "task-status updates, completion markers, evidence-log additions, and test "
+        "results: routine progress and evidence updates do not invalidate approval "
+        "of unchanged scope, while material changes or unclear approval require a "
+        "new decision for the affected work (continue unaffected authorized work "
+        "where possible). Record the user's decision, its provenance (actual user "
+        "message or recorded decision), and the approved scope, explicit exclusions, "
+        "or stop boundaries with the project evidence so a new session can resume. "
+        "Keep user authorization, the lead's work plan/batching, and bounded child "
+        "assignments distinct; scheduling a subset never narrows user authorization. "
+        "A user override applies only to the gate or scope they explicitly named, "
+        "and a user request for status preserves the active objective unless the "
+        "user also requests a pause or changes the objective.", "",
     ])
     responsibilities = {}
     for line in _template_section(ir, "Delegation map (preferred order)").splitlines():
@@ -190,24 +199,32 @@ def render_orchestrator_guidance(
     lines.extend([
         "", *_template_section(ir, "Delegation contract").splitlines(),
         "", "Use the child's reported `status` (`success`, `blockers`, or `failure`) "
-        "for workflow decisions. A completed tool call or closed thread alone does "
-        "not prove success. If the handoff comes back without a usable result, "
-        "request the missing evidence or report the blocker; do not advance the gate.",
+        "for workflow decisions. A completed tool call, zero exit code, or closed "
+        "thread alone does not prove success; truncated (for example, `stopReason="
+        "\"length\"`), empty, or evidence-lacking child output is incomplete. If the "
+        "handoff comes back without a usable result, first recover missing evidence "
+        "from the specialist or available repository artifacts before asking the "
+        "user; do not mark the task complete or advance the gate.",
         "", "## Task scope and change budget", "",
         "1. Before dispatching an approved task, inspect the current diff so you can "
         "distinguish the child's changes from work already in the checkout. In the "
         "executor handoff, include the task and its approved outputs, `write_lease` "
         "patterns (or the default executor scope when absent), and `change_budget` "
         "if present. Do not create hook state or change host permissions.",
-        "2. If the executor needs an out-of-scope edit, pause. Show the user the "
-        "current scope, proposed paths, and reason, then ask for explicit expansion "
-        "or abort. Record an approved override in `spec/post-execution-log.md` and "
-        "pass the revised scope in the next handoff; do not assume broader approval.",
+        "2. If the executor needs an out-of-scope edit, do not invent an exception "
+        "to writer-safety or permission boundaries. Record the blocked task and its "
+        "affected dependencies, continue independent authorized runnable tasks whose "
+        "scope is unaffected, and for the blocked task show the user the current "
+        "scope, proposed paths, and reason in an explicit question asking for "
+        "expansion or deferral/abort. Record an approved override in "
+        "`spec/post-execution-log.md` and pass the revised scope in the next "
+        "handoff; do not assume broader approval.",
         "3. On return, check the actual changes against the delegated scope and "
         "report the observed file count, new symbols, and interface changes against "
         "the approved budget fields. Note anything you could not verify. If there "
-        "are unexplained or out-of-scope changes, stop and ask before continuing; "
-        "do not revert caller changes. Carry this evidence into the verification log.",
+        "are unexplained or out-of-scope changes, stop the affected task and ask "
+        "before continuing dependent work; do not revert caller changes. Carry this "
+        "evidence into the verification log.",
         "", *_workflow(ir).splitlines(),
     ])
     lines.extend(_orchestrator_overlays(ir, skill_ref))
@@ -355,11 +372,14 @@ def workflow_status() -> List[str]:
     return [
         "Inspect the current project without editing it or starting a specialist:", "",
         "1. Check `spec/context.md`, `spec/requirements.md`, `spec/design.md`, and "
-        "`spec/tasks.md`. Distinguish drafts from artifacts approved in their current form.",
+        "`spec/tasks.md`. Distinguish drafts from artifacts approved in their current form, "
+        "and separate routine task-status/evidence updates from substantive plan changes.",
         "2. Check the current diff and, if present, read `spec/post-execution-log.md` "
-        "and `spec/regression-ledger.md` for unfinished checks or corrective work.",
-        "3. Report the earliest outstanding gate or approved task, any blocker, "
-        "and the next decision the user needs to make. Do not infer missing approvals.",
+        "and `spec/regression-ledger.md` for unfinished checks, blockers, or corrective work.",
+        "3. Report the earliest outstanding gate or authorized runnable task, any "
+        "scoped blockers (and which independent tasks remain runnable), explicit user "
+        "stop boundaries, and the next decision the user needs to make. Do not infer "
+        "missing approvals.",
     ]
 
 

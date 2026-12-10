@@ -15,6 +15,9 @@ mkdir -p "$legacy" "$HOME" "$codex_home" "$scratch/pi"
 git -C "$repo" archive "$preview" compiler distributions/codex distributions/pi | tar -x -C "$legacy"
 
 node "$repo/compiler/evals/pi_loader_smoke.mjs" "$PI_PKG_ENTRY" "$repo" "$legacy" "$scratch/pi"
+mkdir -p "$scratch/pi-continuation"
+node "$repo/compiler/evals/pi_workflow_unit.mjs"
+node "$repo/compiler/evals/pi_continuation_sdk_smoke.mjs" "$PI_PKG_ENTRY" "$repo" "$scratch/pi-continuation"
 
 legacy_codex() {
   (cd "$legacy/compiler" && python3 -m system2_compiler.cli codex "$@" --codex-home "$codex_home")

@@ -56,26 +56,34 @@ _ROLE_EXCERPTS = {
 
 _ORCHESTRATOR_EXCERPTS = (
     "Pause for explicit user approval at each gate unless the user says to skip gates.",
+    "Once implementation is authorized, continue across the authorized scope",
+    "Scheduling or delegating a subset never narrows user authorization.",
     "existence alone is not evidence of approval",
     "start at the earliest gate that lacks approval",
-    "if an artifact changed since approval",
-    "the user's decision and the approved scope or artifact version",
+    "Distinguish substantive plan changes",
+    "routine progress and evidence updates do not invalidate approval of unchanged scope",
+    "Record the user's decision, its provenance",
     "only after Gate 4 approval or an explicit user override",
-    "A completed tool call or closed thread alone does not prove success.",
-    "If executor status is not success, do not trigger post-execution",
+    "A completed tool call, zero exit code, or closed thread alone does not prove success",
+    "Authorized Execution Loop",
+    "Completion of a child assignment, implementation batch, or review cycle is an internal checkpoint",
+    "If executor status is not success, or if the child output was truncated, empty, or otherwise incomplete",
+    "first recover it from the specialist or repository artifacts",
     "test-engineer: Always trigger",
     "security-sentinel: Trigger if any changed file path or content matches security patterns",
-    "ask user to choose:",
-    "Explain the proposed verification and review plan",
-    "Wait for user approval or override",
+    "Routine verification and triggered reviews are quality checks required under the authorized implementation mandate",
+    "proceed directly to execute triggered agents sequentially",
     "test-engineer -> simplification (code-reviewer in simplification mode) -> "
     "security-sentinel -> eval-engineer -> docs-release -> code-reviewer",
     "Append completion summary to `spec/post-execution-log.md`",
     "write approved entries to `.claude/slop-catalog.md`",
-    "Delegate fixes to executor, then re-run this agent",
+    "Scope every blocker strictly to the action and dependent tasks it actually blocks.",
+    "delegate bounded fixes to executor with blocker context under the existing mandate",
     "Override and proceed to next agent",
-    "Abort the workflow",
-    "Track boomerang count per agent; if count reaches 3, halt and escalate",
+    "Abort or defer the blocked work",
+    "A completion summary is not an approval request.",
+    "Track boomerang count per agent; if count reaches 3 without resolution, stop automatic retries",
+    "Enter Gate 5 only when all applicable authorized tasks and required post-execution checks are complete",
     "Read `spec/post-execution-log.md` to aggregate completion summaries",
     "agents run, agents skipped, user overrides, boomerang cycles, timing",
     "Do not proceed to merge or deploy without approval",
@@ -308,8 +316,11 @@ class CanonicalRoleContractTest(unittest.TestCase):
                 self.assertEqual([], _missing(artifact, _ORCHESTRATOR_EXCERPTS))
                 self.assertIn("Keep gate decisions and user communication in the parent session", artifact)
                 self.assertIn("before dispatching the next dependent role", artifact)
-                self.assertLess(artifact.index("Wait for user approval or override"),
-                                artifact.index("Execute triggered agents sequentially"))
+                self.assertNotIn("Wait for user approval or override", artifact)
+                self.assertLess(artifact.index("### Authorized Execution Loop"),
+                                artifact.index("### Gate 5 Summary Aggregation"))
+                self.assertLess(artifact.index("return to the Authorized Execution Loop"),
+                                artifact.index("### Gate 5 Summary Aggregation"))
                 for field in self.graph.maintenance_loop.regression_ledger_fields:
                     self.assertIn(field, artifact)
                 # Codex qualifies plugin skills with its own namespace, not the

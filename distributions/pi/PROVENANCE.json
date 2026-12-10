@@ -1,6 +1,6 @@
 {
-  "source_sha256": "3e4fd4560e8bb85f9d95fd7fe3aa3b90adf1f86e390e851f2df8e8f8e754bc3f",
-  "artifact_sha256": "25aebf48c698019dbebe7e7aa89a0dac8aaabdbfb27b0d8c66ade7780f25151c",
+  "source_sha256": "b40e41e82f23fa2722be2569f92c26e838a22394ebd59f508862d36825bec1ac",
+  "artifact_sha256": "f6c6f095fd5cf54e89d9be162d8434f5a6b310ab80f27a8303981260c8fbcf0d",
   "artifact_inventory": [
     "LICENSE",
     "README.md",
@@ -80,15 +80,17 @@
     "skills/system2-role-spec-coordinator/SKILL.md",
     "skills/system2-role-task-planner/SKILL.md",
     "skills/system2-role-test-engineer/SKILL.md",
+    "subagents/diagnostics.ts",
     "subagents/index.ts",
     "subagents/upstream/LICENSE",
     "subagents/upstream/README.md",
     "subagents/upstream/agents.ts",
-    "subagents/upstream/index.ts"
+    "subagents/upstream/index.ts",
+    "subagents/workflow.ts"
   ],
-  "generated_from": "System2@f7b89b7",
+  "generated_from": "System2@3dc176c",
   "generator": "compiler/tools/regen_all.py",
-  "channel_version": "1.2.1",
+  "channel_version": "1.2.2",
   "compiler_version": "0.1.0",
-  "generated_at": "2026-12-05T20:37:47.903249+00:00"
+  "generated_at": "2026-12-10T05:36:06.046124+00:00"
 }
