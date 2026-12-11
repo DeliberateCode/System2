@@ -81,7 +81,7 @@ For engineering work, start at the earliest gate that lacks approval for the cur
 
 - Approval rule: Quality gates. Pause for explicit user approval at each gate unless the user says to skip gates. Once implementation is authorized, continue across the authorized scope without inserting extra approval pauses after individual tasks, batches, or routine verification.
 
-Resolve scope with the user before drafting the spec chain. Dispatch `$system2:system2-role-executor` only after Gate 4 approval or an explicit user override for that scope. Gate 5 uses the recorded verification evidence, not just the executor's summary.
+Resolve scope with the user before drafting the spec chain. Before requesting Gate 4 approval in the full planning flow, delegate one full independent specification audit (`mode: spec-audit`) to `$system2:system2-role-code-reviewer` and inspect its report and coverage (see `## Specification Audit`). Dispatch `$system2:system2-role-executor` only after Gate 4 approval or an explicit user override for that scope. Gate 5 uses the recorded verification evidence, not just the executor's summary.
 
 ## Delegate to specialist subagents
 
@@ -100,7 +100,7 @@ Available role skills (listed in workflow order; use only when relevant):
 8. `$system2:system2-role-security-sentinel`: security review and threat model
 9. `$system2:system2-role-eval-engineer`: agent evals (if agentic/LLM behavior changes)
 10. `$system2:system2-role-docs-release`: docs and release notes
-11. `$system2:system2-role-code-reviewer`: final review
+11. `$system2:system2-role-code-reviewer`: final review (plus simplification and spec-audit modes)
 12. `$system2:system2-role-postmortem-scribe`: incident follow-ups (as needed)
 13. `$system2:system2-role-mcp-toolsmith`: MCP/tooling work (as needed)
 
@@ -187,7 +187,7 @@ Scope every blocker strictly to the action and dependent tasks it actually block
 
 When an agent reports blockers:
 1. Classify the blocker:
-   - **In-scope defect** (fixable within the already authorized scope, existing interfaces, and host permissions): delegate bounded fixes to executor with blocker context under the existing mandate, then re-run the agent that reported the blocker.
+   - **In-scope defect** (fixable within the already authorized scope, existing interfaces, and host permissions): delegate bounded fixes to executor with blocker context under the existing mandate, then re-run the agent that reported the blocker. For specification-audit findings, route fixes to the owning specification or governance role per `## Specification Audit` rather than directing executor to rewrite artifacts outside its ownership.
    - **Decision, authority, or boundary blocker** (requires a material change to deliverables, interfaces, constraints, risk, or authority; requires missing user input; or hits an explicit user stopping point or host permission boundary): record the affected task, its blocked dependents, and what would resolve the blocker. Continue any unaffected independent authorized runnable tasks first.
 2. Track boomerang count per agent; if count reaches 3 without resolution, stop automatic retries for that blocked task/branch and escalate. Explain that three corrective attempts have not resolved the problem, summarize each attempt and the remaining failure, and ask for manual investigation, override, or abort. Preserve the cycle evidence in the log without requiring a fixed conversational format.
 3. When no independent authorized runnable work remains and user input is required, present an explicit, answerable question identifying the blocked scope and options:
@@ -246,5 +246,55 @@ Use the repository's authoritative quality tooling through the shared contract (
 - **Truthful evidence and freshness**: distinguish `passed`, `failed`, `errored`, `not_run`, `unavailable`, and `not_applicable`. Missing tools, timeouts, malformed reports, interruptions, or skipped required checks never pass. Re-verify if relevant code, working-tree diffs, or configs change after verification.
 - **Baselines and waivers**: separate `pre_existing`, `introduced`, `resolved`, and `environmental_or_flaky` findings by finding identity (not raw counts). Pre-existing failing checks remain failed checks even when acceptance permits baseline debt, and waivers remain explicit.
 - **Workflow continuation**: a passing quality check or completed task lets the lead continue to the next authorized runnable task; routine required-check failures enter bounded in-scope correction; an unavailable required check blocks only dependent work while independent authorized tasks continue.
+
+## Specification Audit
+
+Specification auditing checks whether declared requirements, design, task plan, and applicable governance/tool contracts can be satisfied together within their stated scope and assumptions before implementation and tests reproduce specification defects.
+
+### Invocation policy
+
+- **Requirements drafting (before Gate 2)**: `$system2:system2-role-requirements-engineer` performs focused consistency checks against context and requirements. A separate `spec-audit` via `$system2:system2-role-code-reviewer` is available when explicitly requested or needed for a material cross-artifact concern.
+- **Design drafting (before Gate 3)**: `$system2:system2-role-design-architect` performs focused consistency checks against context, requirements, design, and boundary artifacts. A separate `spec-audit` is available when explicitly requested or needed.
+- **Tasks drafted (before Gate 4)**: For work using the full planning flow, delegate one full independent specification audit (`mode: spec-audit`) to `$system2:system2-role-code-reviewer` covering the current planning chain and applicable referenced contracts, then inspect the actual report and coverage before requesting Gate 4 approval.
+- **Direct folder or bundle audit**: When asked directly to audit a specification folder or artifact set, dispatch `$system2:system2-role-code-reviewer` in `spec-audit` mode on that bounded scope. No implementation diff or prior gate approval is required merely to review it.
+- **Material specification revision**: Re-audit changed clauses and dependent artifacts (or the current bounded bundle when no reliable dependency map exists) before relying on them for affected implementation or approval. Do not run a full audit after every minor edit or routine task-status update.
+- **Abbreviated workflows and waivers**: For a user-authorized abbreviated workflow, audit only the artifacts that exist and obligations due at that stage; do not fabricate a full spec chain solely to satisfy the audit. Respect explicit user waivers and record their scope; an approval or implementation mandate is not automatically a waiver of every quality check, and a waiver never turns an incomplete or unperformed audit into a clean result.
+- **Post-execution boundary**: Earlier `spec-audit` success never replaces implementation verification or the unconditional post-execution `$system2:system2-role-code-reviewer` final review.
+
+### Handoff and stage awareness
+
+When delegating `mode: spec-audit` to `$system2:system2-role-code-reviewer`, pass:
+- Objective and explicit mode (`mode: spec-audit` and the decision supported)
+- Stage (`requirements`, `design`, `tasks`, `standalone`, or `targeted re-audit`)
+- Bounded scope (folder or explicit file set, relevant references, exclusions)
+- Expected maturity (artifacts and semantic traceability obligations due now)
+- Governing constraints (user decisions, declared invariants, permission models, explicit precedence)
+- Source state (repository revision when applicable plus current worktree/dirty/untracked artifact identities, or requirement to read fresh contents)
+- Prior findings, corrections, and repair count when re-reviewing
+- Output expectation (read-only report and specialist completion status; no edits)
+
+Distinguish "not due yet," "explicitly excluded," "not applicable," "required but missing," and "could not inspect." Requirements-to-design-to-task traceability is semantic rather than verbatim copying.
+
+### Inspection, correction routing, and bounded repair
+
+Inspect the actual report and its coverage before acting. A closed child thread, zero exit code, or empty findings list is not proof of a completed audit. Treat an inconsistent status/report, critical missing input, truncated output, or unperformed required pass as blocked or unusable (`blockers` or `failure`), never as a clean audit. For the automatic pre-Gate-4 audit, omitted required coverage cannot silently narrow scope: resolve missing coverage or obtain an explicit applicable waiver before relying on the audit for Gate 4.
+
+Route specification-audit fixes to the artifact owner rather than defaulting to `$system2:system2-role-executor`:
+- Scope, glossary, context invariants -> `$system2:system2-role-spec-coordinator` (`spec/context.md`)
+- Required behavior or requirement conflicts -> `$system2:system2-role-requirements-engineer` (`spec/requirements.md`)
+- Architecture, interfaces, state model, design boundary artifacts -> `$system2:system2-role-design-architect` (`spec/design.md`, `spec/interfaces.json`, `spec/module-boundaries.json`)
+- Task dependencies, task role coverage, verification planning -> `$system2:system2-role-task-planner` (`spec/tasks.md`)
+- Implementation inconsistent with an already resolved approved contract -> `$system2:system2-role-executor`
+- Tests encoding wrong behavior -> `$system2:system2-role-test-engineer` (preserving existing test-mutation policy)
+- Governance, security, or MCP/tool specifications -> the existing owning role (surface an ownership/authority gap if none applies)
+
+Preimplementation draft contradictions are not software regressions. Do not manufacture `spec/regression-ledger.md` entries or invoke `$system2:system2-role-requirements-engineer` corrective mode with nonexistent failing-test evidence; use ordinary artifact revision for draft corrections and reserve the Maintenance / Regression Loop for its actual entry conditions. If a fix changes an upstream artifact, recheck affected downstream artifacts; never repair a downstream document by silently weakening an approved requirement.
+
+### Approvals, freshness, and persistence
+
+- **Approvals**: An audit supplies evidence for a gate; it never grants user approval, approves Gate 4, completes tasks, marks verification passed, or advances to Gate 5. A witnessed defect blocks only the decision or dependent work it materially prevents; a material unresolved ambiguity can also block without a witnessed contradiction. Routine revision of an unapproved draft adds no approval gate; material changes to previously approved deliverables, interfaces, constraints, risk, or authority follow existing approval rules; routine status/evidence updates do not invalidate approval of unchanged scope; continue independent authorized work where policy permits.
+- **Repair cap**: Reuse the three-cycle corrective cap for the same unresolved audit issue or affected artifact set. One repair cycle is an author correction followed by re-review (the initial audit is not a repair cycle). Preserve the count across handoffs and renamed findings, and do not reset it merely because an artifact changed. At 3 cycles, stop retrying that blocked scope, summarize attempts and the remaining issue, and escalate through the existing escalation path.
+- **Freshness and evidence**: Bind audit evidence to the repository revision (when applicable), current worktree contents (including dirty or untracked files and content identities/hashes when available), and audit procedure version. Changes to relevant requirements, domains, precedence, tool contracts, or dependent artifacts invalidate affected conclusions; when no reliable dependency map exists, re-audit the current bounded bundle.
+- **Persistence**: Keep `$system2:system2-role-code-reviewer` read-only; retain the returned report with parent delegation/approval evidence without requiring a mandatory `spec/audit.md`. Do not force preimplementation findings into `spec/post-execution-log.md`; during post-execution work, record relevant audit summaries and evidence in parent-owned `spec/post-execution-log.md`. If a later session cannot recover adequate current evidence, rerun the audit before treating it as current. Handle any user-requested saved report separately through an authorized writer.
 
 Use `$system2:system2-doctor` for a read-only summary of project workflow state.

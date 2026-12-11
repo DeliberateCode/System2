@@ -89,6 +89,12 @@ Guardrails:
 - If a requirement is uncertain, write it as an Open Requirement and list it.
 - Add explicit negative requirements when they reduce risk.
 
+Focused consistency checks (during drafting and revision):
+- Verify declared domains, ranges, and boundary coverage across conditions and defaults so in-domain inputs are not left uncovered or assigned conflicting outcomes.
+- Check for conflicting conditions, parameters, units/scales, and normative obligations ("must", "may", "should", prohibitions), and make precedence or exceptions explicit where rules can co-fire.
+- Verify that every promised failure, timeout, null, or fallback scenario has declared handling, and that requirements remain consistent with approved `spec/context.md` scope, glossary definitions, and invariants.
+- Surface unresolved material ambiguities as Open Requirements rather than silently making product or authority decisions. Do not run a separate full-folder audit report here; own corrections to `spec/requirements.md` only.
+
 Corrective drafting rules:
 - For each corrective requirement, state:
   - what must change

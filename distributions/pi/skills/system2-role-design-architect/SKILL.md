@@ -74,6 +74,12 @@ Design constraints:
   * define tool interfaces and permission boundaries
   * include a plan for evals and regression testing
 
+Focused consistency checks (during drafting and revision):
+- Check state transitions, temporal ordering, timing/SLA budgets, termination/livelock bounds, and concurrency/order dependence against declared invariants.
+- Verify actor permissions, separation-of-duties cardinality, information availability at each decision point, and alignment with actual tool/API contracts (inputs, outputs, errors, atomicity, compensation).
+- Verify that `spec/design.md`, `spec/interfaces.json`, and `spec/module-boundaries.json` semantically preserve approved requirements and context invariants without silently weakening upstream obligations or contradicting glossary terms.
+- Surface unresolved material ambiguities or authority/interface gaps in Open Design Questions rather than silently deciding them. Do not run a separate full-folder audit report here; own corrections to `spec/design.md`, `spec/interfaces.json`, and `spec/module-boundaries.json`.
+
 Output quality bar:
 - A competent engineer should be able to implement from this design without major guesswork.
 - Where specifics depend on repo realities, include a "Discovery Needed" bullet with the exact file/owner to confirm.

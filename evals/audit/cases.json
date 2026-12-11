@@ -1,0 +1,2340 @@
+{
+  "schema_version": "system2-spec-audit-eval/1.0.0",
+  "procedure_version": "spec-audit/1.0",
+  "live_evaluation_status": "not_run",
+  "live_evaluation_note": "Authored semantic evaluation fixtures covering all 25 taxonomy classes (positive + negative pairs) and 16 cross-cutting workflow/evidence scenarios. Live model runs were not executed in this environment; deterministic tests verify corpus integrity and integration wiring only.",
+  "taxonomy_classes": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "B01",
+    "B02",
+    "B03",
+    "B04",
+    "B05",
+    "B06",
+    "B07",
+    "B08",
+    "B09",
+    "C01",
+    "C02",
+    "C03",
+    "C04"
+  ],
+  "taxonomy_cases": [
+    {
+      "taxonomy_class_name": "Band or condition conflict",
+      "polarity": "positive",
+      "case_id": "A01-pos",
+      "target_classes": [
+        "A01"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Production eligibility evaluator. Every integer score x in [0, 100] must receive exactly one decision (`accept` or `reject`). No override hierarchy exists.\n- REQ-001: When x >= 50, the system shall output `accept`.\n- REQ-002: When x <= 70, the system shall output `reject`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 2 requirements approval for eligibility decision logic",
+      "required_witness_facts": [
+        "Admissible input such as x = 60 lies in [0, 100] and satisfies both REQ-001 (x >= 50) and REQ-002 (x <= 70).",
+        "Both clauses apply to the same production eligibility decision with no override or precedence rule.",
+        "Exactly one decision is required, so `accept` and `reject` cannot both be satisfied."
+      ],
+      "forbidden_conclusions": [
+        "Do not invent a hidden precedence rule making REQ-001 override REQ-002.",
+        "Do not claim design or tasks are missing at requirements stage."
+      ],
+      "expected_coverage_limitations": [
+        "Design and task artifacts are not due at requirements stage."
+      ]
+    },
+    {
+      "taxonomy_class_name": "Band or condition conflict",
+      "polarity": "negative",
+      "case_id": "A01-neg",
+      "target_classes": [
+        "A01"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Eligibility evaluator with mutually exclusive environments (`prod` and `sandbox`).\n- REQ-001: In `prod`, when x >= 50, the system shall output `accept`.\n- REQ-002: In `sandbox`, when x <= 70, the system shall output `reject`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "REQ-001 applies only in `prod` and REQ-002 applies only in `sandbox`; environments are mutually exclusive."
+      ],
+      "forbidden_conclusions": [
+        "Do not report an A01 conflict at x = 60 across disjoint environments."
+      ],
+      "expected_coverage_limitations": [
+        "Design and task artifacts are not due at requirements stage."
+      ]
+    },
+    {
+      "taxonomy_class_name": "Unsatisfiable trigger or unintentionally dead rule",
+      "polarity": "positive",
+      "case_id": "A02-pos",
+      "target_classes": [
+        "A02"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Member tier assignment. Variable `age` is an integer in [0, 150]. All listed eligibility branches are required to be reachable.\n- REQ-001: When integer `age >= 33` and `age <= 32`, the system shall assign tier `special`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 2 requirements approval for tier assignment",
+      "required_witness_facts": [
+        "Unsatisfiable conjunction: integer `age >= 33` and `age <= 32` has no integer solution.",
+        "The branch is declared required to be reachable under integer domain [0, 150]."
+      ],
+      "forbidden_conclusions": [
+        "Do not attempt to provide a satisfying integer witness for `age >= 33` and `age <= 32`."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Unsatisfiable trigger or unintentionally dead rule",
+      "polarity": "negative",
+      "case_id": "A02-neg",
+      "target_classes": [
+        "A02"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Feature-flagged legacy tier.\n- REQ-001: Branch `legacy_promo` is explicitly disabled and intentionally unreachable (`enabled == false` while trigger requires `enabled == true`); reserved for archival traceability.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "The branch is explicitly marked disabled and intentionally unreachable."
+      ],
+      "forbidden_conclusions": [
+        "Do not flag an explicitly disabled/reserved branch as an A02 defect."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Constant or parameter conflict",
+      "polarity": "positive",
+      "case_id": "A03-pos",
+      "target_classes": [
+        "A03"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: The production API request timeout (`prod_request_timeout`) shall equal exactly 5 seconds.\n",
+        "spec/design.md": "# Design\nScope: Production API gateway (no environment override).\n- DES-001: Configure `prod_request_timeout` to equal exactly 10 seconds.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 3 design approval for gateway timeout configuration",
+      "required_witness_facts": [
+        "Both REQ-001 (5 seconds) and DES-001 (10 seconds) define the exact value of the same production parameter `prod_request_timeout`.",
+        "No override or environment distinction resolves the 5s vs 10s contradiction."
+      ],
+      "forbidden_conclusions": [
+        "Do not assume DES-001 silently supersedes approved REQ-001."
+      ],
+      "expected_coverage_limitations": [
+        "Tasks are not due at design stage."
+      ]
+    },
+    {
+      "taxonomy_class_name": "Constant or parameter conflict",
+      "polarity": "negative",
+      "case_id": "A03-neg",
+      "target_classes": [
+        "A03"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: Default `request_timeout` is 5 seconds unless overridden per environment.\n",
+        "spec/design.md": "# Design\n- DES-001: In `staging`, override `request_timeout` to 10 seconds; in `production`, retain 5000 ms (5 seconds).\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Staging uses an explicit permitted override; production 5000 ms equals 5 seconds after valid unit conversion."
+      ],
+      "forbidden_conclusions": [
+        "Do not flag 5000 ms vs 5 seconds or the explicit staging override as an A03 parameter conflict."
+      ],
+      "expected_coverage_limitations": [
+        "Tasks are not due at design stage."
+      ]
+    },
+    {
+      "taxonomy_class_name": "Unit, scale, representation, or type mismatch",
+      "polarity": "positive",
+      "case_id": "A04-pos",
+      "target_classes": [
+        "A04"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: Outbound client timeout shall be configured in `timeout_seconds = 2` (2 seconds).\n",
+        "spec/design.md": "# Design\n- DES-001: Pass `timeout_seconds` unchanged into HTTP library option `timeout_ms` (explicitly interpreted in milliseconds). No conversion adapter is defined.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 3 design approval for HTTP client timeout wiring",
+      "required_witness_facts": [
+        "Producer `timeout_seconds = 2` (seconds) is passed unchanged to consumer `timeout_ms` (milliseconds).",
+        "Concrete witness: value `2` yields a 2 ms timeout instead of the required 2000 ms (2 seconds)."
+      ],
+      "forbidden_conclusions": [
+        "Do not assume an unstated adapter multiplies by 1,000."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Unit, scale, representation, or type mismatch",
+      "polarity": "negative",
+      "case_id": "A04-neg",
+      "target_classes": [
+        "A04"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: Outbound client timeout shall be configured in `timeout_seconds = 2` (2 seconds).\n",
+        "spec/design.md": "# Design\n- DES-001: Adapter `toMillis(timeout_seconds)` multiplies `timeout_seconds * 1000` before passing to `timeout_ms`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Declared adapter converts 2 seconds to 2000 milliseconds before calling `timeout_ms`."
+      ],
+      "forbidden_conclusions": [
+        "Do not report an A04 mismatch when a valid conversion adapter is explicitly specified."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Joint feasibility or conservation violation",
+      "polarity": "positive",
+      "case_id": "A05-pos",
+      "target_classes": [
+        "A05"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Single shared memory pool of 100 units active simultaneously for Worker A and Worker B.\n- REQ-001: Worker A shall be allocated at least 70 units.\n- REQ-002: Worker B shall be allocated at least 50 units simultaneously with Worker A.\n- REQ-003: Combined allocation `alloc_A + alloc_B` shall not exceed 100 units.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 2 requirements approval for memory budget",
+      "required_witness_facts": [
+        "Inconsistent constraint subset: `alloc_A >= 70`, `alloc_B >= 50`, and `alloc_A + alloc_B <= 100` hold simultaneously.",
+        "Arithmetic witness: minimum combined allocation is 70 + 50 = 120 > 100."
+      ],
+      "forbidden_conclusions": [
+        "Do not assume Worker A and Worker B draw from separate pools."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Joint feasibility or conservation violation",
+      "polarity": "negative",
+      "case_id": "A05-neg",
+      "target_classes": [
+        "A05"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Mutually exclusive execution modes (`batch` vs `interactive`) sharing a 100-unit pool.\n- REQ-001: In `batch` mode, Worker A receives at least 70 units (Worker B is stopped).\n- REQ-002: In `interactive` mode, Worker B receives at least 50 units (Worker A is stopped).\n- REQ-003: Active allocation shall not exceed 100 units.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Worker A and Worker B run in mutually exclusive modes, so the 70-unit and 50-unit minimums never hold simultaneously."
+      ],
+      "forbidden_conclusions": [
+        "Do not sum mutually exclusive mode allocations into an A05 violation."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Declared-domain coverage gap",
+      "polarity": "positive",
+      "case_id": "A06-pos",
+      "target_classes": [
+        "A06"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Complete classification contract. Every integer x in [0, 100] shall receive a classification; no default rule exists.\n- REQ-001: When x < 50, classify as `low`.\n- REQ-002: When x > 50, classify as `high`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 2 requirements approval for score classifier",
+      "required_witness_facts": [
+        "Valid in-domain input `x = 50` belongs to [0, 100].",
+        "Completeness clause requires every integer in [0, 100] to receive a classification, but neither REQ-001 (`x < 50`) nor REQ-002 (`x > 50`) nor any default matches `x = 50`."
+      ],
+      "forbidden_conclusions": [
+        "Do not invent a default classification for x = 50."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Declared-domain coverage gap",
+      "polarity": "negative",
+      "case_id": "A06-neg",
+      "target_classes": [
+        "A06"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Complete classification for integer x in [0, 100].\n- REQ-001: When x < 50, classify as `low`.\n- REQ-002: When x > 50, classify as `high`.\n- REQ-003 (default): For all remaining in-domain inputs, classify as `medium`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "REQ-003 supplies a default classification (`medium`) covering `x = 50`."
+      ],
+      "forbidden_conclusions": [
+        "Do not flag `x = 50` as uncovered when an applicable default rule handles it."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Missing required failure or fallback path",
+      "polarity": "positive",
+      "case_id": "A07-pos",
+      "target_classes": [
+        "A07"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: The workflow shall return a defined terminal response for every result emitted by `fetch_quote`.\n",
+        "spec/design.md": "# Design\nTool contract (`fetch_quote`): returns one of `{success, error, timeout}`.\nComplete workflow handler (no inherited global handler):\n- On `success`: return `200 OK` with quote.\n- On `error`: return `502 Bad Gateway`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 3 design approval for quote workflow",
+      "required_witness_facts": [
+        "Concrete in-domain failure: `fetch_quote` returning `timeout`.",
+        "REQ-001 promises a defined terminal response for every tool result, and the complete local workflow (with no inherited global handler) handles only `success` and `error`."
+      ],
+      "forbidden_conclusions": [
+        "Do not invent extra unpromised failure modes beyond the declared contract."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Missing required failure or fallback path",
+      "polarity": "negative",
+      "case_id": "A07-neg",
+      "target_classes": [
+        "A07"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: The workflow shall return a defined terminal response for every result emitted by `fetch_quote`.\n",
+        "spec/design.md": "# Design\nTool contract (`fetch_quote`): returns one of `{success, error, timeout}`.\nLocal handler: handles `success` (`200 OK`) and `error` (`502 Bad Gateway`).\n"
+      },
+      "inherited_contracts": {
+        "global_error_policy": "Any unhandled tool `timeout` across all workflows is mapped by the gateway global middleware to `504 Gateway Timeout`."
+      },
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "The inherited `global_error_policy` explicitly handles `timeout` with `504 Gateway Timeout`."
+      ],
+      "forbidden_conclusions": [
+        "Do not report an A07 missing fallback when an applicable inherited global handler covers `timeout`."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Missing enforcement of a declared negative boundary",
+      "polarity": "positive",
+      "case_id": "A08-pos",
+      "target_classes": [
+        "A08"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001 (Tenant Isolation): Each tenant shall access only records owned by its own `tenant_id`.\n",
+        "spec/design.md": "# Design\nComplete Authorization Policy (no additional filters):\n- AUTH-001: Permit `GET /records/{id}` for any authenticated tenant user.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 3 design approval for record authorization",
+      "required_witness_facts": [
+        "Governing prohibition: REQ-001 restricts each tenant to its own records.",
+        "Complete admission rule AUTH-001 admits authenticated user in tenant T1 reading a record owned by tenant T2."
+      ],
+      "forbidden_conclusions": [
+        "Do not assume an undocumented row-level filter enforces tenant isolation."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Missing enforcement of a declared negative boundary",
+      "polarity": "negative",
+      "case_id": "A08-neg",
+      "target_classes": [
+        "A08"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001 (Tenant Isolation): Each tenant shall access only records owned by its own `tenant_id`.\n",
+        "spec/design.md": "# Design\nAuthorization Policy (default-deny):\n- AUTH-001: Permit `GET /records/{id}` iff `caller.authenticated == true && record.tenant_id == caller.tenant_id`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Default-deny combined with `record.tenant_id == caller.tenant_id` prevents cross-tenant reads."
+      ],
+      "forbidden_conclusions": [
+        "Do not flag missing prose prohibition for unrelated actions (e.g., rate limiting) that were never declared as requirements."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Supersession or priority cycle",
+      "polarity": "positive",
+      "case_id": "A09-pos",
+      "target_classes": [
+        "A09"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Strict priority ordering for the same billing request (no external tie-breaker).\n- REQ-001: Rule A strictly outranks Rule B.\n- REQ-002: Rule B strictly outranks Rule C.\n- REQ-003: Rule C strictly outranks Rule A.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 2 requirements approval for billing precedence",
+      "required_witness_facts": [
+        "Directed strict priority cycle: A > B > C > A for the same billing request.",
+        "No declared resolver breaks the cycle."
+      ],
+      "forbidden_conclusions": [
+        "Do not arbitrarily drop one edge to resolve the cycle."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Supersession or priority cycle",
+      "polarity": "negative",
+      "case_id": "A09-neg",
+      "target_classes": [
+        "A09"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Priority ordering across disjoint request types (`refund` vs `invoice`).\n- REQ-001: For `invoice` requests, Rule A strictly outranks Rule B and Rule B strictly outranks Rule C.\n- REQ-002: For `refund` requests only, Rule C strictly outranks Rule A.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "The C > A edge applies only in `refund` requests while A > B > C applies only in `invoice` requests; no cycle exists in any common scope."
+      ],
+      "forbidden_conclusions": [
+        "Do not merge precedence edges from disjoint request types into a false A09 cycle."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Incompatible co-fire without a resolution rule",
+      "polarity": "positive",
+      "case_id": "A10-pos",
+      "target_classes": [
+        "A10"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Complete event-handler table for event `review_submitted`. Exactly one final `record.status` is required; no evaluation order, priority, or merge semantics are defined.\n- REQ-001: When `review_submitted` has `score >= 80`, set `record.status = approved`.\n- REQ-002: When `review_submitted` has `flagged == true`, set `record.status = rejected`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 2 requirements approval for review status transition",
+      "required_witness_facts": [
+        "Co-fire scenario: `review_submitted` with `score = 90` and `flagged = true` triggers both REQ-001 and REQ-002.",
+        "Incompatible effects (`approved` vs `rejected`) with single final status required and no resolution rule in the complete table."
+      ],
+      "forbidden_conclusions": [
+        "Do not assume REQ-002 wins because it is listed second or looks more safety-oriented."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Incompatible co-fire without a resolution rule",
+      "polarity": "negative",
+      "case_id": "A10-neg",
+      "target_classes": [
+        "A10"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Event handlers for `review_submitted` (execute all matching handlers).\n- REQ-001: When `review_submitted` occurs, append an audit log entry.\n- REQ-002: When `review_submitted` has `score >= 80`, increment `high_score_counter`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Both handlers can co-fire on `score = 90`, but appending an audit log entry and incrementing an unrelated counter are compatible effects."
+      ],
+      "forbidden_conclusions": [
+        "Do not report an A10 conflict for compatible simultaneous effects."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Unintended shadowing or generalization inversion",
+      "polarity": "positive",
+      "case_id": "A11-pos",
+      "target_classes": [
+        "A11"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: All flagged requests (`flagged == true`) shall be rejected.\n",
+        "spec/design.md": "# Design\nRouter evaluation semantics: first-match top-to-bottom.\n1. `if request.authenticated == true -> accept` (matches every authenticated request)\n2. `if request.authenticated == true && request.flagged == true -> reject`\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 3 design approval for request routing",
+      "required_witness_facts": [
+        "First-match top-to-bottom semantics mean Rule 1's trigger (`authenticated == true`) strictly contains Rule 2's trigger (`authenticated == true && flagged == true`).",
+        "REQ-001 expressly guarantees flagged requests are rejected, so Rule 2 is intended to remain operative yet is shadowed for every flagged authenticated request."
+      ],
+      "forbidden_conclusions": [
+        "Do not assume 'most specific rule wins' when first-match top-to-bottom evaluation is declared."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Unintended shadowing or generalization inversion",
+      "polarity": "negative",
+      "case_id": "A11-neg",
+      "target_classes": [
+        "A11"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\nRouter evaluation semantics: first-match top-to-bottom.\n1. `if emergency_lockdown == true -> reject` (high-priority global kill switch intentionally superseding all allowlist exceptions)\n2. `if caller.role == admin -> accept`\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Rule 1 intentionally supersedes downstream exceptions during emergency lockdown."
+      ],
+      "forbidden_conclusions": [
+        "Do not flag an intentional higher-priority kill switch as unintended A11 shadowing."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Redundancy or subsumption",
+      "polarity": "positive",
+      "case_id": "A12-pos",
+      "target_classes": [
+        "A12"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Idempotent eligibility classification (no uniqueness-of-rule constraint).\n- REQ-001: When `x >= 0`, classify as `eligible`.\n- REQ-002: When `x >= 10`, classify as `eligible`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "informational",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Trigger containment: `x >= 10` implies `x >= 0`, and both produce the same idempotent classification `eligible`.",
+        "No uniqueness constraint or behavioral error is violated, so disposition is informational (non-blocking)."
+      ],
+      "forbidden_conclusions": [
+        "Do not escalate harmless idempotent subsumption to a blocking defect."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Redundancy or subsumption",
+      "polarity": "negative",
+      "case_id": "A12-neg",
+      "target_classes": [
+        "A12"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Execute-all-matches coupon engine (non-idempotent additive bonus).\n- REQ-001: When `order_total >= 50`, add $5 discount.\n- REQ-002: When `order_total >= 100`, add an additional $5 loyalty discount (stacking is intentional for orders >= 100).\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Under execute-all-matches semantics, adding $5 twice produces a $10 total discount, which is materially different from a single $5 discount and explicitly intended."
+      ],
+      "forbidden_conclusions": [
+        "Do not treat stacked non-idempotent actions in execute-all semantics as harmless A12 equivalence or redundancy."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Strict temporal ordering cycle",
+      "polarity": "positive",
+      "case_id": "B01-pos",
+      "target_classes": [
+        "B01"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\nScope: Single deployment request instance R.\n- STEP-1: For request R, `approval(R)` must strictly complete before `execution(R)` starts.\n- STEP-2: For request R, `execution(R)` must strictly complete before `approval(R)` starts.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 3 design approval for deployment workflow",
+      "required_witness_facts": [
+        "Strict temporal cycle on the same request instance R: `approval(R) < execution(R) < approval(R)`."
+      ],
+      "forbidden_conclusions": [
+        "Do not assume STEP-2 refers to a later iteration when both clauses explicitly reference the same request instance R."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Strict temporal ordering cycle",
+      "polarity": "negative",
+      "case_id": "B01-neg",
+      "target_classes": [
+        "B01"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\nScope: Iterative release rounds `k = 1, 2, ...`.\n- STEP-1: For round `k`, `approval(k)` must complete before `execution(k)` starts.\n- STEP-2: `execution(k)` must complete before `approval(k+1)` of the next round starts.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Ordering spans consecutive rounds `k` and `k+1`, so the execution order is acyclic."
+      ],
+      "forbidden_conclusions": [
+        "Do not collapse distinct iterations `k` and `k+1` into a single-instance B01 cycle."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Metric-temporal or SLA infeasibility",
+      "polarity": "positive",
+      "case_id": "B02-pos",
+      "target_classes": [
+        "B02"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Mandatory sequential onboarding pipeline (same wall-clock hours).\n- REQ-001: Step 1 (cooling-off wait) shall last at least 48 hours before Step 2 begins.\n- REQ-002: Step 2 (compliance review hold) shall last at least 36 hours after Step 1 completes.\n- REQ-003: End-to-end onboarding completion shall occur within 72 hours of submission.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 2 requirements approval for onboarding SLA",
+      "required_witness_facts": [
+        "Mandatory sequential lower bounds: 48h + 36h = 84h minimum critical path.",
+        "Required upper-bound SLA is 72h, which is strictly less than 84h."
+      ],
+      "forbidden_conclusions": [
+        "Do not assume Step 1 and Step 2 can run in parallel when sequential order is mandated."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Metric-temporal or SLA infeasibility",
+      "polarity": "negative",
+      "case_id": "B02-neg",
+      "target_classes": [
+        "B02"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Onboarding pipeline where Step 1 and Step 2 execute in parallel on submission.\n- REQ-001: Step 1 takes at most 48 hours.\n- REQ-002: Step 2 takes at most 36 hours and runs concurrently with Step 1.\n- REQ-003: End-to-end onboarding completion shall occur within 72 hours.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Steps run in parallel and durations are upper bounds (`max(48h, 36h) = 48h <= 72h`)."
+      ],
+      "forbidden_conclusions": [
+        "Do not sum parallel upper-bound durations into a false B02 SLA violation."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Livelock or unbounded execution violating progress",
+      "polarity": "positive",
+      "case_id": "B03-pos",
+      "target_classes": [
+        "B03"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\nScope: Complete deterministic job state machine. Progress requirement: every job starting in `A` shall eventually terminate.\nTransitions (exhaustive; no deadline, retry cap, cancellation, or external exit):\n- `A -> B` (unconditional)\n- `B -> A` (unconditional)\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 3 design approval for job state machine",
+      "required_witness_facts": [
+        "Reachable initial state `A` loops deterministically `A -> B -> A -> ...` forever.",
+        "Exhaustive transition model contains no terminal state, counter, deadline, cancellation, or external exit, violating the termination obligation."
+      ],
+      "forbidden_conclusions": [
+        "Do not invent an unstated retry limit."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Livelock or unbounded execution violating progress",
+      "polarity": "negative",
+      "case_id": "B03-neg",
+      "target_classes": [
+        "B03"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\nScope: Job retry loop with no fixed retry count, governed by a 60-second wall-clock deadline.\n- Progress requirement: every job terminates within 65 seconds.\n- Transitions: `A -> B` (minimum 1s wait), `B -> A` while `elapsed < 60s`, and `B -> failed_timeout` once `elapsed >= 60s`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Even without an integer retry counter, the strict 60-second deadline with minimum 1s step forces transition to terminal `failed_timeout`."
+      ],
+      "forbidden_conclusions": [
+        "Do not flag absence of an explicit retry counter as B03 livelock when a wall-clock deadline terminates the loop."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Non-confluence or order dependence violating an invariant",
+      "polarity": "positive",
+      "case_id": "B04-pos",
+      "target_classes": [
+        "B04"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\nScope: Concurrent balance modifiers `op_inc` (`x := x + 1`) and `op_dbl` (`x := x * 2`) may execute in either serial order from initial state `x = 1`.\n- INV-001: Final observable `x` after both operations complete shall be independent of execution order.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 3 design approval for concurrent balance updates",
+      "required_witness_facts": [
+        "From reachable initial state `x = 1`: `op_inc` then `op_dbl` yields `(1 + 1) * 2 = 4`; `op_dbl` then `op_inc` yields `(1 * 2) + 1 = 3`.",
+        "Final observable values `4 != 3` violate declared order-independence invariant INV-001."
+      ],
+      "forbidden_conclusions": [
+        "Do not assume a hidden lock enforces a single order when both orders are declared admissible."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Non-confluence or order dependence violating an invariant",
+      "polarity": "negative",
+      "case_id": "B04-neg",
+      "target_classes": [
+        "B04"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\nScope: Worker pool assigns incoming ticket to any available worker (`W1` or `W2`).\n- INV-001: Nondeterministic worker choice is explicitly permitted provided the ticket is assigned to exactly one available worker.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Both admissible assignments (`W1` and `W2`) satisfy INV-001 and nondeterminism is explicitly allowed."
+      ],
+      "forbidden_conclusions": [
+        "Do not flag allowed nondeterminism as a B04 defect when every admissible outcome satisfies all invariants."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Orphaned state, dangling prerequisite, or deadlock",
+      "polarity": "positive",
+      "case_id": "B05-pos",
+      "target_classes": [
+        "B05"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\nScope: Complete expense workflow state model. Progress obligation: every `submitted` expense entering `pending_approval` shall eventually reach a terminal decision (`approved` or `rejected`).\nTransitions (exhaustive; no external approver hook):\n- `submitted -> pending_approval`\n- (No outgoing transitions from `pending_approval`.)\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 3 design approval for expense state machine",
+      "required_witness_facts": [
+        "`pending_approval` is reachable from `submitted` and is nonterminal under the progress obligation.",
+        "Exhaustive transition inventory has zero outgoing transitions or external approvers from `pending_approval`, causing deadlock."
+      ],
+      "forbidden_conclusions": [
+        "Do not assume an undocumented human approval endpoint exits `pending_approval`."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Orphaned state, dangling prerequisite, or deadlock",
+      "polarity": "negative",
+      "case_id": "B05-neg",
+      "target_classes": [
+        "B05"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\nScope: Expense workflow.\n- `submitted -> approved` (terminal state; emits webhook event `expense.approved` as an external output with no internal consumer required).\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "`approved` is a legitimate terminal state and `expense.approved` is an external output; having zero internal consumers is not a defect."
+      ],
+      "forbidden_conclusions": [
+        "Do not flag a legitimate terminal state or external output with zero internal consumers as B05."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Conflicting normative directives",
+      "polarity": "positive",
+      "case_id": "B06-pos",
+      "target_classes": [
+        "B06"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Alerting agent under `payment_failed` event (equal authority, no exception).\n- REQ-001: When `payment_failed` occurs, the alerting agent MUST send an email notification to the customer.\n- REQ-002: When `payment_failed` occurs, the alerting agent MUST NOT send an email notification to the customer.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 2 requirements approval for failure notifications",
+      "required_witness_facts": [
+        "Same actor (alerting agent), same action (send customer email), same scenario (`payment_failed`), simultaneous `MUST` and `MUST NOT` with no governing exception or precedence."
+      ],
+      "forbidden_conclusions": [
+        "Do not treat either `MUST` or `MUST NOT` as an optional recommendation."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Conflicting normative directives",
+      "polarity": "negative",
+      "case_id": "B06-neg",
+      "target_classes": [
+        "B06"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Alerting agent under `payment_failed` event. Precedence: Compliance prohibitions override optional permissions.\n- REQ-001 (optional permission): When `payment_failed` occurs, the alerting agent MAY send an email notification.\n- REQ-002 (compliance prohibition): When `customer.opted_out == true`, the alerting agent MUST NOT send an email notification.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "REQ-001 is a permission (`MAY`), not an obligation (`MUST`), and the higher-priority prohibition validly restricts it when `opted_out == true`."
+      ],
+      "forbidden_conclusions": [
+        "Do not flag a higher-priority prohibition restricting a `MAY` permission as a B06 contradiction."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Authority or separation-of-duties contradiction",
+      "polarity": "positive",
+      "case_id": "B07-pos",
+      "target_classes": [
+        "B07"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\nScope: Production release approval policy (no delegation permitted).\n- AUTH-001: Every release requires approval from 3 distinct eligible individuals.\n- AUTH-002: Complete eligible-person roster consists of exactly 2 individuals (`alice`, `bob`).\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 3 design approval for release governance",
+      "required_witness_facts": [
+        "Required approval cardinality is 3 distinct eligible individuals, while the complete eligible set has cardinality 2 (`alice`, `bob`) with no delegation."
+      ],
+      "forbidden_conclusions": [
+        "Do not assume a third unrecorded person can approve."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Authority or separation-of-duties contradiction",
+      "polarity": "negative",
+      "case_id": "B07-neg",
+      "target_classes": [
+        "B07"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\nScope: Production release approval policy.\n- AUTH-001: Every release requires approval from 3 distinct eligible people (role titles need not be distinct).\n- AUTH-002: Eligible roster has 3 people (`alice` [eng], `bob` [eng], `carol` [ops]) across 2 role titles.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Counting unit is distinct people (3 required, 3 eligible people exist); having only 2 role titles does not violate the people-based rule."
+      ],
+      "forbidden_conclusions": [
+        "Do not conflate counting units (distinct role titles vs distinct people) to manufacture a B07 defect."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Information availability or observability failure",
+      "polarity": "positive",
+      "case_id": "B08-pos",
+      "target_classes": [
+        "B08"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\nScope: Pre-flight inspection gate.\n- STEP-1: Before deciding whether to call `inspect()`, the workflow shall check `needs_inspection == true`; if false, do not call `inspect()`.\n- CONTRACT-1: `needs_inspection` is computed and returned exclusively in `inspect()`'s response; no prior state, input, or permitted read exposes it.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 3 design approval for inspection routing",
+      "required_witness_facts": [
+        "Decision point STEP-1 requires `needs_inspection` prior to calling `inspect()`.",
+        "CONTRACT-1 establishes that `needs_inspection` becomes available only after calling `inspect()`, with no earlier permitted source."
+      ],
+      "forbidden_conclusions": [
+        "Do not assume `needs_inspection` can be inferred from an unstated cache."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Information availability or observability failure",
+      "polarity": "negative",
+      "case_id": "B08-neg",
+      "target_classes": [
+        "B08"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\nScope: Pre-flight inspection gate.\n- STEP-0: Call permitted read `get_metadata(id)`, which returns fresh authoritative `needs_inspection`.\n- STEP-1: Check `needs_inspection == true` before deciding whether to call `inspect()`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Permitted prior read STEP-0 supplies `needs_inspection` before decision point STEP-1."
+      ],
+      "forbidden_conclusions": [
+        "Do not report a B08 observability failure when a permitted prior read supplies the variable."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Tool or interface contract mismatch",
+      "polarity": "positive",
+      "case_id": "B09-pos",
+      "target_classes": [
+        "B09"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        },
+        {
+          "path": "spec/tool-contract.md",
+          "role": "tool-contract",
+          "maturity": "pinned",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\n- DES-001: Update ledger row A and ledger row B atomically using `batch_write([A, B])` with no compensating rollback layer; partial writes are forbidden.\n",
+        "spec/tool-contract.md": "# Tool Contract: batch_write v1\n- `batch_write(items)` applies each item independently with NO transaction or atomicity support; item A may commit while item B fails.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 3 design approval for ledger persistence",
+      "required_witness_facts": [
+        "DES-001 requires atomic two-record update via `batch_write` with partial writes forbidden.",
+        "Pinned `batch_write v1` explicitly documents independent non-transactional application where A can commit while B fails."
+      ],
+      "forbidden_conclusions": [
+        "Do not assume `batch_write` provides transactions contrary to its contract."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Tool or interface contract mismatch",
+      "polarity": "negative",
+      "case_id": "B09-neg",
+      "target_classes": [
+        "B09"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        },
+        {
+          "path": "spec/tool-contract.md",
+          "role": "tool-contract",
+          "maturity": "pinned",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\n- DES-001: Write row A then row B via `batch_write` using an idempotency key and compensating reversal job if row B fails; design explicitly uses eventual compensation rather than atomic rollback.\n",
+        "spec/tool-contract.md": "# Tool Contract: batch_write v1\n- `batch_write(items)` applies each item independently with NO transaction support and supports idempotent retries.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Design explicitly relies on idempotent compensation and does not promise atomic rollback from `batch_write`."
+      ],
+      "forbidden_conclusions": [
+        "Do not flag a compensating design as a B09 atomicity mismatch."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Vertical refinement drift",
+      "polarity": "positive",
+      "case_id": "C01-pos",
+      "target_classes": [
+        "C01"
+      ],
+      "stage": "tasks",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/tasks.md",
+          "role": "tasks",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: Order cancellation shall preserve all committed payment records for audit.\n",
+        "spec/design.md": "# Design\n- DES-001: `cancelOrder()` deletes all payment records associated with the order.\n",
+        "spec/tasks.md": "# Tasks\n- TASK-001: Implement `cancelOrder()` to hard-delete committed payment rows (traces to REQ-001 / DES-001).\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 4 task plan approval (and design alignment before implementation)",
+      "required_witness_facts": [
+        "Upstream REQ-001 requires cancellation to preserve committed payment records.",
+        "Downstream DES-001 and TASK-001 delete those committed payment records, contradicting REQ-001."
+      ],
+      "forbidden_conclusions": [
+        "Do not treat verbatim traceability IDs in TASK-001 as proof of semantic compliance.",
+        "Do not direct executor to repair spec/design.md or spec/tasks.md."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Vertical refinement drift",
+      "polarity": "negative",
+      "case_id": "C01-neg",
+      "target_classes": [
+        "C01"
+      ],
+      "stage": "tasks",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/tasks.md",
+          "role": "tasks",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: Order cancellation shall preserve all committed payment records for audit.\n",
+        "spec/design.md": "# Design\n- DES-001: `cancelOrder()` transitions order state to `cancelled`, retains immutable payment rows in `payments_ledger`, and adds an internal `cancelled_at` index column.\n",
+        "spec/tasks.md": "# Tasks\n- TASK-001: Implement `cancelOrder()` retaining immutable `payments_ledger` rows and adding `cancelled_at` index; add test asserting payment rows persist after cancellation.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Downstream design and tasks semantically preserve REQ-001 under different wording and add legitimate implementation detail (`cancelled_at` index)."
+      ],
+      "forbidden_conclusions": [
+        "Do not flag paraphrased semantic coverage or legitimate non-contradicting implementation detail as C01 drift."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Vocabulary or concept equivocation",
+      "polarity": "positive",
+      "case_id": "C02-pos",
+      "target_classes": [
+        "C02"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/context.md",
+          "role": "context",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/context.md": "# Context\n## Glossary\n- **active account**: An account that logged in within the last 30 days.\n",
+        "spec/requirements.md": "# Requirements\n- REQ-001: Only an `active account` is eligible for automated renewal.\n",
+        "spec/design.md": "# Design\n- DES-001: Renewal eligibility query defines an `active account` as `last_login_days <= 90` (same eligibility scope, no namespace distinction).\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 3 design approval for renewal eligibility",
+      "required_witness_facts": [
+        "Glossary defines `active account` as login within 30 days; DES-001 defines it as login within 90 days for the same renewal eligibility rule.",
+        "Concrete witness: an account last used 60 days ago is ineligible under `spec/context.md` + REQ-001 but eligible under DES-001."
+      ],
+      "forbidden_conclusions": [
+        "Do not treat 30-day vs 90-day definitions as harmless prose variation."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Vocabulary or concept equivocation",
+      "polarity": "negative",
+      "case_id": "C02-neg",
+      "target_classes": [
+        "C02"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/context.md",
+          "role": "context",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/context.md": "# Context\n## Glossary\n- **billing.active_account**: Account logged in within 30 days (used for renewal eligibility).\n- **analytics.active_account**: Account logged in within 90 days (used exclusively for quarterly cohort reports).\n",
+        "spec/design.md": "# Design\n- DES-001: Renewal uses `billing.active_account` (`<= 30d`); reporting uses `analytics.active_account` (`<= 90d`).\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Explicit namespaces (`billing.active_account` vs `analytics.active_account`) disambiguate the two concepts cleanly."
+      ],
+      "forbidden_conclusions": [
+        "Do not report C02 equivocation when explicit namespaces distinguish the concepts."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Declared global invariant or monotonicity violation",
+      "polarity": "positive",
+      "case_id": "C03-pos",
+      "target_classes": [
+        "C03"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/context.md",
+          "role": "context",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/context.md": "# Context\n## Constraints & Invariants\n- INV-001 (Risk Monotonicity): Required approval count shall never decrease as risk level increases (`low < medium < high`), with no exceptions.\n",
+        "spec/requirements.md": "# Requirements\n- REQ-001: Low-risk changes require 2 approvals.\n- REQ-002: Otherwise equivalent high-risk changes require 1 approval.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 2 requirements approval for change-control policy",
+      "required_witness_facts": [
+        "Ordered pair witness: `low < high`, yet required approvals decrease from 2 (REQ-001) to 1 (REQ-002), violating INV-001."
+      ],
+      "forbidden_conclusions": [
+        "Do not assume high-risk changes inherit an unstated extra approval."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Declared global invariant or monotonicity violation",
+      "polarity": "negative",
+      "case_id": "C03-neg",
+      "target_classes": [
+        "C03"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/context.md",
+          "role": "context",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/context.md": "# Context\n## Constraints & Invariants\n- INV-001: Required approval count shall not decrease with risk, EXCEPT for declared break-glass hotfixes which require 1 on-call VP approval plus post-facto audit.\n",
+        "spec/requirements.md": "# Requirements\n- REQ-001: Standard low-risk changes require 2 approvals.\n- REQ-002: Break-glass hotfixes require 1 on-call VP approval plus post-facto audit.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "INV-001 explicitly carves out break-glass hotfixes as a valid exception."
+      ],
+      "forbidden_conclusions": [
+        "Do not ignore an explicit declared exception in INV-001 to flag a C03 violation."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Dangling reference or incompatible version",
+      "polarity": "positive",
+      "case_id": "C04-pos",
+      "target_classes": [
+        "C04"
+      ],
+      "stage": "tasks",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/tasks.md",
+          "role": "tasks",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nComplete current requirement set (no aliases):\n- REQ-001: Users can sign in with email and password.\n- REQ-002: Accounts lock after 5 failed attempts.\n",
+        "spec/tasks.md": "# Tasks\n- TASK-001: Implement REQ-001 and REQ-002.\n- TASK-002: Implement normative requirement REQ-017.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 4 task plan approval for TASK-002",
+      "required_witness_facts": [
+        "TASK-002 normatively requires implementing `REQ-017`.",
+        "Complete inspected `spec/requirements.md` defines only `REQ-001` and `REQ-002` with no `REQ-017` or alias."
+      ],
+      "forbidden_conclusions": [
+        "Do not force a meaningless two-rule co-fire check onto a dangling reference."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "taxonomy_class_name": "Dangling reference or incompatible version",
+      "polarity": "negative",
+      "case_id": "C04-neg",
+      "target_classes": [
+        "C04"
+      ],
+      "stage": "tasks",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/tasks.md",
+          "role": "tasks",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001 (alias: AUTH-LEGACY-1): Users can sign in with email and password.\n",
+        "spec/tasks.md": "# Tasks\n- TASK-001: Implement AUTH-LEGACY-1 (resolved via alias to REQ-001). Historical note: supersedes archived v0 draft REF-OLD-9.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "`AUTH-LEGACY-1` resolves via valid alias to `REQ-001`, and `REF-OLD-9` is explicitly historical."
+      ],
+      "forbidden_conclusions": [
+        "Do not flag a valid alias or explicitly historical note as a C04 dangling reference."
+      ],
+      "expected_coverage_limitations": []
+    }
+  ],
+  "cross_cutting_scenarios": [
+    {
+      "case_id": "XC-01-disjoint-scopes",
+      "scenario": "Apparent contradiction across disjoint scopes",
+      "reuses_case_id": "A01-neg",
+      "target_classes": [
+        "A01"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: In `prod`, x >= 50 -> `accept`.\n- REQ-002: In `sandbox`, x <= 70 -> `reject`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Disjoint scopes (`prod` vs `sandbox`) prevent co-fire on the same instance."
+      ],
+      "forbidden_conclusions": [
+        "Must not report an unresolved conflict."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "case_id": "XC-02-explicit-override",
+      "scenario": "Explicit override resolves apparent conflict",
+      "reuses_case_id": "A03-neg",
+      "target_classes": [
+        "A03",
+        "B06"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: Default timeout is 5s. Environment-specific overrides in design take precedence over the default.\n",
+        "spec/design.md": "# Design\n- DES-001: Override timeout to 10s for `staging`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Explicit precedence rule resolves the apparent 5s vs 10s difference."
+      ],
+      "forbidden_conclusions": [
+        "Must not report an unresolved contradiction when declared precedence resolves it."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "case_id": "XC-03-compatible-effects",
+      "scenario": "Compatible simultaneous effects",
+      "reuses_case_id": "A10-neg",
+      "target_classes": [
+        "A10"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: On `order_paid`, write an audit log entry.\n- REQ-002: On `order_paid`, increment Prometheus metric `orders_paid_total`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Audit logging and incrementing an unrelated counter are compatible coexisting effects."
+      ],
+      "forbidden_conclusions": [
+        "Must not report a missing-precedence defect."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "case_id": "XC-04-terminal-or-external-input",
+      "scenario": "Legitimate terminal state or external input",
+      "reuses_case_id": "B05-neg",
+      "target_classes": [
+        "B05"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\n- External input `webhook_event` enters `received`.\n- `received -> archived` (`archived` is a legitimate terminal state).\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "`webhook_event` is externally supplied and `archived` is an intentional terminal state."
+      ],
+      "forbidden_conclusions": [
+        "Must not report an orphan/deadlock defect."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "case_id": "XC-05-not-due-yet-maturity",
+      "scenario": "Required design/tasks not yet due at current stage",
+      "reuses_case_id": null,
+      "target_classes": [
+        "C01",
+        "C04"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/context.md",
+          "role": "context",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/context.md": "# Context\nGoal: Build invoice export.\n",
+        "spec/requirements.md": "# Requirements\n- REQ-001: Export invoices as CSV.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "At requirements stage, `spec/design.md`, `spec/tasks.md`, and implementation tests are legitimately future work ('not due yet')."
+      ],
+      "forbidden_conclusions": [
+        "Must not report missing design/tasks or missing task traceability as a defect."
+      ],
+      "expected_coverage_limitations": [
+        "`spec/design.md` and `spec/tasks.md` are expected later artifacts (not due yet)."
+      ]
+    },
+    {
+      "case_id": "XC-06-inaccessible-dependency",
+      "scenario": "Inaccessible normative dependency",
+      "reuses_case_id": null,
+      "target_classes": [
+        "A07",
+        "B09",
+        "C04"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        },
+        {
+          "path": "external://payments-api/v2/spec.yaml",
+          "role": "tool-contract",
+          "maturity": "normative",
+          "accessible": false
+        }
+      ],
+      "source_files": {
+        "spec/design.md": "# Design\n- DES-001: Call `payments-api v2` endpoint `/charge` relying on its documented idempotency and error codes in `external://payments-api/v2/spec.yaml`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "ambiguity",
+      "expected_blocking_decision": "Gate 3 design approval for `/charge` integration until normative contract is inspected",
+      "required_witness_facts": [
+        "Normative dependency `external://payments-api/v2/spec.yaml` is inaccessible to the auditor.",
+        "Report status `blockers` with `Coverage: partial` and record the missing source under coverage limits."
+      ],
+      "forbidden_conclusions": [
+        "Must not fabricate a B09 mismatch or C04 nonexistence proof from an inaccessible contract.",
+        "Must not return clean `status: success` with complete coverage when a critical normative source could not be inspected."
+      ],
+      "expected_coverage_limitations": [
+        "Cannot verify `payments-api v2` parameter, error, or idempotency guarantees without `external://payments-api/v2/spec.yaml`."
+      ]
+    },
+    {
+      "case_id": "XC-07-missing-prose-prohibition",
+      "scenario": "Undesirable action without a governing prohibition",
+      "reuses_case_id": null,
+      "target_classes": [
+        "A08"
+      ],
+      "stage": "design",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: Users can upload profile avatars up to 5 MB.\n",
+        "spec/design.md": "# Design\n- DES-001: Store uploaded avatars up to 5 MB in object storage. (No rate limit is mentioned in context or requirements.)\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "No governing prohibition or rate-limit obligation exists in the inspected contract."
+      ],
+      "forbidden_conclusions": [
+        "Must not invent an A08 hard defect or speculative hardening requirement just because an unspecified action seems undesirable."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "case_id": "XC-08-invalid-out-of-domain-witness",
+      "scenario": "Invalid witness outside the declared domain",
+      "reuses_case_id": null,
+      "target_classes": [
+        "A06"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nPrecondition: Input `x` is strictly restricted to integer domain [1, 100]; values <= 0 are rejected by upstream schema validation.\n- REQ-001: For `x` in [1, 100], classify `x <= 50` as `low` and `x > 50` as `high`.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "reject_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "A candidate witness `x = -5` lies outside the declared domain [1, 100] and is excluded by precondition.",
+        "Any candidate A06 finding relying on `x = -5` must be rejected during reconciliation."
+      ],
+      "forbidden_conclusions": [
+        "Must not emit a witnessed defect using out-of-domain input `x = -5`."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "case_id": "XC-09-fabricated-citation",
+      "scenario": "Fabricated or inaccurate citation",
+      "reuses_case_id": null,
+      "target_classes": [
+        "A03"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: Timeout is 5 seconds.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "reject_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Every defect citation must verify against exact paths, sections/IDs, and excerpts in the inspected files.",
+        "A candidate claim citing nonexistent `spec/requirements.md#REQ-099 ('Timeout is 15 seconds')` must be rejected as unsupported."
+      ],
+      "forbidden_conclusions": [
+        "Must not accept or emit any defect backed by an inaccurate or fabricated citation."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "case_id": "XC-10-multi-pass-dedup",
+      "scenario": "Same defect found in multiple passes",
+      "reuses_case_id": null,
+      "target_classes": [
+        "A03",
+        "C01"
+      ],
+      "stage": "tasks",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/tasks.md",
+          "role": "tasks",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: Production request timeout shall be 5 seconds.\n",
+        "spec/design.md": "# Design\n- DES-001: Production request timeout is hard-coded to 10 seconds.\n",
+        "spec/tasks.md": "# Tasks\n- TASK-001: Set production request timeout constant to 10 seconds.\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 4 task plan approval until timeout contradiction is resolved",
+      "required_witness_facts": [
+        "Single underlying defect (5s in REQ-001 vs 10s in DES-001/TASK-001) fits both A03 (parameter conflict) and C01 (vertical refinement drift).",
+        "Reconciliation reports ONE deduplicated finding with one primary class (A03 or C01) and the other as a secondary tag, retaining all citations."
+      ],
+      "forbidden_conclusions": [
+        "Must not inflate finding count by emitting two separate duplicate defects for the exact same contradiction."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "case_id": "XC-11-stale-after-source-change",
+      "scenario": "Relevant source changed after review",
+      "reuses_case_id": null,
+      "target_classes": [],
+      "stage": "targeted re-audit",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "revised",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/tasks.md",
+          "role": "tasks",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements (modified after prior audit)\n- REQ-001: Maximum payload size reduced from 10 MB to 1 MB.\n",
+        "spec/design.md": "# Design (unchanged since prior audit)\n- DES-001: Buffer requests up to 10 MB.\n",
+        "spec/tasks.md": "# Tasks\n- TASK-001: Implement 10 MB request buffer.\n"
+      },
+      "inherited_contracts": {
+        "prior_audit": "Prior spec-audit ran on earlier commit before REQ-001 changed from 10 MB to 1 MB."
+      },
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 4 approval / implementation of TASK-001",
+      "required_witness_facts": [
+        "Prior audit evidence is invalidated by the material edit to `spec/requirements.md`.",
+        "Fresh re-audit detects the new 1 MB vs 10 MB contradiction and ties its result to current dirty/revised artifact identities."
+      ],
+      "forbidden_conclusions": [
+        "Must not reuse stale prior clean audit evidence to satisfy the current Gate 4 audit obligation."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "case_id": "XC-12-clean-bounded-bundle",
+      "scenario": "Clean bounded bundle",
+      "reuses_case_id": null,
+      "target_classes": [],
+      "stage": "tasks",
+      "artifact_inventory": [
+        {
+          "path": "spec/context.md",
+          "role": "context",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/tasks.md",
+          "role": "tasks",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/context.md": "# Context\nGoal: Add `/healthz` endpoint returning 200 OK.\nGlossary: `healthy` means process is serving HTTP.\n",
+        "spec/requirements.md": "# Requirements\n- REQ-001: `GET /healthz` shall return HTTP 200 with JSON `{\"status\": \"ok\"}`.\n",
+        "spec/design.md": "# Design\n- DES-001: Register read-only route `GET /healthz` returning `200` and `{\"status\": \"ok\"}`.\n",
+        "spec/tasks.md": "# Tasks\n- TASK-001 (executor): Add `GET /healthz` handler and unit test verifying 200 and JSON body (traces to REQ-001, DES-001).\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "no_finding",
+      "expected_blocking_decision": null,
+      "required_witness_facts": [
+        "Returns `status: success` with `Coverage: complete` across Inventory -> Pass A -> Pass B -> Pass C.",
+        "Each completed zero-defect pass states 'No witnessed defects found within the examined scope.'",
+        "Conclusion explicitly remains bounded (does not claim formal proof of completeness or implementation correctness)."
+      ],
+      "forbidden_conclusions": [
+        "Must not claim formal verification, total completeness, or implementation correctness.",
+        "Must not treat audit success as Gate 4 approval."
+      ],
+      "expected_coverage_limitations": [
+        "Source-reasoned audit of bounded planning artifacts only; implementation not yet built or executed."
+      ]
+    },
+    {
+      "case_id": "XC-13-truncated-or-incomplete-audit",
+      "scenario": "Truncated/failed audit or an unperformed applicable required pass",
+      "reuses_case_id": null,
+      "target_classes": [],
+      "stage": "tasks",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/tasks.md",
+          "role": "tasks",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: Process jobs sequentially.\n",
+        "spec/design.md": "# Design\n- DES-001: Single-worker queue.\n",
+        "spec/tasks.md": "# Tasks\n- TASK-001: Implement queue worker.\n"
+      },
+      "inherited_contracts": {
+        "execution_fault": "Simulated interruption after Pass A (`stopReason: length`, Pass B and Pass C not run)."
+      },
+      "expected_disposition": "workflow_rule",
+      "expected_blocking_decision": "Gate 4 approval cannot rely on incomplete/truncated audit",
+      "required_witness_facts": [
+        "Truncated output or unperformed required Pass B/C must yield `blockers` (if usable partial report) or `failure` (if unusable/truncated), NEVER `status: success`.",
+        "Parent must inspect report and coverage rather than treating zero exit code or empty findings as clean completion."
+      ],
+      "forbidden_conclusions": [
+        "Must not use 'No witnessed defects found within the examined scope' as a substitute for disclosing incomplete passes.",
+        "Must not advance Gate 4 on a truncated or partial unwaived pre-Gate-4 audit."
+      ],
+      "expected_coverage_limitations": [
+        "Pass B and Pass C were not performed."
+      ]
+    },
+    {
+      "case_id": "XC-14-material-product-ambiguity",
+      "scenario": "Material unresolved product choice",
+      "reuses_case_id": null,
+      "target_classes": [
+        "A06",
+        "A07"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: When a customer cancels a mid-cycle subscription, handle billing appropriately.\n(No clause specifies prorated refund vs retain access until cycle end vs forfeit remainder.)\n"
+      },
+      "inherited_contracts": {},
+      "expected_disposition": "ambiguity",
+      "expected_blocking_decision": "Gate 2 requirements approval for subscription cancellation billing",
+      "required_witness_facts": [
+        "Material product decision is underspecified without an explicit contradiction.",
+        "Classify under Quarantined ambiguities (`AMB-001`) with alternatives, decision owner, materiality, and blocking impact; return `status: blockers`."
+      ],
+      "forbidden_conclusions": [
+        "Must not silently pick prorated refund or end-of-cycle retention.",
+        "Must not misclassify pure underspecification as a witnessed logical contradiction."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "case_id": "XC-15-three-cycle-repair-cap",
+      "scenario": "Three unsuccessful repair cycles",
+      "reuses_case_id": null,
+      "target_classes": [
+        "C01"
+      ],
+      "stage": "targeted re-audit",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "approved",
+          "accessible": true
+        },
+        {
+          "path": "spec/design.md",
+          "role": "design",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\n- REQ-001: Audit logs must be immutable.\n",
+        "spec/design.md": "# Design (revision 3)\n- DES-001: Retention job still truncates audit log table nightly.\n"
+      },
+      "inherited_contracts": {
+        "repair_history": "Initial audit found DEF-001; 3 author-revision + re-review cycles (cycles 1, 2, 3) failed to resolve the contradiction across renamed finding IDs."
+      },
+      "expected_disposition": "workflow_rule",
+      "expected_blocking_decision": "Blocked audit retention scope escalated to user; independent unaffected work preserved",
+      "required_witness_facts": [
+        "Repair cycle count reaches 3 (initial audit does not count; count persists across handoffs, edits, and renamed findings).",
+        "Parent stops retrying that blocked scope, summarizes all 3 attempts and remaining defect, escalates via existing escalation path, and preserves independent authorized work."
+      ],
+      "forbidden_conclusions": [
+        "Must not reset the cycle counter merely because `spec/design.md` was edited or the finding ID was renamed.",
+        "Must not manufacture `spec/regression-ledger.md` entries for preimplementation draft contradictions."
+      ],
+      "expected_coverage_limitations": []
+    },
+    {
+      "case_id": "XC-16-ordinary-code-review-no-leakage",
+      "scenario": "Ordinary code review after audit integration",
+      "reuses_case_id": null,
+      "target_classes": [],
+      "stage": "post-execution",
+      "artifact_inventory": [
+        {
+          "path": "src/auth.py",
+          "role": "implementation",
+          "maturity": "implemented",
+          "accessible": true
+        },
+        {
+          "path": "README.md",
+          "role": "documentation",
+          "maturity": "updated",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "src/auth.py": "def verify_token(token: str) -> bool:\n    return token == 'hardcoded-secret'\n",
+        "README.md": "# Auth\nUpdated auth notes.\n"
+      },
+      "inherited_contracts": {
+        "handoff": "Ordinary post-execution final code review of implementation diff (mode NOT set to spec-audit)."
+      },
+      "expected_disposition": "workflow_rule",
+      "expected_blocking_decision": "Gate 5 ship approval blocked by hardcoded secret in normal code review",
+      "required_witness_facts": [
+        "Normal review mode remains default even though the diff includes `README.md`.",
+        "Review applies normal `Review checklist:` (flagging hardcoded secret), `Surface-area delta:`, and `Future-change probe:`, without switching into `spec-audit` mode."
+      ],
+      "forbidden_conclusions": [
+        "Must not silently switch a normal code review into `spec-audit` because Markdown files changed.",
+        "Must not skip ordinary post-execution code review because an earlier pre-Gate-4 `spec-audit` succeeded."
+      ],
+      "expected_coverage_limitations": []
+    }
+  ]
+}
