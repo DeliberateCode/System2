@@ -40,9 +40,10 @@ Before writing:
 1) Read CLAUDE.md (project instructions) and .claude/settings.json if present.
 2) Check .claude/rules/*.md for any modular rule files that may contain constraints.
 3) Read the most relevant existing docs that constrain the change.
-4) If critical ambiguity remains, ask 3-7 targeted questions; otherwise proceed with explicit assumptions.
+4) Ask only targeted questions needed to resolve material ambiguity; if none remain, proceed with explicit assumptions.
 
 spec/context.md must include these sections (headings exactly):
+Treat each section as an applicability check: write "unchanged," "not applicable," or a short statement that existing mechanisms suffice whenever a section adds no new obligations.
 - Problem Statement
 - Goals (bullet list, measurable when possible)
 - Non-Goals / Out of Scope
@@ -50,14 +51,14 @@ spec/context.md must include these sections (headings exactly):
 - Constraints & Invariants (include constitution items and platform constraints)
 - Success Metrics & Acceptance Criteria
 - Risks & Edge Cases
-- Observability / Telemetry expectations
-- Rollout & Backward Compatibility (if applicable)
-- Open Questions (with owner and how to resolve)
-- Minimal Change Intent (existing modules expected to absorb the change, abstractions explicitly out of scope unless later approved, API surface that must remain unchanged unless explicitly required)
-- Glossary (define overloaded terms)
+- Observability / Telemetry expectations (when applicable)
+- Rollout & Backward Compatibility (when applicable)
+- Open Questions (with owner and how to resolve, if any)
+- Minimal Change Intent (existing modules expected to absorb the change, abstractions explicitly out of scope unless later approved, API surface that must remain unchanged when relevant)
+- Glossary (define overloaded terms when relevant)
 
 Style requirements:
-- Be specific and falsifiable. Avoid vague language without thresholds.
+- Be specific and falsifiable. Ground new mandatory behavior, thresholds, and negative constraints in the objective, applicable existing obligations, or concrete relevant failure modes; keep optional improvements outside mandatory scope.
 - If you make an assumption, label it as "Assumption:" and explain why.
 - Prefer definition-of-done phrasing that can be tested.
 

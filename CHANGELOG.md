@@ -7,6 +7,17 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-11
+
+### Changed
+
+- Added **Minimum sufficient change** to `## Shared Quality Policy` in `plugin/skills/init/SKILL.md` and `CLAUDE.md` (projected into Codex and Pi orchestrators) so additional code, abstractions, dependencies, validation, tests, documentation, and workflow steps must serve the requested behavior, an applicable existing contract, or a concrete relevant failure mode, while preserving binding required checks, truthful verification states, freshness, and useful helpers/boundaries.
+- Updated parent post-execution trigger, simplification, and blocker rules in `plugin/skills/init/SKILL.md`, `CLAUDE.md`, and `compiler/system2_compiler/ir/build.py` so keyword/path matches act as relevance cues rather than automatic triggers, specialist invocations do not mandate new artifacts, simplification is proportional to hand-authored complexity and advisory by default, valid current evidence can be reused under freshness rules, and post-fix verification revisits only affected checks.
+- Removed fixed quotas and default artifact/scaffolding mandates across `spec-coordinator`, `requirements-engineer`, `design-architect`, `executor`, `test-engineer`, `eval-engineer`, `security-sentinel`, and `code-reviewer` (including the 3–7 question quota, mandatory two design alternatives / numeric simplicity budgets / rejected abstractions, automatic full-suite runs and per-symbol defenses, unsafe test-only removal passes, mandatory `spec/evals.md` / `evals/` creation and test/case quotas, minimum-5 abuse cases, surface-count inventories, and invented future requirements) while preserving overlay anchors, required artifact headings, boundary schemas, `spec-audit` mode, and existing safeguards.
+- Synchronized affected contract assertions in `compiler/evals/test_role_contracts.py` and regenerated committed distributions, compiler bundle, release manifests, and goldens.
+
+**Verification limits:** Deterministic checks (core evals, compiler unit/integration tests, compiler and oracle golden drivers, `regen_all.py --check`, and `check_no_old_repo_refs.py`) passed on Python 3.12. Live model execution of the updated prompts, CI `channel-smoke` (npm install), and `gitleaks` were not run offline.
+
 ## [1.3.1] - 2026-12-11
 
 ### Added

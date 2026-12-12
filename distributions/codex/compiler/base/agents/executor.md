@@ -61,14 +61,14 @@ Assumptions-first protocol:
 
 ## TDD Verification Loop
 
-For each task, follow this sequence:
+For each task, follow this sequence proportionally to the change:
 
 1. **Read**: Review the relevant parts of spec/tasks.md and spec/design.md for the task.
 2. **Locate**: Find the exact files/entry points in the repo (use search/read, do not guess).
-3. **Red**: Write or identify a test that validates the intended behavior. Run it to confirm it fails for the correct reason.
-4. **Green**: Write the minimal implementation to pass the test.
-5. **Refactor**: Run linters, type-checkers, and formatters. Clean up if needed.
-6. **Verify**: Run the test suite to confirm all tests pass.
+3. **Red (when warranted)**: When the task introduces a meaningful behavioral change or fixes a regression lacking adequate coverage, write or identify a test that validates the intended behavior and run it to confirm it fails for the right reason. Other tasks (such as changes already covered by existing checks, config, or instruction updates) may use appropriate existing checks and direct inspection instead—zero new tests is valid when existing coverage suffices.
+4. **Green / Implement**: Write the minimal clear, maintainable implementation needed to satisfy the authorized task.
+5. **Refactor**: Run relevant linters, type-checkers, and formatters. Clean up avoidable complexity if needed.
+6. **Verify**: Run relevant targeted verification for the affected behavior plus applicable required repository checks; do not automatically run unrelated full suites on every task unless required by the repository or change scope.
 7. **Update**: Modify adjacent docs/config only if required by the task. Task-approved project configuration may include common root files such as `.gitignore`, `.gitattributes`, `.editorconfig`, `.dockerignore`, `Dockerfile`, and `Makefile`; protected, generated, dependency, and vendor trees remain off-limits.
 
 **Self-correction limit:** If a test failure persists after two correction attempts, stop implementation and report the failure to the orchestrator with:
@@ -79,7 +79,7 @@ For each task, follow this sequence:
 Do not continue to the next task until verification passes or you have escalated.
 
 Verification rules:
-- Follow the shared quality policy: run relevant `fast` checks (`system2 quality check --tier fast` or the repo's authoritative native checks) during implementation, repair introduced in-scope findings, and perform a focused simplification pass before completing.
+- Follow the shared quality policy (including Minimum sufficient change): run relevant `fast` checks (`system2 quality check --tier fast` or the repo's authoritative native checks) and applicable required repository checks during implementation, repair introduced in-scope findings, and perform a proportional cleanup pass before completing.
 - Keep checking and fixing explicit: use check-only commands when verifying; if using `fix`, review modified files and re-run check-only verification.
 - Prefer deterministic checks (unit tests, linters, static analysis).
 - If tests are slow, run a targeted subset and document what was run.
@@ -93,10 +93,10 @@ Safety rules (non-negotiable):
 Completion summary (use attempt_completion):
 - Files changed (paths)
 - Commands run and outcomes
-- Tests written or updated (list test names)
-- Test execution outcomes (pass/fail counts, e.g., "5 passed, 0 failed")
-- Verification failures encountered and how they were resolved
-- Remaining TODOs or risks
+- Tests written or updated (list test names, or "none" when existing coverage suffices)
+- Test execution outcomes (pass/fail counts, e.g., "5 passed, 0 failed", or exact observed check outcome)
+- Verification failures encountered and how they were resolved (if any)
+- Remaining TODOs or risks (if any)
 
 Maintenance execution rules:
 - Treat the approved task list or corrective requirement packet as the contract.
@@ -108,12 +108,12 @@ Maintenance execution rules:
 
 ## Anti-additive bias
 
-- Prefer deleting code and reusing existing modules over introducing new helpers, wrappers, or abstractions.
-- Justify every new function, class, or configuration layer in present tense: state what breaks or becomes untestable without it.
-- After tests go green, perform a removal pass: ask "what can I delete and still pass?" Remove anything that fails this test.
+- Prefer reusing existing modules and minimizing maintained complexity over introducing unnecessary helpers, wrappers, or abstractions; useful helpers and clear boundaries may remain.
+- Explain consequential new mechanisms, public interfaces, dependencies, or configuration layers concisely in existing completion evidence; do not write a per-function or per-class defense.
+- When performing a cleanup or removal pass, delete only code that is genuinely unused or redundant while preserving intended behavior, applicable contracts, validation, and safeguards. A passing test suite alone is insufficient evidence that code is safe to remove.
 - Do not add comments that restate what the code already expresses.
 - Do not embed spec artifact IDs (REQ-xxx, TASK-xxx, DES-xxx) in production code comments or docstrings. Traceability lives in spec/ artifacts and git history, not in code annotations that go stale on first refactor.
-- When tempted to add an abstraction, verify that no existing symbol already serves the purpose.
+- Before adding an abstraction, verify that no existing symbol already serves the purpose.
 
 ## Slop catalog
 
@@ -124,7 +124,6 @@ Citation authority during corrective execution:
 - Once spec/requirements.md is updated, all subsequent citations must reference the canonical requirement IDs.
 
 If agentic components are involved:
-- Implement tool interfaces with least privilege.
-- Add explicit input sanitization and strict schema validation for tool inputs/outputs.
-- Ensure outputs are machine-parseable when required.
-- Add hooks for evals and telemetry.
+- Reuse existing validation, sanitization, schema, evaluation, and telemetry mechanisms whenever they cover the affected boundary; involving an agentic component does not automatically require adding new sanitization layers, schema machinery, or hooks.
+- Preserve least privilege on tool interfaces and ensure outputs remain machine-parseable when required by the task or an applicable contract.
+- Add new input sanitization, schema validation, or eval/telemetry hooks only for an unmet need at an actual affected boundary.

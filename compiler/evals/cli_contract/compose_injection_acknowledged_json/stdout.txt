@@ -22,7 +22,7 @@
       "additive_overlaps": [],
       "semantic_tensions": []
     },
-    "composed_lines": 252,
+    "composed_lines": 254,
     "files_to_write": [
       "<PROJECT>/CLAUDE.md",
       "<PROJECT>/spec/overlay-manifest.lock",

@@ -1,6 +1,6 @@
 {
   "backend": "codex",
-  "codex_plugin_version": "1.3.1",
+  "codex_plugin_version": "1.3.2",
   "enforcement": "host-managed",
   "subagent_isolation": "separate-thread-context",
   "delegation_mode": "native-subagents",
@@ -48,11 +48,11 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "3a2eab5a2d57ca380b7249f3630b385e7998acfb3b0e4ebff7d7c8c137a3762c"
+        "sha256": "120904eb5d5060ecdb4088b19a3decbc771d67bc29bd43393be40310d5d984fa"
       },
       {
         "path": ".codex-plugin/plugin.json",
-        "sha256": "13a6ed6f1215d61de196c7d3654e174de172384804599c6ad0ff1f317a9791fa"
+        "sha256": "98e0805665135a10f1b84395a894b58bb822e15662f23373794d9a8ef8d88658"
       },
       {
         "path": "skills/system2-doctor/SKILL.md",
@@ -72,15 +72,15 @@
       },
       {
         "path": "skills/system2-role-spec-coordinator/SKILL.md",
-        "sha256": "caf7655c7cf4d0ca484023e14057f99291c91e8e2477bc29fd48ceaf6ac14479"
+        "sha256": "364e58ddafa34166e053c9092cd33ea80734c91c32fa2b296cecb93f6c61d241"
       },
       {
         "path": "skills/system2-role-requirements-engineer/SKILL.md",
-        "sha256": "7a5eb7d0260af8b51ffea8d992bc08bfaa3aa3e0558a93f454e6d361b0414d47"
+        "sha256": "c93096effbbb17a461faf9dbee204b370bca19185a0d63ebc3a62285acf78991"
       },
       {
         "path": "skills/system2-role-design-architect/SKILL.md",
-        "sha256": "8e4b3e346382d977cfb14e50a740aa15d59d43e1f342cff85dbd3acb65485c3f"
+        "sha256": "b3d1d711a41d21a41b5db5d0f99b7226b215c9628adfb8cc3c286aa936d2393f"
       },
       {
         "path": "skills/system2-role-task-planner/SKILL.md",
@@ -88,19 +88,19 @@
       },
       {
         "path": "skills/system2-role-executor/SKILL.md",
-        "sha256": "6b93319450ea80e69588df4ee7371fc569ee1038f4e94970a53a4d09d517174f"
+        "sha256": "a715fab5bab4d7d0b4943b5418dca9afe0521b04b3ff885f3181fc87bd52598a"
       },
       {
         "path": "skills/system2-role-test-engineer/SKILL.md",
-        "sha256": "faaea12f324c683b63b45c9d08e0f1bedf905641557165d350e933d46cb561e0"
+        "sha256": "cee27a02fe547e8db02917bdd78d7ae87c8ccbdf0c154b6eb15714f004be0793"
       },
       {
         "path": "skills/system2-role-security-sentinel/SKILL.md",
-        "sha256": "caf2f76387dd4dc35cd366398728c6ab6515da39eb60488d2f9ad0a2922ee9f9"
+        "sha256": "42d012961ba673be13b31ee291e81449a9cf5900b207e351ea034bb701795c2f"
       },
       {
         "path": "skills/system2-role-eval-engineer/SKILL.md",
-        "sha256": "4e068e7f8a6510c85485ada22c3a4619770a89e355bdee183a1121ce461ed42c"
+        "sha256": "4987bbc963b91ed9290c483408ca311a136ca023e11534e7edd3af9e7141404b"
       },
       {
         "path": "skills/system2-role-docs-release/SKILL.md",
@@ -108,7 +108,7 @@
       },
       {
         "path": "skills/system2-role-code-reviewer/SKILL.md",
-        "sha256": "32fa344615d367629f7f0f5fc9a1a94462f1dcd6c7e97159eb8811da83931ce0"
+        "sha256": "8c038ce4a81d0a57ada9c2400ed1fc92444f39a084d7172d728fc5cff51ad458"
       },
       {
         "path": "skills/system2-role-postmortem-scribe/SKILL.md",
