@@ -119,9 +119,9 @@
     "skills/system2/agents/openai.yaml",
     "system2.codex.lock.json"
   ],
-  "generated_from": "System2@1ee2ec3",
+  "generated_from": "System2@ed48f6d",
   "generator": "compiler/tools/regen_all.py",
   "channel_version": "1.4.0",
   "compiler_version": "0.1.0",
-  "generated_at": "2026-12-12T16:27:40.545927+00:00"
+  "generated_at": "2026-12-12T16:37:33.232747+00:00"
 }

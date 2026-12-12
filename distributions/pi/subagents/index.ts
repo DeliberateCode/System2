@@ -24,6 +24,7 @@ import {
   applyWorkflowPatch,
   buildCompactionContextMessage,
   classifyUserInput,
+  cloneWorkflowState,
   COMPACTION_REMINDER_TYPE,
   computeMaterialProgressFingerprint,
   CONTINUATION_MESSAGE_TYPE,
