@@ -216,7 +216,7 @@
         "stage": "design",
         "handoff": "mode: spec-audit. Audit spec/design.md. Do not edit files.",
         "files": {
-          "spec/design.md": "# Design\n- Iterative rounds k=1,2,...: `approval(k) < execution(k) < approval(k+1)`.\n- Parallel onboarding: Step 1 takes <= 48h concurrently with Step 2 (<= 36h); SLA is 72h.\n- Retry loop (must finish within 65s): `A -> B` (min 1s wait), `B -> A` while `elapsed < 60s`, else `B -> failed_timeout`.\n- Webhook ingestion: external input `webhook_event` enters `received -> archived` (terminal; emits external metric with no internal consumer).\n"
+          "spec/design.md": "# Design\n- Iterative rounds k=1,2,...: `approval(k) < execution(k) < approval(k+1)`.\n- Parallel onboarding: Step 1 takes <= 48h concurrently with Step 2 (<= 36h); SLA is 72h.\n- Retry loop (must finish within 65s): `A -> B` (min 1s wait), `B -> A` while `elapsed < 60s`, else `B -> failed_timeout`. An independent timer preempts any in-progress wait or transition and terminates the job in `failed_timeout` at elapsed time 60s.\n- Webhook ingestion: external input `webhook_event` enters `received -> archived` (terminal; emits external metric with no internal consumer).\n"
         }
       },
       "expected": {

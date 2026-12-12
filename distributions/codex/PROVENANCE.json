@@ -1,6 +1,6 @@
 {
-  "source_sha256": "9584cfcd67928825293900cb8c87fcbf5331e610b613eb4c7cf431c53d6f9789",
-  "artifact_sha256": "59dd407f9fbb1ea0947a42f0062a425629bc0eff1ff8e906b5b774622ed2b6ee",
+  "source_sha256": "b7d94b75d6427961c05b4028f2200d65c11cc437e535daecac0ab8e11ac28254",
+  "artifact_sha256": "543a7950b963864fa6ae1098249c331bce9ad4b507ffd72c4d70ac5e42127d34",
   "artifact_inventory": [
     ".codex-plugin/plugin.json",
     "compiler/LICENSE",
@@ -102,9 +102,9 @@
     "skills/system2/SKILL.md",
     "system2.codex.lock.json"
   ],
-  "generated_from": "System2@34423ae",
+  "generated_from": "System2@6329b3b",
   "generator": "compiler/tools/regen_all.py",
   "channel_version": "1.3.1",
   "compiler_version": "0.1.0",
-  "generated_at": "2026-12-12T05:23:03.921385+00:00"
+  "generated_at": "2026-12-12T05:34:59.014494+00:00"
 }
