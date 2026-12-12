@@ -1,7 +1,8 @@
 ---
 name: compose
-description: Compose overlay contributions onto the project. Reads overlay manifests, validates, detects conflicts, and materializes a composed CLAUDE.md with overlay-contributed sections. Use when integrating third-party overlays into a System2 project.
+description: Compose overlay contributions onto the project into passive System2-owned storage (.system2/claude-code/orchestrator.md) without modifying CLAUDE.md or AGENTS.md. Configuring overlays or profiles does not start a System2 engineering workflow.
 argument-hint: "<overlay_path> [overlay_path...] [--dry-run] [--from-lock] [--uninstall <name>] | [--profile <name>] [--save-profile <name>] | create <name> <paths...> | edit <name> --add <path> --remove <OverlayName> | delete <name>"
+disable-model-invocation: true
 ---
 
 # /system2:compose -- Compose Overlay Contributions
@@ -44,7 +45,7 @@ A profile is a named, reusable set of overlay source paths stored outside any si
 
 ### 1. Determine paths
 
-- Set `PROJECT_ROOT` to the current project root directory (the repository root where CLAUDE.md lives or would live).
+- Set `PROJECT_ROOT` to the current project root directory.
 - Set `PLUGIN_ROOT` to `${CLAUDE_PLUGIN_ROOT}` (the System2 plugin installation directory).
 
 ### 2. Validate overlay directories exist
@@ -87,7 +88,7 @@ Include `--allow-newer-schema` if the user passed it. Capture stdout, stderr, an
 Present the composition report from stdout to the user. The report includes:
 - Overlays composed (name and version)
 - Contributions applied by type
-- Composed CLAUDE.md line count
+- Composed orchestrator (`.system2/claude-code/orchestrator.md`) line count
 - Files that would be written
 
 **Deferred contributions:** If the report mentions deferred contributions (hooks or tools declared but not applied in this composition phase), highlight this clearly:
@@ -102,7 +103,7 @@ List each deferred scope and count.
 
 List each warning.
 
-**Size warning:** If stderr contains a warning about composed CLAUDE.md exceeding 500 lines, relay it to the user.
+**Size warning:** If stderr contains a warning about the composed orchestrator (`.system2/claude-code/orchestrator.md`) exceeding 500 lines, relay it to the user.
 
 **Prompt injection warnings:** If stderr contains lines mentioning "prompt injection", present them with high visibility and tell the user which overlay content files are flagged. This is a security gate — the user must explicitly acknowledge these warnings before composition can proceed in write mode.
 
@@ -229,7 +230,7 @@ Present the uninstall report from stdout to the user. The report includes:
 - Overlay being removed (name and version)
 - Remaining overlays after removal (names and versions), or "none" if this is the last overlay
 - Files and directories to be removed (stale artifacts from the uninstalled overlay)
-- CLAUDE.md preview (first 20 lines of the resulting CLAUDE.md)
+- Composed orchestrator preview (first 20 lines of `.system2/claude-code/orchestrator.md` when overlays remain, or removal summary when removing the last overlay)
 
 ### Require user approval for uninstall
 
@@ -293,7 +294,7 @@ Include `--allow-newer-schema` if the user passed it. Capture stdout, stderr, an
 
 ### Present the activation preview
 
-Present the composition report from stdout exactly as in step 3a of the compose flow: overlays composed (name and version), contributions applied, composed CLAUDE.md line count, files that would be written, plus any deferred contributions, semantic tension warnings, size warning, and prompt injection warnings. Treat prompt injection warnings as a security gate the same way the compose flow does.
+Present the composition report from stdout exactly as in step 3a of the compose flow: overlays composed (name and version), contributions applied, composed orchestrator (`.system2/claude-code/orchestrator.md`) line count, files that would be written, plus any deferred contributions, semantic tension warnings, size warning, and prompt injection warnings. Treat prompt injection warnings as a security gate the same way the compose flow does.
 
 ### Require user approval for profile activation
 
@@ -470,13 +471,13 @@ Delete a profile:
 ## Notes
 
 - This skill invokes `composer.py` for all validation, conflict detection, and composition logic. Do not reimplement any of that logic.
-- Overlay contributions are materialized only by this command. `/system2:init` produces base-only output regardless of installed overlays.
-- The composed `CLAUDE.md` replaces the project-root `CLAUDE.md`. The base System2 `CLAUDE.md` (in the plugin directory) is never modified.
+- Configuring overlays or activating profiles never starts a System2 engineering workflow; invoke `/system2:run <task>` explicitly when you want to start one.
+- Composed workflow output is written to passive System2-owned storage at `.system2/claude-code/orchestrator.md`. Consumer `CLAUDE.md` and `AGENTS.md` files are never created or modified.
 - Content files from overlays are copied to `.system2/overlays/<overlay-name>/` in the project so the project is self-contained.
 - A lock file is written to `spec/overlay-manifest.lock` recording the composition state.
-- Auxiliary agent files are copied to `.claude/agents/` in the project.
+- Auxiliary agent files are copied to `.claude/agents/` in the project, scoped to active System2 workflows or explicit requests.
 - Re-running `/system2:compose` with the same overlays produces identical output (idempotent).
 - To update after changing an overlay, re-run `/system2:compose` with the same arguments.
-- When the last overlay is uninstalled, the project reverts to base System2 (same as `/system2:init` output) and the lock file is removed.
+- When the last overlay is uninstalled, System2 removes `.system2/claude-code/orchestrator.md`, `spec/overlay-manifest.lock`, and the overlay's cached files and auxiliary agents, returning to the base workflow without touching `CLAUDE.md` or `AGENTS.md`.
 - Activating a profile reuses the same composition engine and preview-then-approve flow as a normal compose; it never writes without your approval. Profile mutations (`--save-profile`, `create`, `edit`, `delete`) change only the stored profile definition and never recompose the project on their own.
 - To list profiles or inspect a single profile's overlay set, use `/system2:profile` — that is the read-only listing and inspection namespace. It never composes or mutates anything.

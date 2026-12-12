@@ -1,7 +1,8 @@
 ---
 name: doctor
-description: Read-only drift and status check for composed System2 projects. Reports whether base plugin and overlay compositions are current, stale, or broken relative to the lock file.
+description: Read-only drift and status check for System2 projects. Reports whether overlays, .system2/claude-code/orchestrator.md, and the vendored compiler bundle are current, stale, or broken, and surfaces any legacy System2 persona in CLAUDE.md without editing files or starting an engineering workflow.
 argument-hint: ""
+disable-model-invocation: true
 ---
 
 # /system2:doctor -- Composition Drift Check
@@ -10,13 +11,13 @@ You are executing the /system2:doctor skill. Follow these steps exactly.
 
 ## Purpose
 
-This is a **read-only** diagnostic command. It inspects the project's `spec/overlay-manifest.lock` and reports whether the current composition is up to date, stale, or broken. It never writes any files.
+This is a **read-only** diagnostic command. It inspects the project's `spec/overlay-manifest.lock` and `.system2/claude-code/orchestrator.md` and reports whether the current composition is up to date, stale, or broken. It never writes any files and never starts a System2 engineering workflow.
 
 ## Steps
 
 ### 1. Determine paths
 
-- Set `PROJECT_ROOT` to the current project root directory (the repository root where CLAUDE.md lives).
+- Set `PROJECT_ROOT` to the current project root directory.
 - Set `PLUGIN_ROOT` to `${CLAUDE_PLUGIN_ROOT}` (the System2 plugin installation directory).
 
 ### 2. Run the drift check
@@ -65,9 +66,9 @@ Present the output to the user. The report covers:
   - **No lock file**: no `spec/overlay-manifest.lock` exists. The project has not been composed with overlays.
 
 - **System2 version**: installed vs. locked version.
-- **CLAUDE.md composed**: whether the project CLAUDE.md has a `<!-- COMPOSED: ... -->` header.
+- **Composed orchestrator**: whether `.system2/claude-code/orchestrator.md` exists and has a `<!-- COMPOSED: ... -->` header.
 - **Per-overlay status**: source path, local copy, manifest hash, and content hash compared to lock.
-- **Findings**: specific details about any drift or breakage.
+- **Findings**: specific details about any drift, breakage, or legacy System2 persona detected in `CLAUDE.md` (advisory only; never auto-edited).
 
 Then present the bundle-integrity findings from step 2b:
 
@@ -90,6 +91,7 @@ For `bundle_tampered`:
 
 ## Notes
 
-- This command is strictly read-only. It does not modify any files.
+- This command is strictly read-only. It does not modify any files and does not start an engineering workflow.
+- If `Findings` mentions legacy System2 persona instructions in `CLAUDE.md`, remind the user to review and remove only the legacy System2 sections manually while preserving project-specific guidance.
 - It does not re-validate overlay manifests or check for conflicts — those checks happen during `/system2:compose`.
 - The exit code is 0 when status is "current", 1 otherwise. This is informational, not an error.

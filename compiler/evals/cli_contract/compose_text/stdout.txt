@@ -2,7 +2,7 @@ Composition Report
 ========================================
   Overlay: test-overlay@1.0.0
 
-Composed CLAUDE.md: 308 lines
+Composed orchestrator (.system2/claude-code/orchestrator.md): 309 lines
 
 Contributions applied:
   orchestrator.principles: ['test-principle-1']
@@ -14,6 +14,6 @@ Contributions applied:
 
 Files written:
   <PROJECT>/.system2/overlays/test-overlay
-  <PROJECT>/CLAUDE.md
+  <PROJECT>/.system2/claude-code/orchestrator.md
   <PROJECT>/spec/overlay-manifest.lock
   <PROJECT>/.claude/agents/test-scout.md

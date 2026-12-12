@@ -87,18 +87,26 @@ def _build_orchestrator_prompt(ir: System2Graph, workspace: bool) -> str:
         "",
         "## Pi workflow state and continuation guard",
         "",
-        "Use the lead-only `system2_workflow_state` tool to maintain inspectable "
-        "workflow state on the active Pi session branch: record the active objective, "
-        "user authorization provenance (citing the actual user message or recorded "
-        "decision), authorized tasks and dependencies, explicit user exclusions or "
-        "`stopAfterTasks` boundaries, task progress/verification status, and scoped "
-        "blockers. Update task status and evidence as tasks finish, and mark the "
-        "workflow `ready_for_gate5`, `awaiting_decision`, `paused`, or `completed` "
-        "only when that state actually holds. A preimplementation `spec-audit` "
-        "result is planning evidence only: it does not approve Gate 4, complete "
-        "implementation tasks, mark verification passed, satisfy the post-execution "
-        "final review, or advance the workflow to `ready_for_gate5`. Specialists do "
-        "not use this tool.",
+        "Only an explicit `/system2 <task>` command activates a System2 workflow on "
+        "the active Pi session branch; ordinary conversations, `/system2-doctor`, "
+        "`/system2-compose`, `/system2-profile`, and direct specialist requests stay "
+        "outside the workflow guard. Once activated, use the lead-only "
+        "`system2_workflow_state` tool to maintain inspectable workflow state on the "
+        "active Pi session branch: record the active objective, user authorization "
+        "provenance (citing the actual user message or recorded decision), authorized "
+        "tasks and dependencies, explicit user exclusions or `stopAfterTasks` "
+        "boundaries, task progress/verification status, and scoped blockers. Update "
+        "task status and evidence as tasks finish, and mark the workflow "
+        "`ready_for_gate5`, `awaiting_decision`, `paused`, `completed`, or `inactive` "
+        "only when that state actually holds. Waiting at an approval gate (including "
+        "Gate 5 / `ready_for_gate5`) is not completion. Completion (`completed`), "
+        "cancellation, or explicit user exit (`inactive`) ends workflow-specific "
+        "runtime intervention while preserving project evidence; recommend a fresh "
+        "conversation when clean context separation is desired. A preimplementation "
+        "`spec-audit` result is planning evidence only: it does not approve Gate 4, "
+        "complete implementation tasks, mark verification passed, satisfy the "
+        "post-execution final review, or advance the workflow to `ready_for_gate5`. "
+        "Specialists do not use this tool.",
         "",
         "Use `/system2-doctor` for a read-only summary of project workflow state.",
     ])
@@ -107,7 +115,7 @@ def _build_orchestrator_prompt(ir: System2Graph, workspace: bool) -> str:
 
 def _build_doctor_prompt() -> str:
     lines = _frontmatter({
-        "description": "Summarize System2 workflow state in the current project.",
+        "description": "Read-only summary of System2 workflow and overlay state without starting an engineering workflow.",
     })
     lines.extend([
         "# System2 doctor (Pi)",
@@ -127,14 +135,20 @@ def _build_doctor_prompt() -> str:
 def _build_role_skill(ir: System2Graph, name: str, contract: str) -> str:
     lines = _frontmatter({
         "name": f"system2-role-{name}",
-        "description": f"Use the System2 {name} role in Pi.",
+        "description": (
+            f"System2 {name} specialist role for Pi. Use only during an active "
+            "System2 workflow or when explicitly requested for this specialist."
+        ),
     })
     lines.extend([
         f"# System2 role: {name} (Pi)",
         "",
-        f"You are the System2 {name} specialist. Follow the contract below in "
-        "the current session. This skill supplies guidance only; Pi controls active "
-        "tools and project trust.",
+        f"You are the System2 {name} specialist. Use this role only during an "
+        "active System2 workflow handoff or when explicitly requested for this "
+        "specialist. Follow the contract below in the current session, and if "
+        "invoked directly outside an active System2 workflow complete only the "
+        "bounded assignment without starting the full workflow. This skill "
+        "supplies guidance only; Pi controls active tools and project trust.",
         "",
         *render_role_guidance(ir, name, contract),
     ])
@@ -168,8 +182,16 @@ def _planned_files(ir: System2Graph, workspace: bool) -> List[Tuple[str, str]]:
     if not workspace:
         planned.append((".pi/prompts/system2-doctor.md", _build_doctor_prompt()))
         for name, description, profiles in (
-            ("system2-compose", "Preview and manage System2 project overlays and profiles.", False),
-            ("system2-profile", "List or inspect saved System2 overlay profiles.", True),
+            (
+                "system2-compose",
+                "Preview and manage System2 project overlays and profiles without starting an engineering workflow.",
+                False,
+            ),
+            (
+                "system2-profile",
+                "Read-only listing and inspection of saved System2 overlay profiles without starting an engineering workflow.",
+                True,
+            ),
         ):
             lines = _frontmatter({"description": description})
             lines.extend([f"# {description}", "", *overlay_commands("pi", profiles=profiles),

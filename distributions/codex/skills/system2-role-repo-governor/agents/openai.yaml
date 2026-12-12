@@ -1,0 +1,5 @@
+interface:
+  display_name: "System2 Role: repo-governor"
+  short_description: Bounded System2 repo-governor specialist role for explicit handoffs or direct requests.
+policy:
+  allow_implicit_invocation: false

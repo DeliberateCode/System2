@@ -21,9 +21,13 @@ codex plugin list --json
 
 ## Run
 
-Open your project and invoke `$system2:system2` with your task. For an existing System2 project, ask it to read the current `spec/` files and diff, then continue the next unfinished task.
+Open your project and invoke `$system2:system2 <your task>` explicitly. System2's Codex skills set `policy.allow_implicit_invocation: false` in `agents/openai.yaml`, so ordinary conversations stay outside System2 unless you explicitly invoke `$system2:system2` or a specific role skill.
 
-Use `$system2:system2-doctor` for a read-only summary of the current workflow state. `$system2:system2-compose` and `$system2:system2-profile` work with the bundled compiler. See [examples for overlays and profiles](../overlays/codex-pi.md).
+- Installing or running System2 never creates or modifies your repository's `CLAUDE.md` or `AGENTS.md`.
+- For an existing System2 project, invoke `$system2:system2` and ask it to read the current `spec/` files and diff, then continue the next unfinished task.
+- Directly requesting a specialist role skill completes only that bounded assignment without starting the full workflow.
+- Use `$system2:system2-doctor` for a read-only summary of the current workflow state. `$system2:system2-compose` and `$system2:system2-profile` work with the bundled compiler and do not start an engineering workflow. See [examples for overlays and profiles](../overlays/codex-pi.md).
+- Completion (after Gate 5 approval or bounded completion), cancellation, or explicit user exit ends System2 workflow obligations while preserving `spec/` evidence; waiting at an approval gate (including Gate 5) is not completion. Ending a workflow does not erase instructions already present in chat history; start a fresh conversation for clean context separation.
 
 ## Runtime boundary
 

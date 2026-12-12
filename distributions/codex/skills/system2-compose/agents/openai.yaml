@@ -1,0 +1,5 @@
+interface:
+  display_name: System2 Compose
+  short_description: Preview and manage System2 project overlays and profiles without starting an engineering workflow.
+policy:
+  allow_implicit_invocation: false

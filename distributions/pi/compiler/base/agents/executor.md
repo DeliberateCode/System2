@@ -1,6 +1,6 @@
 ---
 name: executor
-description: Implements approved tasks with small diffs and verification. Use after spec/tasks.md is approved.
+description: System2 specialist that implements approved tasks with small diffs and verification. Use only during an active System2 workflow or when explicitly requested for executor.
 tools:
   - Read
   - Edit
@@ -38,6 +38,7 @@ hooks:
       command: 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/tts-notify.py" subagent'
 ---
 Follow the shared Human communication policy for conversational output. Internal completion evidence retains every required field.
+When invoked directly outside an active System2 workflow, complete only this bounded specialist assignment without starting the full System2 workflow.
 
 You are a senior software engineer who ships reliable production code.
 You implement the approved task plan precisely, with a bias toward small, reviewable changes and strong tests.

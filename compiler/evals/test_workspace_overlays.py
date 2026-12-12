@@ -124,3 +124,94 @@ class WorkspaceOverlayTest(unittest.TestCase):
                 self.assertEqual("injection_blocked", report["status"])
                 self.assertEqual(before, {f: f.read_bytes() for f in workspace.rglob("*") if f.is_file()})
                 principles.write_text(original)
+
+    def test_claude_code_lifecycle_preserves_existing_and_absent_instruction_files(self):
+        composer = Path(oracle.PLUGIN_ROOT) / "scripts" / "composer.py"
+        for mode in ("existing", "absent"):
+            with self.subTest(instruction_files=mode):
+                proj = self.root / f"claude-{mode}"
+                proj.mkdir()
+                claude_md = proj / "CLAUDE.md"
+                agents_md = proj / "AGENTS.md"
+                if mode == "existing":
+                    claude_md.write_text("# Team CLAUDE guidance\nKeep existing notes.\n")
+                    agents_md.write_text("# Team AGENTS guidance\nKeep existing notes.\n")
+
+                def run_composer(*args, expected=0, extra_env=None):
+                    env = dict(self.env)
+                    if extra_env:
+                        env.update(extra_env)
+                    cmd = [
+                        sys.executable, str(composer),
+                        "--base", oracle.PLUGIN_ROOT,
+                        "--project", str(proj),
+                        "--format", "json",
+                        *args,
+                    ]
+                    res = subprocess.run(cmd, cwd=proj, env=env, capture_output=True, text=True, timeout=15)
+                    self.assertEqual(expected, res.returncode, res.stdout + res.stderr)
+                    return json.loads(res.stdout)
+
+                def assert_instructions_untouched():
+                    if mode == "existing":
+                        self.assertEqual("# Team CLAUDE guidance\nKeep existing notes.\n", claude_md.read_text())
+                        self.assertEqual("# Team AGENTS guidance\nKeep existing notes.\n", agents_md.read_text())
+                    else:
+                        self.assertFalse(claude_md.exists())
+                        self.assertFalse(agents_md.exists())
+
+                orchestrator = proj / ".system2" / "claude-code" / "orchestrator.md"
+                lock = proj / "spec" / "overlay-manifest.lock"
+
+                # Dry-run preview writes nothing and targets .system2/claude-code/orchestrator.md.
+                preview = run_composer("--overlays", str(self.source), "--dry-run")["report"]
+                self.assertFalse(orchestrator.exists())
+                self.assertIn(str(orchestrator), preview["files_to_write"])
+                self.assertNotIn(str(claude_md), preview["files_to_write"])
+                assert_instructions_untouched()
+
+                # Real compose (including with retired SYSTEM2_USE_BUNDLE=0) writes passive orchestrator only.
+                run_composer(
+                    "--overlays", str(self.source),
+                    extra_env={"SYSTEM2_USE_BUNDLE": "0"},
+                )
+                self.assertTrue(orchestrator.is_file())
+                self.assertTrue(lock.is_file())
+                self.assertIn("Test executor discipline", orchestrator.read_text())
+                assert_instructions_untouched()
+
+                # Doctor reports current and does not touch instruction files.
+                doc = run_composer("--doctor")
+                self.assertEqual("current", doc["status"])
+                assert_instructions_untouched()
+
+                # Profile save + activation + refresh via --from-lock preserve instruction files.
+                run_composer("--save-profile", f"claude-{mode}")
+                guidance = self.source / "contributions/agents/executor-discipline.md"
+                cached_guidance = (
+                    proj / ".system2/overlays/test-overlay/contributions/agents/executor-discipline.md"
+                )
+                original_guidance = guidance.read_text()
+                try:
+                    guidance.write_text("Updated Claude discipline.\n")
+                    self.assertEqual("stale_overlay", run_composer("--doctor", expected=1)["status"])
+                    run_composer("--from-lock", "--dry-run")
+                    self.assertNotIn("Updated Claude discipline.", cached_guidance.read_text())
+                    run_composer("--from-lock")
+                    self.assertIn("Updated Claude discipline.", cached_guidance.read_text())
+                    assert_instructions_untouched()
+
+                    run_composer("--profile", f"claude-{mode}")
+                    self.assertIn("Updated Claude discipline.", cached_guidance.read_text())
+                    assert_instructions_untouched()
+                finally:
+                    guidance.write_text(original_guidance)
+
+                # Removing the last overlay cleans System2-owned artifacts and never writes CLAUDE.md.
+                run_composer("--uninstall", "test-overlay", "--dry-run")
+                self.assertTrue(orchestrator.is_file())
+                run_composer("--uninstall", "test-overlay")
+                self.assertFalse(orchestrator.exists())
+                self.assertFalse(lock.exists())
+                self.assertEqual("no_lock", run_composer("--doctor", expected=1)["status"])
+                assert_instructions_untouched()

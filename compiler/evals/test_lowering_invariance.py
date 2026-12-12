@@ -28,21 +28,18 @@ class CompilerDriverGreenGate(unittest.TestCase):
         )
         self.assertEqual(
             [], failures,
-            " gate: the compose->emit compiler driver must be empty-diff across "
-            "the matrix (CLAUDE.md/aux/warnings byte-identical; lock delta additive-"
+            "gate: the compose->emit compiler driver must be empty-diff across "
+            "the matrix (orchestrator.md/aux/warnings byte-identical; lock delta additive-"
             f"only). Failures:\n  " + "\n  ".join(failures),
         )
 
-    def test_oracle_cross_check_driver_also_green(self):
-        # Backout cross-check: the frozen oracle driver remains green (the lock strip
-        # is a no-op there since the oracle never emits a degradation_report).
-        failures = run_goldens.run_goldens(
-            goldens_dir=_GOLDENS_DIR, driver="oracle"
-        )
-        self.assertEqual(
-            [], failures,
-            "the oracle cross-check driver must remain green:\n  "
-            + "\n  ".join(failures),
+    def test_historical_oracle_pin_remains_intact_and_out_of_production(self):
+        # Historical oracle bytes remain unmodified in test infrastructure only,
+        # and are no longer shipped in plugin/scripts/ as a production writer.
+        oracle.verify_pin()
+        self.assertFalse(
+            os.path.exists(os.path.join(oracle.PLUGIN_ROOT, "scripts", "composer.py.preflip")),
+            "retired composer.py.preflip must not remain in plugin/scripts/",
         )
 
 

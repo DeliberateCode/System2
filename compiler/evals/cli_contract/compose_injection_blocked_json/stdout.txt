@@ -25,9 +25,9 @@
       "additive_overlaps": [],
       "semantic_tensions": []
     },
-    "composed_lines": 275,
+    "composed_lines": 276,
     "files_to_write": [
-      "<PROJECT>/CLAUDE.md",
+      "<PROJECT>/.system2/claude-code/orchestrator.md",
       "<PROJECT>/spec/overlay-manifest.lock",
       "<PROJECT>/.system2/overlays/injection-control/ (overlay content)"
     ]

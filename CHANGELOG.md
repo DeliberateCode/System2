@@ -7,6 +7,32 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-12
+
+### Added
+
+- Explicit Claude Code workflow entry point `/system2:run <task>` backed by `plugin/skills/run/SKILL.md` (`disable-model-invocation: true`) as the single canonical workflow body consumed by the compiler and all generated distributions.
+- Explicit Codex opt-in skill policies (`agents/openai.yaml` with `policy.allow_implicit_invocation: false`) across the Codex orchestrator, utility skills (`system2-doctor`, `system2-compose`, `system2-profile`), and all 13 role skills.
+- Explicit workflow exit directives (`exit system2` / `leave system2` / `end system2 workflow`) and read-only legacy `CLAUDE.md` detection advisories in `doctor`.
+
+### Changed
+
+- Made System2 strictly opt-in across Claude Code, Codex, and Pi so ordinary sessions remain outside System2 and consumer `CLAUDE.md` and `AGENTS.md` files are never created or modified by installation, composition, dry-run preview, refresh (`--from-lock`), profile activation, repository governance, or overlay removal.
+- Moved Claude Code's composed orchestrator output from `CLAUDE.md` to passive System2-owned storage at `.system2/claude-code/orchestrator.md`; `/system2:run` checks `spec/overlay-manifest.lock` via read-only `doctor` to load the validated composition or fall back to the base workflow when uncomposed, and removing the final overlay deletes only System2-owned composition artifacts.
+- Replaced root `CLAUDE.md` with contributor guidance (removing the duplicate orchestration persona and the compiler's fallback to root `CLAUDE.md`), and updated bootstrap timing from every new session to explicit workflow invocation.
+- Revised `plugin/agents/repo-governor.md` and `plugin/allowlists/repo-governor.regex` (`^spec/INDEX\.md$`) to discover existing project instructions and report findings without creating or synchronizing `CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`, or `.claude/rules/`.
+- Scoped built-in specialists, overlay-deployed Claude auxiliary agents, and generated Codex/Pi roles to active System2 workflows or explicit specialist requests (with direct requests performing only their bounded assignment).
+- Tightened the Pi runtime adapter (`compiler/tools/templates/pi_subagents/index.ts` and `workflow.ts`) to activate only via raw `/system2` user commands (not heading text in ordinary prompts), reject `system2_workflow_state` updates on inactive or completed branches, restrict subagent result rewriting to `system2-specialist`, suppress compaction reminders and continuation checks after completion/cancellation/explicit exit while preserving approval waits (including Gate 5), and require explicit resume directives rather than incidental words like `"continue"` or `"resume"`.
+- Updated installation, overlay, and manual migration documentation (`README.md`, `docs/installation*.md`, `docs/overlays*.md`) explaining how to manually review and remove legacy System2 content from consumer instruction files and recommending a fresh conversation for clean context separation after ending a workflow.
+- Rebaselined compiler goldens and CLI contract snapshots for `.system2/claude-code/orchestrator.md`, extended lifecycle preservation coverage in `compiler/evals/test_workspace_overlays.py`, and regenerated committed distributions, compiler bundle, and release manifests for `1.4.0`.
+
+### Removed
+
+- Retired `/system2:init` file writing and `--force` overwrite behavior (`plugin/skills/init/SKILL.md` is retained only as a small read-only redirect to `/system2:run`).
+- Closed legacy `CLAUDE.md`-writing routes in `plugin/scripts/composer.py` (removed the `SYSTEM2_USE_BUNDLE=0` bypass and moved the unmodified historical oracle `composer.py.preflip` out of `plugin/scripts/` into `compiler/evals/historical_oracle/`).
+
+**Verification limits:** Deterministic checks (core evals, plugin unit tests, compiler unit/integration tests, quality policy and consumer checks, compiler golden driver, Pi workflow unit suite, `regen_all.py --check`, and `check_no_old_repo_refs.py`) passed on Python 3.13 and Node 24. Live native host smoke checks (`claude`, `codex`, `pi`), CI `channel-smoke` (`@earendil-works/pi-coding-agent@1.6.0`), and `gitleaks` were not run inside the offline sandbox.
+
 ## [1.3.3] - 2026-12-12
 
 ### Changed

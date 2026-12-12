@@ -332,7 +332,7 @@
         },
         "mcp_servers": {
           "type": "array",
-          "description": "MCP server suggestions. The composer includes these in composed CLAUDE.md for the user to configure in .mcp.json.",
+          "description": "MCP server suggestions. The composer includes these in .system2/claude-code/orchestrator.md for the user to configure in .mcp.json.",
           "items": {
             "type": "object",
             "required": ["name", "description", "config", "required_by"],
@@ -361,7 +361,7 @@
         },
         "permissions": {
           "type": "array",
-          "description": "Permission suggestions. The composer includes these in composed CLAUDE.md for the user to add to .claude/settings.json.",
+          "description": "Permission suggestions. The composer includes these in .system2/claude-code/orchestrator.md for the user to add to .claude/settings.json as a separate user decision.",
           "items": {
             "type": "object",
             "required": ["tool", "reason", "required_by"],

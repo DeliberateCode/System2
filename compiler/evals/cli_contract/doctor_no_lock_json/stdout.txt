@@ -11,5 +11,5 @@
     "installed": "1.2.0"
   },
   "overlays": [],
-  "claude_md_composed": false
+  "orchestrator_composed": false
 }

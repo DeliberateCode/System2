@@ -38,7 +38,12 @@ class HumanCommunicationPolicyTest(unittest.TestCase):
 
     def test_template_and_repository_instructions_share_one_policy(self):
         self.assertPolicy(self.template)
-        self.assertPolicy((_REPO / "CLAUDE.md").read_text())
+        root_claude = (_REPO / "CLAUDE.md").read_text()
+        self.assertNotIn(
+            self.policy,
+            root_claude,
+            "root CLAUDE.md must remain contributor guidance, not a second copy of the persona",
+        )
         for principle in (
             "understanding, not minimum length",
             "private chain-of-thought",
@@ -66,7 +71,8 @@ class HumanCommunicationPolicyTest(unittest.TestCase):
                     env={**os.environ, "HOME": home}, capture_output=True, text=True, timeout=30,
                 )
                 self.assertEqual(0, run.returncode, run.stderr + run.stdout)
-                text = (Path(project) / "CLAUDE.md").read_text()
+                self.assertFalse((Path(project) / "CLAUDE.md").exists())
+                text = (Path(project) / ".system2/claude-code/orchestrator.md").read_text()
                 self.assertPolicy(text)
                 self.assertIn("Pause for explicit user approval at each gate", text)
                 self.assertIn("Do not proceed to merge or deploy without approval", text)
@@ -104,7 +110,7 @@ class HumanCommunicationPolicyTest(unittest.TestCase):
     def test_lock_recomposition_and_overlay_removal_preserve_policy(self):
         removable = str(Path(__file__).parent / "fixtures/lifecycle-removable")
         for target, backend_cls, prompt_path in (
-            ("claude-code", ClaudeCodeBackend, "CLAUDE.md"),
+            ("claude-code", ClaudeCodeBackend, ".system2/claude-code/orchestrator.md"),
             ("pi", PiBackend, ".pi/prompts/system2.md"),
         ):
             with self.subTest(target=target), tempfile.TemporaryDirectory() as project:
@@ -119,9 +125,11 @@ class HumanCommunicationPolicyTest(unittest.TestCase):
                         "--project", project, "--from-lock", "--format", "json",
                     ])
                 self.assertEqual(0, code)
+                self.assertFalse((Path(project) / "CLAUDE.md").exists())
                 self.assertPolicy((Path(project) / prompt_path).read_text())
                 removed = backend.uninstall(project, "lifecycle-removable")
                 self.assertFalse(removed.errors, removed.errors)
+                self.assertFalse((Path(project) / "CLAUDE.md").exists())
                 self.assertPolicy((Path(project) / prompt_path).read_text())
 
     def test_manual_review_suite_covers_intents_and_semantic_checks(self):

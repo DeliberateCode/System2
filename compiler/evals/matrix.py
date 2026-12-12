@@ -32,11 +32,15 @@ ANCHORFILE = os.path.join(_COMPILER_FIXTURES, "anchorfile")
 
 # Every cell declares both required classes and an exact closed-world file set.
 ARTIFACTS_CORE = ("base-template", "structural")
-ARTIFACTS_COMPOSED = ("CLAUDE.md", "lock", "warnings")
+ARTIFACTS_COMPOSED = ("orchestrator.md", "lock", "warnings")
 ARTIFACTS_REFUSAL = ("refusal", "warnings", "exit-code")
 _FILES_CORE = ("base_template.md", "structural_goldens.json")
 _FILES_REFUSAL = ("exit_code.txt", "refusal.txt", "warnings.txt")
-_FILES_COMPOSED = ("CLAUDE.md", os.path.join("spec", "overlay-manifest.lock"), "warnings.txt")
+_FILES_COMPOSED = (
+    os.path.join(".system2", "claude-code", "orchestrator.md"),
+    os.path.join("spec", "overlay-manifest.lock"),
+    "warnings.txt",
+)
 _TEST_OVERLAY_FILES = (
     os.path.join(".claude", "agents", "test-scout.md"),
     os.path.join(".system2", "overlays", "test-overlay", "agents", "test-scout.md"),

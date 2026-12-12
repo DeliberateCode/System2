@@ -200,6 +200,7 @@ export interface UserInputClassification {
   activatesSystem2: boolean;
   isStatusRequest: boolean;
   isExplicitStopOrPause: boolean;
+  isExplicitExit: boolean;
   isExplicitResume: boolean;
   stopReason?: string;
 }
@@ -221,6 +222,30 @@ export function createInactiveState(nowIso = ""): WorkflowState {
     },
     updatedAt: nowIso,
   };
+}
+
+export function createActivatedState(
+  objective: string,
+  nowIso: string,
+  objectiveId?: string,
+): WorkflowState {
+  const cleanObjective = objective.trim() || "System2 workflow";
+  const resolvedId = objectiveId?.trim() || `s2-${Date.now().toString(36)}`;
+  return {
+    ...createInactiveState(nowIso),
+    active: true,
+    objectiveId: resolvedId,
+    objective: cleanObjective,
+    status: "awaiting_approval",
+    updatedAt: nowIso,
+  };
+}
+
+export function isWorkflowOpenForCompactionReminder(state: WorkflowState): boolean {
+  if (!state.active) return false;
+  if (state.status === "inactive" || state.status === "completed") return false;
+  if (state.status === "paused" && state.pauseReason === "user_cancelled") return false;
+  return true;
 }
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
@@ -611,6 +636,14 @@ export function applyWorkflowPatch(
   branchEntries: readonly BranchEntryLike[],
   nowIso: string,
 ): { ok: true; state: WorkflowState } | { ok: false; error: string } {
+  if (!prev.active || prev.status === "inactive" || prev.status === "completed") {
+    return {
+      ok: false,
+      error:
+        "Cannot activate or update System2 workflow state when no System2 workflow is active on this branch; invoke /system2 <task> explicitly first.",
+    };
+  }
+
   const next = cloneWorkflowState(prev);
 
   if (patch.objectiveId !== undefined) {
@@ -748,13 +781,17 @@ export function applyWorkflowPatch(
 
   if (patch.active !== undefined) {
     next.active = patch.active;
+    if (!patch.active && patch.status === undefined) {
+      next.status = "inactive";
+    }
   }
 
   if (patch.status !== undefined) {
     if (
       prev.status === "stalled" &&
       patch.status !== "stalled" &&
-      patch.status !== "inactive"
+      patch.status !== "inactive" &&
+      patch.status !== "completed"
     ) {
       const { latestUserMessageIndex, latestStallIndex } = findLatestBranchIndices(branchEntries);
       if (latestStallIndex < 0 || latestUserMessageIndex <= latestStallIndex) {
@@ -771,7 +808,7 @@ export function applyWorkflowPatch(
       };
     }
     next.status = patch.status;
-    if (patch.status === "inactive") {
+    if (patch.status === "inactive" || patch.status === "completed") {
       next.active = false;
     } else if (patch.active === undefined) {
       next.active = true;
@@ -857,8 +894,19 @@ export function classifyUserInput(rawText: string): UserInputClassification {
   const text = rawText.trim();
   const activatesSystem2 = /^\/system2(?:\s|$)/.test(text);
   const lower = text.toLowerCase();
+  const isQuestion = /\?\s*$/.test(text);
 
   const negatedStop = /\b(don't stop|do not stop|never stop|without stopping|premature stop)\b/.test(lower);
+  const negatedExit = /\b(?:don't|do not|never)\s+(?:exit|leave|quit|end|cancel|abort|close|deactivate)\b/.test(lower);
+  const explicitExitDirective =
+    !activatesSystem2 &&
+    !isQuestion &&
+    !negatedExit &&
+    (/^(?:please\s+)?(?:exit|leave|quit|end|finish|terminate|close|deactivate|cancel|abort)\s+(?:the\s+)?(?:system2(?:\s+workflow)?|workflow)(?:\s*(?:$|now\b|here\b|[.!?,]))/.test(
+      lower,
+    ) ||
+      /^(?:please\s+)?(?:exit|leave|quit)\s+system2(?:\s*(?:$|now\b|[.!?,]))/.test(lower));
+
   const leadingStopDirective =
     /^(?:please\s+)?(?:pause|stop|halt|cancel|abort|hold\s+on|hold\s+off|wait\s+here)(?:\s*(?:$|now\b|here\b|for\s+now\b|this\b|the\s+(?:workflow|run|task|tasks|work|execution)\b|[.!?,]))/.test(
       lower,
@@ -872,12 +920,31 @@ export function classifyUserInput(rawText: string): UserInputClassification {
       lower,
     );
 
-  const isExplicitStopOrPause = !negatedStop && (leadingStopDirective || explicitStopClause);
+  const isExplicitExit = explicitExitDirective;
+  const isExplicitStopOrPause = !isExplicitExit && !negatedStop && (leadingStopDirective || explicitStopClause);
 
-  const isExplicitResume = /\b(resume|continue|proceed|keep going|unpause)\b/.test(lower);
+  const negatedResume =
+    /\b(?:don't|do not|never|not|without)\s+(?:resume|continue|proceed|keep\s+going|unpause)\b/.test(lower);
+  const leadingResumeDirective =
+    /^(?:please\s+)?(?:ok(?:ay)?[,\s]+)?(?:resume|continue|proceed|keep\s+going|unpause)(?:\s+(?:now|here|please|(?:with\s+)?(?:the\s+)?(?:system2\s+)?(?:workflow|run|plan|tasks?|remaining\s+tasks?|authorized\s+(?:tasks?|work)|execution|work)|through\s+(?:the\s+)?(?:remaining\s+)?(?:tasks?|plan|work)|without\s+stopping)|[.!]?\s*$)/.test(
+      lower,
+    );
+  const explicitResumeClause =
+    /\b(?:resume|unpause)\s+(?:the\s+)?(?:system2\s+)?(?:workflow|run|plan|execution|tasks?)\b/.test(lower) ||
+    /\b(?:continue|proceed\s+with)\s+(?:the\s+)?(?:system2\s+)?(?:workflow|plan|remaining\s+tasks?|authorized\s+(?:tasks?|work)|execution)\b/.test(
+      lower,
+    );
+  const isExplicitResume =
+    !activatesSystem2 &&
+    !isExplicitExit &&
+    !isExplicitStopOrPause &&
+    !isQuestion &&
+    !negatedResume &&
+    (leadingResumeDirective || explicitResumeClause);
 
   const isStatusRequest =
     !activatesSystem2 &&
+    !isExplicitExit &&
     !isExplicitStopOrPause &&
     (/\b(status|progress|where are we|how is it going|how's it going|what's left|what remains|update me)\b/.test(
       lower,
@@ -888,8 +955,13 @@ export function classifyUserInput(rawText: string): UserInputClassification {
     activatesSystem2,
     isStatusRequest,
     isExplicitStopOrPause,
+    isExplicitExit,
     isExplicitResume,
-    stopReason: isExplicitStopOrPause ? "user_requested_pause" : undefined,
+    stopReason: isExplicitExit
+      ? "user_exited_workflow"
+      : isExplicitStopOrPause
+        ? "user_requested_pause"
+        : undefined,
   };
 }
 
@@ -1146,7 +1218,7 @@ export function evaluateContinuationBoundary(input: BoundaryEvaluationInput): Co
 }
 
 export function buildCompactionContextMessage(state: WorkflowState): string | undefined {
-  if (!state.active || state.status === "inactive") return undefined;
+  if (!isWorkflowOpenForCompactionReminder(state)) return undefined;
   const analysis = analyzeTaskGraph(state);
   const doneIds = state.tasks.filter((t) => t.status === "done").map((t) => t.id);
   const runnableIds = [
@@ -1192,22 +1264,32 @@ export interface SubagentResultInspection {
   completedCount: number;
 }
 
+export function targetsSystem2Specialist(input: unknown, details?: unknown): boolean {
+  const inputRecord = isObjectRecord(input) ? input : {};
+  if (
+    inputRecord.agent === "system2-specialist" ||
+    [inputRecord.tasks, inputRecord.chain].some(
+      (steps) =>
+        Array.isArray(steps) &&
+        steps.some((step) => isObjectRecord(step) && step.agent === "system2-specialist"),
+    )
+  ) {
+    return true;
+  }
+  if (isObjectRecord(details) && Array.isArray(details.results)) {
+    return details.results.some((item) => isObjectRecord(item) && item.agent === "system2-specialist");
+  }
+  return false;
+}
+
 export function inspectSubagentToolResult(
   input: unknown,
   content: unknown,
   details: unknown,
   alreadyError: boolean,
 ): SubagentResultInspection {
-  const inputRecord = isObjectRecord(input) ? input : {};
-  const targetsSpecialist =
-    inputRecord.agent === "system2-specialist" ||
-    [inputRecord.tasks, inputRecord.chain].some(
-      (steps) =>
-        Array.isArray(steps) &&
-        steps.some((step) => isObjectRecord(step) && step.agent === "system2-specialist"),
-    );
-
-  if (alreadyError) {
+  const targetsSpecialist = targetsSystem2Specialist(input, details);
+  if (!targetsSpecialist || alreadyError) {
     return { shouldMarkIncomplete: false, completedCount: 0 };
   }
 
@@ -1218,6 +1300,7 @@ export function inspectSubagentToolResult(
     for (const item of details.results) {
       if (!isObjectRecord(item)) continue;
       const agentName = typeof item.agent === "string" ? item.agent : "subagent";
+      if (agentName !== "system2-specialist") continue;
       const stopReason = typeof item.stopReason === "string" ? item.stopReason : undefined;
       const status = typeof item.status === "string" ? item.status : undefined;
       const exitCode = typeof item.exitCode === "number" ? item.exitCode : null;
@@ -1251,14 +1334,13 @@ export function inspectSubagentToolResult(
         }
         if (assistantText) break;
       }
-      const itemIsSpecialist = agentName === "system2-specialist";
-      if (itemIsSpecialist && !assistantText) {
+      if (!assistantText) {
         issues.push(`Child '${agentName}' returned empty assistant output without completion evidence.`);
         continue;
       }
       completedCount++;
     }
-  } else if (targetsSpecialist) {
+  } else {
     // Compatibility path for separately configured subagent extensions with custom details shape.
     const textBlocks = Array.isArray(content)
       ? content

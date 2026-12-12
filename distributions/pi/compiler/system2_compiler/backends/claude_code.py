@@ -20,10 +20,21 @@ from .base import (
     validate_project_target,
 )
 
-__all__ = ["ClaudeCodeBackend"]
+__all__ = ["ClaudeCodeBackend", "ORCHESTRATOR_RELPATH"]
+
+# Passive System2-owned location for Claude Code's composed workflow.
+ORCHESTRATOR_RELPATH = os.path.join(".system2", "claude-code", "orchestrator.md")
 
 # Overlay-name validation (kebab-case), lifted verbatim from ``composer._KEBAB_RE``.
 _KEBAB_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+
+_AUX_SCOPE_SUFFIX = "Use only during an active System2 workflow or when explicitly requested."
+_AUX_BODY_SCOPE_LINE = (
+    "Use this specialist only during an active System2 workflow or when "
+    "explicitly requested for this bounded role; do not start the full "
+    "System2 workflow on your own."
+)
+_LEGACY_CLAUDE_MARKERS = ("# Claude System2 Persona", "<!-- COMPOSED: system2")
 
 # Backend-owned capability metadata for the lock's degradation report.
 _DESCRIPTOR_PATH = os.path.join(
@@ -102,9 +113,9 @@ def _render_contribution(
         policy = contribution.get("delegation_policy", "")
         local_agent = f".claude/agents/{name}.md"
         policy_text = (
-            "Consider delegating when relevant"
+            "Consider delegating during an active System2 workflow when relevant"
             if policy == "orchestrator_optional"
-            else "Recommended for applicable workflows"
+            else "Recommended during an active System2 workflow when applicable"
         )
         return (
             f"### {name} (from {overlay_name})\n"
@@ -394,7 +405,8 @@ def _insert_overlay_sections(
         out.append("")
         out.append(
             "These agents are not part of the 13-agent pipeline. They are "
-            "available for optional delegation at the orchestrator's discretion."
+            "available for optional delegation during an active System2 "
+            "workflow or when explicitly requested."
         )
         out.append("")
         for overlay_name, contrib, overlay_path in aux_agents:
@@ -680,16 +692,63 @@ def _validate_lock_deletion_targets(
     return overlay_targets, agent_targets
 
 
+def _scope_auxiliary_agent_markdown(text: str) -> str:
+    """Ensure an emitted Claude auxiliary agent is scoped to System2 or explicit requests."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        if "active System2 workflow" in text or "explicitly requested" in text:
+            return text
+        return _AUX_BODY_SCOPE_LINE + "\n\n" + text
+
+    end_idx = None
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            end_idx = idx
+            break
+    if end_idx is None:
+        return text
+
+    fm_lines = list(lines[1:end_idx])
+    for idx, line in enumerate(fm_lines):
+        if not line.startswith("description:"):
+            continue
+        raw_val = line.split(":", 1)[1].strip()
+        if "active system2 workflow" in raw_val.lower() or "explicitly requested" in raw_val.lower():
+            break
+        unquoted = raw_val
+        if len(unquoted) >= 2 and unquoted[0] == unquoted[-1] and unquoted[0] in ("'", '"'):
+            unquoted = unquoted[1:-1]
+        base_desc = unquoted.rstrip()
+        if base_desc and not base_desc.endswith((".", "!", "?")):
+            base_desc += "."
+        scoped = f"{base_desc} {_AUX_SCOPE_SUFFIX}".strip() if base_desc else _AUX_SCOPE_SUFFIX
+        if ": " in scoped or scoped.endswith(":") or scoped.startswith(("'", '"')):
+            fm_lines[idx] = f"description: {json.dumps(scoped)}"
+        else:
+            fm_lines[idx] = f"description: {scoped}"
+        break
+
+    body = "\n".join(lines[end_idx + 1:])
+    if "active system2 workflow" not in body.lower() and "explicitly requested" not in body.lower():
+        stripped_body = body.lstrip("\n")
+        body = "\n" + _AUX_BODY_SCOPE_LINE + ("\n\n" + stripped_body if stripped_body else "")
+
+    result = "\n".join(["---", *fm_lines, "---"]) + body
+    if text.endswith("\n") and not result.endswith("\n"):
+        result += "\n"
+    return result
+
+
 def _write_outputs(
     project_path: str,
-    claude_md: str,
+    orchestrator_md: str,
     lock: dict,
     auxiliary_agents: List[dict],
     pending_content_copies: Optional[List[Tuple[str, str, dict]]] = None,
     overlay_info_for_lock: Optional[List[dict]] = None,
     valid_anchors_by_agent: Optional[Dict[str, List[str]]] = None,
 ) -> List[str]:
-    """Write composed artifacts atomically."""
+    """Write composed artifacts atomically without touching CLAUDE.md or AGENTS.md."""
     if pending_content_copies is None:
         pending_content_copies = []
     if overlay_info_for_lock is None:
@@ -697,22 +756,24 @@ def _write_outputs(
     files_to_write: List[Tuple[str, str]] = []  # (path, content)
     binary_copies: List[Tuple[str, str]] = []  # (src, dst)
 
-    # CLAUDE.md
-    claude_path = os.path.join(project_path, "CLAUDE.md")
-    files_to_write.append((claude_path, claude_md))
+    # Passive composed orchestrator under .system2/claude-code/orchestrator.md
+    orchestrator_path = os.path.join(project_path, ORCHESTRATOR_RELPATH)
+    files_to_write.append((orchestrator_path, orchestrator_md))
 
     # spec/overlay-manifest.lock
     lock_path = os.path.join(project_path, "spec", "overlay-manifest.lock")
     lock_content = json.dumps(lock, indent=2) + "\n"
     files_to_write.append((lock_path, lock_content))
 
-    # Auxiliary agent files
+    # Auxiliary agent files (scoped to active System2 workflows or explicit requests)
     agents_dir = os.path.join(project_path, ".claude", "agents")
     for agent_info in auxiliary_agents:
         agent_name = agent_info["name"]
         src_file = agent_info["source_file"]
         dst_file = os.path.join(agents_dir, f"{agent_name}.md")
-        binary_copies.append((src_file, dst_file))
+        with open(src_file, "r", encoding="utf-8") as fh:
+            scoped_agent = _scope_auxiliary_agent_markdown(fh.read())
+        files_to_write.append((dst_file, scoped_agent))
 
     # Identify stale artifacts from previous composition.
     stale_agents: List[str] = []
@@ -1044,32 +1105,30 @@ def _compute_idempotency(
     return content_fingerprint, composition_timestamp
 
 
-# Lifecycle helpers ported from composer.py
+# Lifecycle helpers
 
-def _read_base_template(init_skill_path: str, fallback_path: str) -> str:
-    """Read the base System2 CLAUDE.md template (lifted ``composer._read_base_template``)."""
-    base_claude_md = ""
-
-    if os.path.isfile(init_skill_path):
-        try:
-            with open(init_skill_path, "r", encoding="utf-8") as fh:
-                skill_content = fh.read()
-            begin = skill_content.find("---BEGIN TEMPLATE---")
-            end = skill_content.find("---END TEMPLATE---")
-            if begin != -1 and end != -1:
-                begin += len("---BEGIN TEMPLATE---\n")
-                base_claude_md = skill_content[begin:end].rstrip("\n") + "\n"
-        except OSError:
-            pass
-
-    if not base_claude_md and os.path.isfile(fallback_path):
-        try:
-            with open(fallback_path, "r", encoding="utf-8") as fh:
-                base_claude_md = fh.read()
-        except OSError:
-            pass
-
-    return base_claude_md
+def _detect_legacy_claude_md(project_path: str) -> Optional[dict]:
+    """Read-only check for legacy System2 persona instructions in project CLAUDE.md."""
+    claude_md_path = os.path.join(project_path, "CLAUDE.md")
+    if not os.path.isfile(claude_md_path):
+        return None
+    try:
+        with open(claude_md_path, "r", encoding="utf-8") as fh:
+            head = fh.read(4096)
+    except (OSError, UnicodeDecodeError):
+        return None
+    if any(marker in head for marker in _LEGACY_CLAUDE_MARKERS):
+        return {
+            "type": "legacy_claude_md",
+            "message": (
+                "CLAUDE.md contains legacy System2 persona instructions that "
+                "still auto-load in every Claude Code session. Review CLAUDE.md "
+                "manually and remove only legacy System2 sections while "
+                "preserving project-specific guidance (System2 will not edit it "
+                "automatically)."
+            ),
+        }
+    return None
 
 
 def _read_manifest(overlay_path: str) -> dict:
@@ -1116,29 +1175,36 @@ def _compute_stale_artifacts(
 
 
 def _drift_check(base_path: str, project_path: str) -> dict:
-    """Read-only drift/status check (lifted verbatim from ``composer.drift_check``)."""
+    """Read-only drift/status check against ``.system2/claude-code/orchestrator.md``."""
     lock_path = os.path.join(project_path, "spec", "overlay-manifest.lock")
-    claude_md_path = os.path.join(project_path, "CLAUDE.md")
+    orchestrator_path = os.path.join(project_path, ORCHESTRATOR_RELPATH)
+    legacy_advisory = _detect_legacy_claude_md(project_path)
 
     if not os.path.isfile(lock_path):
+        details = [{"type": "no_lock", "message": "No lock file found at spec/overlay-manifest.lock"}]
+        if legacy_advisory is not None:
+            details.append(legacy_advisory)
         return {
             "status": "no_lock",
-            "details": [{"type": "no_lock", "message": "No lock file found at spec/overlay-manifest.lock"}],
+            "details": details,
             "system2_version": {"locked": None, "installed": _get_system2_version(base_path)},
             "overlays": [],
-            "claude_md_composed": False,
+            "orchestrator_composed": False,
         }
 
     try:
         with open(lock_path, "r", encoding="utf-8") as fh:
             lock = json.load(fh)
     except (OSError, json.JSONDecodeError) as exc:
+        details = [{"type": "lock_unreadable", "message": f"Cannot read lock file: {exc}"}]
+        if legacy_advisory is not None:
+            details.append(legacy_advisory)
         return {
             "status": "broken",
-            "details": [{"type": "lock_unreadable", "message": f"Cannot read lock file: {exc}"}],
+            "details": details,
             "system2_version": {"locked": None, "installed": _get_system2_version(base_path)},
             "overlays": [],
-            "claude_md_composed": False,
+            "orchestrator_composed": False,
         }
 
     details: List[dict] = []
@@ -1156,22 +1222,26 @@ def _drift_check(base_path: str, project_path: str) -> dict:
             ),
         })
 
-    claude_md_composed = False
-    if os.path.isfile(claude_md_path):
-        try:
-            with open(claude_md_path, "r", encoding="utf-8") as fh:
-                first_line = fh.readline()
-            claude_md_composed = first_line.startswith("<!-- COMPOSED:")
-        except OSError:
-            pass
-    if not claude_md_composed:
-        details.append({
-            "type": "claude_md_not_composed",
-            "message": "CLAUDE.md does not appear to be composed (missing COMPOSED header)",
-        })
-
     any_stale_overlay = False
     any_broken = False
+
+    orchestrator_composed = False
+    if os.path.isfile(orchestrator_path):
+        try:
+            with open(orchestrator_path, "r", encoding="utf-8") as fh:
+                first_line = fh.readline()
+            orchestrator_composed = first_line.startswith("<!-- COMPOSED:")
+        except OSError:
+            pass
+    if not orchestrator_composed:
+        details.append({
+            "type": "orchestrator_not_composed",
+            "message": (
+                ".system2/claude-code/orchestrator.md is missing or does not "
+                "appear to be composed (missing COMPOSED header)"
+            ),
+        })
+        any_broken = True
 
     for ov in lock.get("overlays", []):
         ov_name = ov.get("name", "<unknown>")
@@ -1316,6 +1386,9 @@ def _drift_check(base_path: str, project_path: str) -> dict:
         lock_sources = [ov.get("source_path", "") for ov in lock.get("overlays", [])]
         details.extend(lock_sources_outside_project(lock_sources, project_path))
 
+    if legacy_advisory is not None:
+        details.append(legacy_advisory)
+
     if any_broken:
         status = "broken"
     elif any_stale_overlay:
@@ -1330,7 +1403,7 @@ def _drift_check(base_path: str, project_path: str) -> dict:
         "details": details,
         "system2_version": {"locked": locked_version, "installed": installed_version},
         "overlays": overlay_statuses,
-        "claude_md_composed": claude_md_composed,
+        "orchestrator_composed": orchestrator_composed,
     }
 
 
@@ -1453,7 +1526,7 @@ class ClaudeCodeBackend:
 
         if dry_run:
             files_to_write = [
-                os.path.join(project_path, "CLAUDE.md"),
+                os.path.join(project_path, ORCHESTRATOR_RELPATH),
                 os.path.join(project_path, "spec", "overlay-manifest.lock"),
             ]
             for agent_info in auxiliary_agents:
@@ -1513,7 +1586,7 @@ class ClaudeCodeBackend:
             details=result["details"],
             system2_version=result["system2_version"],
             overlays=result["overlays"],
-            composed=result["claude_md_composed"],
+            composed=result["orchestrator_composed"],
             exit_code=0 if status == "current" else 1,
             validator_available=True,
         )
@@ -1524,6 +1597,8 @@ class ClaudeCodeBackend:
         self, ir: System2Graph, project_path: str, *, dry_run: bool = False
     ) -> List[str]:
         """Re-emit from a recomposed IR (ports the ``--from-lock`` recompose path)."""
+        if dry_run:
+            return self.plan(ir, project_path)
         return self.emit(ir, project_path)
 
     # Uninstall
@@ -1671,29 +1746,20 @@ class ClaudeCodeBackend:
         lock_data: dict,
         dry_run: bool,
     ) -> UninstallResult:
-        """Handle uninstall when zero overlays remain (ports ``_uninstall_last_overlay``)."""
+        """Remove System2-owned composition artifacts when zero overlays remain."""
         overlay_name = overlay_entry["name"]
         overlay_version = overlay_entry.get("version", "unknown")
 
-        # 1. Read base template.
-        init_skill_path = os.path.join(base_path, "skills", "init", "SKILL.md")
-        repo_claude_path = os.path.join(os.path.dirname(base_path), "CLAUDE.md")
-        base_claude_md = _read_base_template(init_skill_path, repo_claude_path)
-
-        if not base_claude_md:
-            return UninstallResult(
-                removed={}, remaining=[], artifacts_removed=[], files_written=[],
-                is_last_overlay=True, injection_warnings=[], preview="",
-                errors=[
-                    f"Cannot read base CLAUDE.md template: checked "
-                    f"{init_skill_path} and {repo_claude_path}"
-                ],
-            )
-
-        # 2. Compute artifacts to remove.
+        # 1. Validate and compute System2-owned artifacts to remove (never CLAUDE.md).
         try:
             artifacts_to_remove = _compute_stale_artifacts(
                 project_path, overlay_name, lock_data
+            )
+            orchestrator_path = validate_project_target(
+                project_path, ".system2/claude-code/orchestrator.md"
+            )
+            lock_path = validate_project_target(
+                project_path, "spec/overlay-manifest.lock"
             )
         except ValueError as exc:
             return UninstallResult(
@@ -1702,46 +1768,31 @@ class ClaudeCodeBackend:
                 errors=[f"Lock file is malformed: {exc}"],
             )
 
-        files_to_write = [os.path.join(project_path, "CLAUDE.md")]
-        files_to_remove = [
-            os.path.join(project_path, "spec", "overlay-manifest.lock")
-        ]
+        if os.path.isfile(orchestrator_path):
+            artifacts_to_remove = [orchestrator_path] + artifacts_to_remove
+        files_to_remove = [lock_path]
 
-        # 3. Dry-run: return preview without writing.
+        # 2. Dry-run: return removal plan without mutating any files.
         if dry_run:
             return UninstallResult(
                 removed={"name": overlay_name, "version": overlay_version},
                 remaining=[],
                 artifacts_removed=artifacts_to_remove,
-                files_written=files_to_write + [
+                files_written=[
                     "(remove) " + f
                     for f in files_to_remove + artifacts_to_remove
                 ],
                 is_last_overlay=True,
                 injection_warnings=[],
-                preview=base_claude_md,
+                preview="",
                 errors=[],
             )
 
-        # 4. Atomic write-and-cleanup.
-        claude_path = os.path.join(project_path, "CLAUDE.md")
-        lock_path = os.path.join(project_path, "spec", "overlay-manifest.lock")
-
+        # 3. Atomic removal with rollback. Never creates or modifies CLAUDE.md.
         backups: List[Tuple[str, str]] = []
         dir_backups: List[Tuple[str, str]] = []
 
         try:
-            # Back up CLAUDE.md.
-            if os.path.exists(claude_path):
-                dir_name = os.path.dirname(claude_path)
-                fd, bak = tempfile.mkstemp(
-                    prefix=".CLAUDE.md.", suffix=".bak", dir=dir_name
-                )
-                os.close(fd)
-                shutil.copy2(claude_path, bak)
-                backups.append((claude_path, bak))
-
-            # Back up lock file.
             if os.path.exists(lock_path):
                 dir_name = os.path.dirname(lock_path)
                 fd, bak = tempfile.mkstemp(
@@ -1753,7 +1804,6 @@ class ClaudeCodeBackend:
                 shutil.copy2(lock_path, bak)
                 backups.append((lock_path, bak))
 
-            # Back up stale artifacts before removal.
             for artifact_path in artifacts_to_remove:
                 if os.path.isdir(artifact_path):
                     parent = os.path.dirname(artifact_path)
@@ -1776,25 +1826,9 @@ class ClaudeCodeBackend:
                     shutil.copy2(artifact_path, bak)
                     backups.append((artifact_path, bak))
 
-            # Write base template to CLAUDE.md via temp + os.replace().
-            dir_name = os.path.dirname(claude_path)
-            fd, tmp_path = tempfile.mkstemp(dir=dir_name, suffix=".tmp")
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                    fh.write(base_claude_md)
-                # Apply the final mode because mkstemp creates files as 0600.
-                os.chmod(tmp_path, _default_file_mode(claude_path))
-                os.replace(tmp_path, claude_path)
-            except Exception:
-                if os.path.exists(tmp_path):
-                    os.unlink(tmp_path)
-                raise
-
-            # Remove lock file.
             if os.path.exists(lock_path):
                 os.unlink(lock_path)
 
-            # Remove stale artifacts.
             for artifact_path in artifacts_to_remove:
                 if os.path.isdir(artifact_path):
                     shutil.rmtree(artifact_path)
@@ -1802,12 +1836,10 @@ class ClaudeCodeBackend:
                     os.unlink(artifact_path)
 
         except Exception:
-            # Rollback: restore all file backups.
             for orig, bak in backups:
                 if os.path.exists(bak):
                     shutil.copy2(bak, orig)
                     os.unlink(bak)
-            # Rollback: restore all directory backups.
             for orig, bak in dir_backups:
                 if os.path.exists(bak):
                     if os.path.exists(orig):
@@ -1815,7 +1847,6 @@ class ClaudeCodeBackend:
                     shutil.move(bak, orig)
             raise
 
-        # Success: clean up backup files.
         for _, bak in backups:
             try:
                 if os.path.exists(bak):
@@ -1829,21 +1860,25 @@ class ClaudeCodeBackend:
             except OSError:
                 pass
 
-        # Remove empty .system2/overlays/ parent directory.
-        overlays_parent = os.path.join(project_path, ".system2", "overlays")
-        try:
-            os.rmdir(overlays_parent)
-        except OSError:
-            pass
+        # Clean up empty System2-owned directories without touching unrelated files.
+        for empty_dir in (
+            os.path.join(project_path, ".system2", "claude-code"),
+            os.path.join(project_path, ".system2", "overlays"),
+            os.path.join(project_path, ".system2"),
+        ):
+            try:
+                os.rmdir(empty_dir)
+            except OSError:
+                pass
 
         return UninstallResult(
             removed={"name": overlay_name, "version": overlay_version},
             remaining=[],
             artifacts_removed=artifacts_to_remove,
-            files_written=[claude_path],
+            files_written=[],
             is_last_overlay=True,
             injection_warnings=[],
-            preview=base_claude_md,
+            preview="",
             errors=[],
         )
 

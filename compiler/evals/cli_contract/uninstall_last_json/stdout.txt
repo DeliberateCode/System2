@@ -8,18 +8,14 @@
       },
       "remaining": [],
       "artifacts_removed": [
+        "<PROJECT>/.system2/claude-code/orchestrator.md",
         "<PROJECT>/.system2/overlays/test-overlay",
         "<PROJECT>/.claude/agents/test-scout.md"
       ]
     },
     "overlays": [],
     "contributions_applied": {},
-    "composed_lines": 267,
-    "files_to_write": [
-      "<PROJECT>/CLAUDE.md"
-    ],
-    "files_written": [
-      "<PROJECT>/CLAUDE.md"
-    ]
+    "files_to_write": [],
+    "files_written": []
   }
 }

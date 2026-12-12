@@ -19,16 +19,16 @@
       "description": "Plugin install command (README quick start)"
     },
     {
-      "id": "readme-init-command",
-      "pattern": "system2:init",
+      "id": "readme-run-command",
+      "pattern": "system2:run",
       "scope": "readme",
-      "description": "Init slash command reference (README quick start)"
+      "description": "Explicit run slash command reference (README quick start)"
     },
     {
-      "id": "readme-force-flag",
-      "pattern": "--force",
+      "id": "readme-composed-orchestrator",
+      "pattern": ".system2/claude-code/orchestrator.md",
       "scope": "doc_set",
-      "description": "Force flag documentation (lives in docs/installation/claude-code.md since the per-harness docs split)"
+      "description": "Passive System2-owned Claude orchestrator path documentation"
     },
     {
       "id": "readme-doctor",

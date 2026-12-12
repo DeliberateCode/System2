@@ -35,9 +35,9 @@
       "additive_overlaps": [],
       "semantic_tensions": []
     },
-    "composed_lines": 308,
+    "composed_lines": 309,
     "files_to_write": [
-      "<PROJECT>/CLAUDE.md",
+      "<PROJECT>/.system2/claude-code/orchestrator.md",
       "<PROJECT>/spec/overlay-manifest.lock",
       "<PROJECT>/.claude/agents/test-scout.md",
       "<PROJECT>/.system2/overlays/test-overlay/ (overlay content)"
@@ -59,7 +59,7 @@
     },
     "files_written": [
       "<PROJECT>/.system2/overlays/test-overlay",
-      "<PROJECT>/CLAUDE.md",
+      "<PROJECT>/.system2/claude-code/orchestrator.md",
       "<PROJECT>/spec/overlay-manifest.lock",
       "<PROJECT>/.claude/agents/test-scout.md"
     ]

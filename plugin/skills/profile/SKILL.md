@@ -1,7 +1,8 @@
 ---
 name: profile
-description: STRICTLY READ-ONLY listing and inspection of saved overlay profiles. Lists every profile by name, or inspects one profile to show its ordered overlay set with resolved names/versions and stale annotations. Makes no changes to anything -- it never composes, never writes project artifacts, and never mutates the profile store. Use when you want to see which profiles exist or what a profile contains.
+description: STRICTLY READ-ONLY listing and inspection of saved overlay profiles. Lists every profile by name, or inspects one profile to show its ordered overlay set with resolved names/versions and stale annotations. Makes no changes and does not start an engineering workflow.
 argument-hint: "list [--profile <name>]"
+disable-model-invocation: true
 ---
 
 # /system2:profile -- Inspect Overlay Profiles (read-only)
@@ -61,7 +62,7 @@ Inspect a single profile's overlay set:
 
 ## Notes
 
-- This namespace is **strictly read-only**. It invokes only the read-only profile reader (`profiles.py --list` / `--inspect`). It has no write step, no mutation step, and never changes the profile store, the project, or any composed artifact.
+- This namespace is **strictly read-only**. It invokes only the read-only profile reader (`profiles.py --list` / `--inspect`). It has no write step, no mutation step, never starts a System2 engineering workflow, and never changes the profile store, the project, or any composed artifact.
 - It never composes anything and never writes project files. Listing or inspecting a profile leaves `~/.system2/profiles.json` and every project artifact untouched.
 - Profiles are stored at `~/.system2/profiles.json`, outside any single project, so the same profile is visible from every project on this machine.
 - Stale entries (an overlay path that is missing or has no valid manifest) are shown with an annotation and never abort the listing; the rest of the profile is still displayed.

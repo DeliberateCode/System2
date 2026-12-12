@@ -1,0 +1,5 @@
+interface:
+  display_name: System2 Profile
+  short_description: Read-only listing and inspection of saved System2 overlay profiles without starting an engineering workflow.
+policy:
+  allow_implicit_invocation: false

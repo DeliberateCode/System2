@@ -28,6 +28,7 @@ _ANCHORFILE = os.path.join(
 )
 _FORBIDDEN_CLAUDE_PATHS = (
     "CLAUDE.md",
+    os.path.join(".system2", "claude-code"),
     os.path.join(".claude", "agents"),
     os.path.join("spec", "overlay-manifest.lock"),
     os.path.join(".system2", "overlays"),
@@ -313,7 +314,11 @@ class TargetNativeCliPlanTest(unittest.TestCase):
             planned = ClaudeCodeBackend().plan(graph, project)
 
             self.assertEqual(_tree_bytes(project), before)
-            self.assertIn(os.path.join(project, "CLAUDE.md"), planned)
+            self.assertIn(
+                os.path.join(project, ".system2", "claude-code", "orchestrator.md"),
+                planned,
+            )
+            self.assertNotIn(os.path.join(project, "CLAUDE.md"), planned)
             self.assertIn(
                 os.path.join(project, "spec", "overlay-manifest.lock"),
                 planned,

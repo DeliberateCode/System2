@@ -1,4 +1,4 @@
-"""CLI-contract goldens: the compiler ``system2`` CLI vs the FROZEN oracle."""
+"""CLI-contract goldens for the ``system2`` CLI."""
 
 import datetime
 import json
@@ -290,7 +290,7 @@ def _cells(doctor_base=BASE):
     ]
 
 
-def _run_oracle_setup(step, project_dir, env):
+def _run_compiler_setup(step, project_dir, env):
     name, argv = step
     if name == "mutate_lock_version":
         lp = os.path.join(project_dir, "spec", "overlay-manifest.lock")
@@ -302,36 +302,18 @@ def _run_oracle_setup(step, project_dir, env):
             fh.write("\n")
         return
     resolved = _resolve_argv(argv, project_dir, env["HOME"])
-    subprocess.run(
-        [sys.executable, oracle.COMPOSER_PATH] + resolved,
-        capture_output=True, text=True, env=env, cwd=os.path.dirname(oracle.COMPOSER_PATH),
+    compiler_argv = ["compile", "--target", "claude-code"] + resolved
+    completed = subprocess.run(
+        [sys.executable, "-c",
+         "import sys; sys.argv=['system2']+sys.argv[1:]; "
+         "from system2_compiler import cli; raise SystemExit(cli.main())"] + compiler_argv,
+        capture_output=True, text=True, env=env, cwd=_PKG_ROOT,
     )
-
-
-def _capture_oracle(cell):
-    """Run a cell against the frozen oracle; return (stdout, stderr, exit_code)."""
-    home = tempfile.mkdtemp(prefix="clic-ohome-")
-    project = tempfile.mkdtemp(prefix="clic-oproj-")
-    env = _hermetic_env(home)
-    try:
-        for step in cell.setup:
-            _run_oracle_setup(step, project, env)
-        argv = _resolve_argv(cell.oracle_argv, project, home)
-        capture_started = time.time()
-        completed = subprocess.run(
-            [sys.executable, oracle.COMPOSER_PATH] + argv,
-            capture_output=True, text=True, env=env,
-            cwd=os.path.dirname(oracle.COMPOSER_PATH),
+    if completed.returncode != 0:
+        raise RuntimeError(
+            f"CLI contract setup failed (exit {completed.returncode}): "
+            f"stdout={completed.stdout!r} stderr={completed.stderr!r}"
         )
-        capture_finished = time.time()
-        stdout, stderr = _normalize_capture(
-            completed.stdout, completed.stderr, project, home,
-            capture_started, capture_finished,
-        )
-        return stdout, stderr, completed.returncode
-    finally:
-        shutil.rmtree(home, ignore_errors=True)
-        shutil.rmtree(project, ignore_errors=True)
 
 
 def _capture_compiler(cell):
@@ -340,9 +322,8 @@ def _capture_compiler(cell):
     project = tempfile.mkdtemp(prefix="clic-cproj-")
     env = _hermetic_env(home)
     try:
-        # Seed the project with the oracle before invoking the compiler CLI.
         for step in cell.setup:
-            _run_oracle_setup(step, project, env)
+            _run_compiler_setup(step, project, env)
         argv = _resolve_argv(cell.compiler_argv, project, home)
         capture_started = time.time()
         completed = subprocess.run(
@@ -352,6 +333,10 @@ def _capture_compiler(cell):
             capture_output=True, text=True, env=env, cwd=_PKG_ROOT,
         )
         capture_finished = time.time()
+        if os.path.exists(os.path.join(project, "CLAUDE.md")):
+            raise AssertionError(
+                f"cell {cell.name!r} unexpectedly created consumer CLAUDE.md"
+            )
         stdout, stderr = _normalize_capture(
             completed.stdout, completed.stderr, project, home,
             capture_started, capture_finished,
@@ -367,13 +352,13 @@ def _cell_dir(cell):
 
 
 def capture_all():
-    """Materialize the frozen-oracle goldens into ``cli_contract/<cell>/`` (capture-only)."""
+    """Materialize the compiler CLI-contract goldens into ``cli_contract/<cell>/``."""
     oracle.verify_pin()
     os.makedirs(CONTRACT_DIR, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="clic-base-") as parent:
         cells = _cells(oracle._historical_base(parent))
         for cell in cells:
-            stdout, stderr, code = _capture_oracle(cell)
+            stdout, stderr, code = _capture_compiler(cell)
             d = _cell_dir(cell)
             os.makedirs(d, exist_ok=True)
             with open(os.path.join(d, "stdout.txt"), "w", encoding="utf-8") as fh:
@@ -407,7 +392,7 @@ def _read_golden(cell):
 
 
 class CliContractTest(unittest.TestCase):
-    """Diff the compiler CLI against the frozen-oracle CLI-contract goldens."""
+    """Diff the compiler CLI against the CLI-contract goldens."""
 
     @classmethod
     def setUpClass(cls):
@@ -418,7 +403,7 @@ class CliContractTest(unittest.TestCase):
                 "`python3 -m evals.test_cli_contract --capture` first"
             )
 
-    def test_compiler_matches_frozen_oracle(self):
+    def test_compiler_matches_contract_goldens(self):
         with tempfile.TemporaryDirectory(prefix="clic-base-") as parent:
             for cell in _cells(oracle._historical_base(parent)):
                 with self.subTest(cell=cell.name):
@@ -497,7 +482,7 @@ class CliContractTest(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     _compare_contract(mutated, actual, cell.name)
 
-    def test_new_capture_inputs_match_frozen_oracle_before_snapshot_capture(self):
+    def test_refusal_and_injection_exit_codes_and_warnings(self):
         names = {
             "compose_io_refusal_json": 3,
             "compose_injection_blocked_json": 4,
@@ -507,12 +492,10 @@ class CliContractTest(unittest.TestCase):
         by_name = {cell.name: cell for cell in _cells()}
         for name, exit_code in names.items():
             with self.subTest(cell=name):
-                oracle_result = _capture_oracle(by_name[name])
                 compiler_result = _capture_compiler(by_name[name])
-                self.assertEqual(oracle_result[2], exit_code, oracle_result)
-                _compare_contract(oracle_result, compiler_result, name)
-        blocked = _capture_oracle(by_name["compose_injection_blocked_json"])
-        acknowledged = _capture_oracle(by_name["compose_injection_acknowledged_json"])
+                self.assertEqual(compiler_result[2], exit_code, compiler_result)
+        blocked = _capture_compiler(by_name["compose_injection_blocked_json"])
+        acknowledged = _capture_compiler(by_name["compose_injection_acknowledged_json"])
         self.assertIn("WARNING:", blocked[1])
         self.assertIn("WARNING:", acknowledged[1])
         self.assertEqual(blocked[2], 4)

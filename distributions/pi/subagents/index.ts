@@ -27,12 +27,14 @@ import {
   COMPACTION_REMINDER_TYPE,
   computeMaterialProgressFingerprint,
   CONTINUATION_MESSAGE_TYPE,
-  createInactiveState,
+  createActivatedState,
   evaluateContinuationBoundary,
   extractTerminalAssistantMetadata,
   inspectSubagentToolResult,
+  isWorkflowOpenForCompactionReminder,
   reconstructWorkflowStateFromBranch,
   SETTLEMENT_DIAGNOSTIC_ENTRY_TYPE,
+  targetsSystem2Specialist,
   WORKFLOW_STATE_ENTRY_TYPE,
   type BranchEntryLike,
   type MaterialProgressSignals,
@@ -97,7 +99,9 @@ function countBranchToolSignals(branchEntries: readonly BranchEntryLike[]): Mate
     if (!msg || msg.role !== "toolResult" || msg.isError === true) continue;
     const toolName = typeof msg.toolName === "string" ? msg.toolName : "";
     if (toolName === "subagent") {
-      completedSpecialistCalls++;
+      if (targetsSystem2Specialist({}, msg.details)) {
+        completedSpecialistCalls++;
+      }
     } else if (ACTION_TOOL_NAMES.has(toolName)) {
       successfulActionToolCalls++;
     }
@@ -197,6 +201,7 @@ export default function (pi: ExtensionAPI) {
   let sessionGeneration = 0;
   let isShutDown = false;
   let bundledSubagentRegistered = false;
+  let pendingSystem2Activation: { generation: number; objective: string } | null = null;
   let runStartTaskFingerprint = "";
   let runHadActionToolSuccess = false;
   let runStartCompletedSpecialists = 0;
@@ -400,6 +405,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_start", async (_event, ctx) => {
     sessionGeneration++;
     isShutDown = false;
+    pendingSystem2Activation = null;
     runStartTaskFingerprint = "";
     runHadActionToolSuccess = false;
     runTerminalAssistant = undefined;
@@ -415,6 +421,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("session_tree", async () => {
     sessionGeneration++;
+    pendingSystem2Activation = null;
     runStartTaskFingerprint = "";
     runHadActionToolSuccess = false;
     runTerminalAssistant = undefined;
@@ -423,17 +430,38 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_shutdown", async () => {
     sessionGeneration++;
     isShutDown = true;
+    pendingSystem2Activation = null;
     runStartTaskFingerprint = "";
     runHadActionToolSuccess = false;
     runTerminalAssistant = undefined;
   });
 
   pi.on("input", async (event, ctx) => {
+    pendingSystem2Activation = null;
     if (isShutDown || isSpecialistContext(ctx)) return;
     const classified = classifyUserInput(event.text);
+
+    if (classified.activatesSystem2 && event.source !== "extension") {
+      const rawObjective =
+        event.text.trim().replace(/^\/system2(?:\s+|$)/, "").trim().split("\n")[0].trim().slice(0, 160) ||
+        "System2 workflow";
+      pendingSystem2Activation = { generation: sessionGeneration, objective: rawObjective };
+      return;
+    }
+
     const branch = getBranchEntries(ctx);
     const { state } = reconstructWorkflowStateFromBranch(branch);
     const nowIso = new Date().toISOString();
+
+    if (state.active && classified.isExplicitExit) {
+      const exited = cloneWorkflowState(state);
+      exited.active = false;
+      exited.status = "inactive";
+      exited.pauseReason = "user_exited_workflow";
+      exited.updatedAt = nowIso;
+      pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, exited);
+      return;
+    }
 
     if (state.active && state.status === "executing" && classified.isExplicitStopOrPause) {
       const paused = cloneWorkflowState(state);
@@ -462,33 +490,31 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("before_agent_start", async (event, ctx) => {
+    const activation = pendingSystem2Activation;
+    pendingSystem2Activation = null;
     if (isShutDown || isSpecialistContext(ctx)) return;
     const branch = getBranchEntries(ctx);
     const { state, latestCompactionIndex, latestContextReminderIndex } = reconstructWorkflowStateFromBranch(branch);
 
-    const startsFreshObjective =
-      !state.active ||
-      state.status === "inactive" ||
-      state.status === "completed" ||
-      state.status === "ready_for_gate5" ||
-      state.status === "stalled";
-
-    if (startsFreshObjective && event.prompt.includes("# System2 orchestrator (Pi)")) {
+    if (
+      activation !== null &&
+      activation.generation === sessionGeneration &&
+      event.prompt.includes("# System2 orchestrator (Pi)")
+    ) {
       const nowIso = new Date().toISOString();
-      const objective = extractObjectiveFromSystem2Prompt(event.prompt);
-      const initial: WorkflowState = {
-        ...createInactiveState(nowIso),
-        active: true,
-        objectiveId: `s2-${Date.now().toString(36)}`,
-        objective,
-        status: "awaiting_approval",
-        updatedAt: nowIso,
-      };
+      const extracted = extractObjectiveFromSystem2Prompt(event.prompt);
+      const objective =
+        extracted !== "System2 workflow" ? extracted : activation.objective || "System2 workflow";
+      const initial: WorkflowState = createActivatedState(objective, nowIso);
       pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, initial);
       return;
     }
 
-    if (state.active && latestCompactionIndex >= 0 && latestCompactionIndex > latestContextReminderIndex) {
+    if (
+      isWorkflowOpenForCompactionReminder(state) &&
+      latestCompactionIndex >= 0 &&
+      latestCompactionIndex > latestContextReminderIndex
+    ) {
       const reminder = buildCompactionContextMessage(state);
       if (reminder) {
         return {
@@ -548,6 +574,9 @@ export default function (pi: ExtensionAPI) {
   pi.on("tool_result", (event, ctx) => {
     if (isShutDown) return;
     if (event.toolName === "subagent") {
+      if (!targetsSystem2Specialist(event.input, event.details)) {
+        return;
+      }
       const inspection = inspectSubagentToolResult(event.input, event.content, event.details, event.isError);
       if (inspection.shouldMarkIncomplete && inspection.warningText) {
         const existingContent = Array.isArray(event.content) ? event.content : [];
@@ -578,8 +607,14 @@ export default function (pi: ExtensionAPI) {
       ...(event.entries as unknown as BranchEntryLike[]),
     ]);
 
-    // Keep ordinary conversations and specialist-only runs completely untouched.
-    if (specialist || !state.active || state.status === "inactive") {
+    // Keep ordinary conversations, specialist-only runs, and ended/cancelled workflows untouched.
+    if (
+      specialist ||
+      !state.active ||
+      state.status === "inactive" ||
+      state.status === "completed" ||
+      (state.status === "paused" && state.pauseReason === "user_cancelled")
+    ) {
       return;
     }
 

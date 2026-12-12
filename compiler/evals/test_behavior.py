@@ -73,41 +73,22 @@ class PathSafetyTest(unittest.TestCase):
             shutil.rmtree(sibling, ignore_errors=True)
 
 
-class ConflictRefusalParityTest(unittest.TestCase):
-    """known-conflict refusal message byte-matches the oracle."""
+class ConflictRefusalTest(unittest.TestCase):
+    """known-conflict overlays are refused cleanly without writing."""
 
-    def test_conflict_refusal_message_matches_oracle(self):
+    def test_conflict_refusal_reports_structural_conflict(self):
         proj = _mktemp("compose-conflict-")
         try:
             result = ir.compose(_BASE, [_CONFLICT_A, _CONFLICT_B], proj)
+            self.assertEqual([], os.listdir(proj), "refusal must not write under project")
         finally:
             shutil.rmtree(proj, ignore_errors=True)
 
         self.assertIsNone(result.graph, "known conflict must produce no graph")
         self.assertTrue(result.errors, "known conflict must produce errors")
-
-        oracle_proj = _mktemp("oracle-conflict-")
-        run = oracle.invoke_oracle(_BASE, [_CONFLICT_A, _CONFLICT_B], oracle_proj)
-        try:
-            self.assertNotEqual(
-                0, run.exit_code, "oracle must refuse the known-conflict pair"
-            )
-            doc = json.loads(run.stdout)
-            oracle_errors = doc.get("errors", [])
-            self.assertTrue(oracle_errors, "oracle refusal must carry errors")
-            # Byte-for-byte parity on the structural-conflict message.
-            self.assertEqual(
-                oracle_errors[0],
-                result.errors[0],
-                msg=(
-                    "compose refusal message must byte-match the oracle's:\n"
-                    f"  oracle : {oracle_errors[0]!r}\n"
-                    f"  compose: {result.errors[0]!r}"
-                ),
-            )
-        finally:
-            oracle.cleanup_run(run)
-            shutil.rmtree(oracle_proj, ignore_errors=True)
+        self.assertIn("Structural conflict", result.errors[0])
+        self.assertIn("conflict-a", result.errors[0])
+        self.assertIn("conflict-b", result.errors[0])
 
 
 class DeclarationSingletonTest(unittest.TestCase):
@@ -161,7 +142,11 @@ class DryRunTest(unittest.TestCase):
         try:
             result = ir.compose(_BASE, [_TEST_OVERLAY], proj, dry_run=True)
             joined = "\n".join(result.files_to_write)
-            self.assertIn(os.path.join(proj, "CLAUDE.md"), result.files_to_write)
+            self.assertIn(
+                os.path.join(proj, ".system2", "claude-code", "orchestrator.md"),
+                result.files_to_write,
+            )
+            self.assertNotIn(os.path.join(proj, "CLAUDE.md"), result.files_to_write)
             self.assertIn(
                 os.path.join(proj, "spec", "overlay-manifest.lock"),
                 result.files_to_write,
@@ -177,16 +162,20 @@ class AtomicWriteRestoreTest(unittest.TestCase):
     def _seed_project(self):
         proj = _mktemp("atomic-")
         os.makedirs(os.path.join(proj, "spec"), exist_ok=True)
-        claude = os.path.join(proj, "CLAUDE.md")
+        os.makedirs(os.path.join(proj, ".system2", "claude-code"), exist_ok=True)
+        orchestrator = os.path.join(proj, ".system2", "claude-code", "orchestrator.md")
+        consumer_claude = os.path.join(proj, "CLAUDE.md")
         lock = os.path.join(proj, "spec", "overlay-manifest.lock")
-        with open(claude, "w", encoding="utf-8") as fh:
-            fh.write("PRE-EXISTING CLAUDE\n")
+        with open(orchestrator, "w", encoding="utf-8") as fh:
+            fh.write("PRE-EXISTING ORCHESTRATOR\n")
+        with open(consumer_claude, "w", encoding="utf-8") as fh:
+            fh.write("PRE-EXISTING CONSUMER CLAUDE\n")
         with open(lock, "w", encoding="utf-8") as fh:
             fh.write("PRE-EXISTING LOCK\n")
-        return proj, claude, lock
+        return proj, orchestrator, consumer_claude, lock
 
     def test_failure_mid_write_restores_backups_no_leftovers(self):
-        proj, claude, lock = self._seed_project()
+        proj, orchestrator, consumer_claude, lock = self._seed_project()
         result = ir.compose(_BASE, [_TEST_OVERLAY], proj)
         self.assertIsNotNone(result.graph)
 
@@ -206,11 +195,17 @@ class AtomicWriteRestoreTest(unittest.TestCase):
             cc.shutil.copy2 = original_copy2
 
         # Pre-existing files must be restored byte-for-byte.
-        with open(claude, "r", encoding="utf-8") as fh:
+        with open(orchestrator, "r", encoding="utf-8") as fh:
             self.assertEqual(
-                "PRE-EXISTING CLAUDE\n",
+                "PRE-EXISTING ORCHESTRATOR\n",
                 fh.read(),
-                msg="CLAUDE.md was not restored after the write failure",
+                msg="orchestrator.md was not restored after the write failure",
+            )
+        with open(consumer_claude, "r", encoding="utf-8") as fh:
+            self.assertEqual(
+                "PRE-EXISTING CONSUMER CLAUDE\n",
+                fh.read(),
+                msg="consumer CLAUDE.md must remain untouched",
             )
         with open(lock, "r", encoding="utf-8") as fh:
             self.assertEqual(
@@ -230,13 +225,18 @@ class AtomicWriteRestoreTest(unittest.TestCase):
 
     def test_successful_emit_writes_artifacts(self):
         # Positive control: without an injected failure, emit produces the
-        # CLAUDE.md and lock (so the failure test's restore is meaningful).
+        # composed orchestrator and lock without touching consumer CLAUDE.md.
         proj = _mktemp("atomic-ok-")
         try:
             result = ir.compose(_BASE, [_TEST_OVERLAY], proj)
             written = ClaudeCodeBackend().emit(result.graph, proj)
             self.assertTrue(written)
-            self.assertTrue(os.path.isfile(os.path.join(proj, "CLAUDE.md")))
+            self.assertTrue(
+                os.path.isfile(
+                    os.path.join(proj, ".system2", "claude-code", "orchestrator.md")
+                )
+            )
+            self.assertFalse(os.path.exists(os.path.join(proj, "CLAUDE.md")))
             self.assertTrue(
                 os.path.isfile(os.path.join(proj, "spec", "overlay-manifest.lock"))
             )

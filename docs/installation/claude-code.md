@@ -1,6 +1,6 @@
 # Installation and Updating (Claude Code)
 
-System2 is available as a Claude Code plugin. It installs the orchestrator, 13 specialist roles, workflow skills, and supporting hooks.
+System2 is available as a Claude Code plugin. It installs the explicit orchestrator command (`/system2:run`), 13 specialist roles, workflow skills, and supporting hooks without creating or modifying your repository's `CLAUDE.md` or `AGENTS.md`.
 
 ## Install
 
@@ -11,35 +11,57 @@ Have `python3` available for System2's hooks and overlay commands. In Claude Cod
 /plugin install system2@system2-marketplace
 ```
 
-Restart Claude Code, open your project, and initialize the workflow:
-
-```text
-/system2:init
-```
-
-This writes the System2 orchestrator instructions to `CLAUDE.md`. If the project already has that file and you intend to replace it, use:
-
-```text
-/system2:init --force
-```
-
-Restart Claude Code after initialization so the project instructions are loaded.
+Restart Claude Code. No per-project initialization command is required: System2 does not write `CLAUDE.md` or `AGENTS.md`.
 
 ## Run
 
-Give the orchestrator your task in the project conversation. For an existing System2 project, ask it to read the current `spec/` files and diff, then continue the next unfinished task.
+Open your project and invoke System2 explicitly for the task you want orchestrated:
 
-Use `/system2:doctor` for a read-only summary of the current workflow and overlay state.
+```text
+/system2:run <your task>
+```
+
+- Ordinary conversations in the same repository remain outside System2 even when `spec/`, `spec/overlay-manifest.lock`, a saved profile, or earlier workflow evidence exists.
+- Existing project instruction files (`CLAUDE.md`, `AGENTS.md`, `.claude/rules/`) remain readable under Claude Code's normal instruction hierarchy.
+- `/system2:run` uses the base workflow by default, or loads the validated project composition from `.system2/claude-code/orchestrator.md` when `spec/overlay-manifest.lock` is present and current.
+- To continue an existing System2 project, run `/system2:run` and ask it to read the current `spec/` files and diff, then continue the next unfinished task.
+- Directly requesting a System2 specialist performs only that bounded assignment without starting the full workflow.
+- Use `/system2:doctor` for a read-only summary of overlay drift, bundle integrity, and legacy `CLAUDE.md` checks. Doctor, profile, and compose commands do not start an engineering workflow.
+
+### Ending a workflow
+
+Completion (after Gate 5 approval or completion of bounded work), cancellation, or an explicit user exit stops System2 workflow obligations while preserving `spec/` artifacts, approvals, and verification evidence. Waiting at an approval gate (including Gate 5) is not completion.
+
+Ending a workflow does not erase instructions already present in conversation history. Start a fresh conversation when you want clean context separation.
 
 ## Runtime boundary
 
-Claude Code runs System2 specialist roles as native subagents. The plugin also supplies hooks and role-specific write restrictions, while Claude Code's permissions and user configuration remain authoritative.
+Claude Code runs System2 specialist roles as native subagents. The plugin also supplies hooks and role-specific write restrictions, while Claude Code's permissions and user configuration remain authoritative. System2 does not routinely edit `.claude/settings.json` or `.claude/rules/`; any recommended host changes are reported for a separate user decision.
 
 Pause any other agent before allowing Claude Code to edit the same checkout.
 
 ## Optional overlays and profiles
 
-Claude Code exposes `/system2:compose` and `/system2:profile` for optional workflow extensions. See [Overlays and profiles](../overlays/claude-code.md).
+Claude Code exposes `/system2:compose` and `/system2:profile` for optional workflow extensions. Composed Claude workflows are written to passive System2-owned storage at `.system2/claude-code/orchestrator.md` rather than `CLAUDE.md`. See [Overlays and profiles](../overlays/claude-code.md).
+
+## Migrating from earlier releases that wrote `CLAUDE.md`
+
+`/system2:init` (including `--force`) is retired and no longer writes or overwrites `CLAUDE.md`.
+
+**Important limitation:** updating the System2 plugin does **not** neutralize a System2 persona that was already written into a repository's `CLAUDE.md` (or `AGENTS.md`) by an earlier release. Because Claude Code automatically loads `CLAUDE.md` at session start, a legacy System2 persona left there will continue to apply to every session until you remove it manually. System2 will not automatically edit, delete, move, or restore your `CLAUDE.md` or `AGENTS.md`.
+
+To migrate an existing repository safely:
+
+1. Run read-only `/system2:doctor` in the repository. It checks whether `CLAUDE.md` contains legacy System2 persona markers (`# Claude System2 Persona` or `<!-- COMPOSED: system2`) without modifying any files.
+2. Open `CLAUDE.md` (and `AGENTS.md` if you synced it earlier) and review it manually:
+   - Keep all project-specific build/test commands, architecture notes, conventions, and team rules.
+   - Remove only the legacy System2 orchestrator persona sections (`# Claude System2 Persona`, `## Operating principles`, `## Session Bootstrap`, `## Delegation map`, `## Gate checklist`, `## Delegation contract`, `## Post-Execution Workflow`, `## Maintenance / Regression Loop`, `## Shared Quality Policy`, `## Specification Audit`, and any `<!-- COMPOSED: system2 ... -->` header or overlay-contributed sections).
+   - If `CLAUDE.md` contained *only* the legacy System2 persona and no project-specific content, you may delete the file yourself.
+3. If the repository uses overlays, refresh the composition into `.system2/claude-code/orchestrator.md` with:
+   ```text
+   /system2:compose --from-lock
+   ```
+   Review the dry-run preview before approving. Your `spec/` artifacts, approvals, and verification evidence are preserved for deliberate resumption via `/system2:run`.
 
 ## Update
 
@@ -49,7 +71,7 @@ Claude Code handles installed plugin updates. Check installation status with:
 /plugin list
 ```
 
-After an update, use `/system2:doctor` if the project uses overlays. If it reports drift, refresh the composition with:
+After an update, use `/system2:doctor` if the project uses overlays or may still have a legacy System2 `CLAUDE.md`. If doctor reports drift, refresh the composition with:
 
 ```text
 /system2:compose --from-lock
@@ -63,4 +85,4 @@ Uninstall the plugin with Claude Code's plugin manager:
 /plugin uninstall system2@system2-marketplace
 ```
 
-You may also remove the `system2-marketplace` marketplace after uninstalling the plugin. Existing project specs and `CLAUDE.md` remain project files and are not deleted automatically.
+You may also remove the `system2-marketplace` marketplace after uninstalling the plugin. Existing project specs, `CLAUDE.md`, and `AGENTS.md` remain project files and are not deleted automatically.

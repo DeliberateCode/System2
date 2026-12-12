@@ -20,7 +20,7 @@ An orchestrator drives the workflow and delegates specialist work to subagents. 
 
 | Role | Responsibility |
 |------|----------------|
-| `repo-governor` | Survey repository structure and establish governance constraints |
+| `repo-governor` | Discover and report repository commands, topology, conventions, and host-configuration recommendations (read-only on host instruction and settings files) |
 | `spec-coordinator` | Draft `spec/context.md` |
 | `requirements-engineer` | Write testable requirements in `spec/requirements.md` |
 | `design-architect` | Produce `spec/design.md` |
@@ -66,12 +66,12 @@ These files form the contract between planning, implementation, and verification
 
 ## Choose a harness
 
-All three harnesses are supported ways to run System2. Choose the one that fits your existing tools and preferred interaction model.
+All three harnesses are supported ways to run System2. System2 is explicitly opt-in on every harness: installing it makes its commands available without creating or modifying your repository's `CLAUDE.md` or `AGENTS.md`, and ordinary conversations in the same repository stay outside System2.
 
 | Harness | Start command | Role execution | Host authority |
 |---------|---------------|----------------|----------------|
-| **Claude Code** | `/system2:init` | Native subagents | Claude Code permissions and plugin hooks |
-| **Codex** | `$system2:system2` | Native subagent threads | Codex sandbox, approvals, and tools |
+| **Claude Code** | `/system2:run <task>` | Native subagents | Claude Code permissions and plugin hooks |
+| **Codex** | `$system2:system2 <task>` | Native subagent threads | Codex sandbox, approvals, and tools |
 | **Pi** | `/system2 <task>` | Separate Pi processes via the official subagent extension | Pi tools, project trust, and configuration |
 
 Codex and Pi give specialists separate context, but System2's workflow and approval rules are instructions, not programmatic checks.
@@ -85,7 +85,7 @@ In Claude Code, install the plugin:
 /plugin install system2@system2-marketplace
 ```
 
-Restart Claude Code, open your project, and run `/system2:init` once for that project. Restart again to load the instructions, then describe your task. Have `python3` available for hooks and overlay commands. See [Claude Code installation](docs/installation/claude-code.md).
+Restart Claude Code, open your project, and start a workflow explicitly with `/system2:run <your task>`. Installing System2 does not write `CLAUDE.md` or `AGENTS.md` (`/system2:init` is retired). Have `python3` available for hooks and overlay commands. See [Claude Code installation](docs/installation/claude-code.md) for setup and migration from earlier releases that wrote `CLAUDE.md`.
 
 ### Codex
 
@@ -110,17 +110,21 @@ If you used the earlier branch previews, follow the migration steps for [Codex h
 
 ## Using System2
 
-Start with a concrete engineering request:
+Invoke System2 explicitly with a concrete engineering request (for example `/system2:run ...` in Claude Code, `$system2:system2 ...` in Codex, or `/system2 ...` in Pi):
 
 ```text
-Build email-and-password authentication with account lockout and audit logging.
+/system2:run Build email-and-password authentication with account lockout and audit logging.
 ```
 
-The orchestrator checks existing `spec/` artifacts, clarifies scope, and proposes the next gate. The parent reviews each specialist's output and asks for approval before advancing; the executor starts only after the task plan is approved (or you explicitly waive that gate).
+Ordinary conversations in the same repository remain outside System2 even when `spec/`, a composition lock, a saved profile, or prior workflow evidence exists. Doctor, profile, and compose commands inspect or configure System2 without starting an engineering workflow.
 
-To continue an existing System2 project, including when switching harnesses, use the same checkout. Start that harness's orchestrator and ask it to resume from the current specs, recorded approvals, and diff. If approval for the current version of an artifact can't be established, confirm it again. The post-execution log and regression ledger carry verification and corrective-work evidence across sessions.
+The orchestrator checks existing `spec/` artifacts when invoked, clarifies scope, and proposes the next gate. The parent reviews each specialist's output and asks for approval before advancing; the executor starts only after the task plan is approved (or you explicitly waive that gate).
 
-You can also request a specialist role directly:
+When a workflow completes (after Gate 5 approval or completion of bounded work), is cancelled, or you explicitly exit it, System2 stops workflow-specific obligations and runtime intervention while preserving `spec/` artifacts, approvals, and verification evidence. Waiting at an approval gate (including Gate 5) is not completion. Ending a workflow does not erase instructions already present in chat history; start a fresh conversation when you want clean context separation.
+
+To continue an existing System2 project, including when switching harnesses, use the same checkout. Explicitly invoke that harness's orchestrator and ask it to resume from the current specs, recorded approvals, and diff. If approval for the current version of an artifact can't be established, confirm it again. The post-execution log and regression ledger carry verification and corrective-work evidence across sessions.
+
+You can also request a specialist role directly to perform a bounded assignment without starting the full System2 workflow:
 
 ```text
 Use the spec-coordinator to draft the context for a caching feature.

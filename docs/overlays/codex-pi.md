@@ -21,7 +21,7 @@ A write request starts with a read-only preview. Review the planned changes, war
 
 After applying, start a new conversation and use the normal `$system2:system2` or `/system2 <task>` command. It checks the composition and uses its orchestrator and specialist guidance instead of the installed defaults. It reports missing or stale guidance rather than silently dropping the rules. Removing the last overlay returns that channel to the base workflow.
 
-The compiler keeps each channel's files under `.system2/codex/` or `.system2/pi/`. It does not change `CLAUDE.md`, the specs, or host settings. The locks contain machine-local source paths; do not rely on another user having the same checkout paths. Only use overlays and projects you trust. Host tool, hook, MCP, and permission declarations are deferred, not installed.
+The compiler keeps each channel's files under `.system2/codex/` or `.system2/pi/`. It does not change `CLAUDE.md`, `AGENTS.md`, the specs, or host settings, and composing or inspecting overlays/profiles does not start an engineering workflow. The locks contain machine-local source paths; do not rely on another user having the same checkout paths. Only use overlays and projects you trust. Host tool, hook, MCP, and permission declarations are deferred, not installed.
 
 ## Save and manage profiles
 

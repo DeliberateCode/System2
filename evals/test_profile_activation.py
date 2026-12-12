@@ -186,7 +186,7 @@ def _compose_and_write(project_dir, overlay_paths, base_path=_BASE_PATH):
     assert result["errors"] == [], f"compose() returned errors: {result['errors']}"
     composer._write_outputs(
         project_dir,
-        result["claude_md"],
+        result["composed_orchestrator"],
         result["lock"],
         result["auxiliary_agents"],
         pending_content_copies=result.get("pending_content_copies", []),
@@ -200,7 +200,7 @@ def _write_result(project_dir, result):
     """Write a compose-shaped result dict to *project_dir*."""
     composer._write_outputs(
         project_dir,
-        result["claude_md"],
+        result["composed_orchestrator"],
         result["lock"],
         result["auxiliary_agents"],
         pending_content_copies=result.get("pending_content_copies", []),
@@ -314,17 +314,19 @@ class TestActivationByteIdentity(unittest.TestCase, _RealStoreGuard):
         # Compose the same ordered paths directly into project B.
         _compose_and_write(self.project_b, ordered)
 
-        # 1. CLAUDE.md byte-identical after ignoring the timestamp line.
-        claude_a = os.path.join(self.project_a, "CLAUDE.md")
-        claude_b = os.path.join(self.project_b, "CLAUDE.md")
-        with open(claude_a) as fh:
+        # 1. Composed orchestrator byte-identical after ignoring the timestamp line; CLAUDE.md absent.
+        orch_a = os.path.join(self.project_a, ".system2", "claude-code", "orchestrator.md")
+        orch_b = os.path.join(self.project_b, ".system2", "claude-code", "orchestrator.md")
+        self.assertFalse(os.path.exists(os.path.join(self.project_a, "CLAUDE.md")))
+        self.assertFalse(os.path.exists(os.path.join(self.project_b, "CLAUDE.md")))
+        with open(orch_a) as fh:
             text_a = fh.read()
-        with open(claude_b) as fh:
+        with open(orch_b) as fh:
             text_b = fh.read()
         self.assertEqual(
             _strip_claude_timestamp(text_a),
             _strip_claude_timestamp(text_b),
-            "CLAUDE.md differs beyond the composed-at timestamp line",
+            "Composed orchestrator differs beyond the composed-at timestamp line",
         )
 
         # 2. Lock byte-identical after excluding composed_at/content_fingerprint.
@@ -677,7 +679,9 @@ class TestMutationActiveSignal(unittest.TestCase, _RealStoreGuard):
         os.makedirs(self.project, exist_ok=True)
         # Compose ov1+ov2 into the project so the lock set is {ov1, ov2}.
         _compose_and_write(self.project, [self.ov1, self.ov2])
-        self.claude_md5 = _md5(os.path.join(self.project, "CLAUDE.md"))
+        self.orch_md5 = _md5(
+            os.path.join(self.project, ".system2", "claude-code", "orchestrator.md")
+        )
         self.lock_md5 = _md5(
             os.path.join(self.project, "spec", "overlay-manifest.lock")
         )
@@ -689,7 +693,8 @@ class TestMutationActiveSignal(unittest.TestCase, _RealStoreGuard):
     def _assert_project_unchanged(self):
         # No mutation ever recomposes the project's artifacts.
         self.assertEqual(
-            self.claude_md5, _md5(os.path.join(self.project, "CLAUDE.md"))
+            self.orch_md5,
+            _md5(os.path.join(self.project, ".system2", "claude-code", "orchestrator.md")),
         )
         self.assertEqual(
             self.lock_md5,

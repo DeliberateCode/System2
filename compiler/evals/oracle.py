@@ -29,7 +29,7 @@ PLUGIN_ROOT = _resolve_plugin_root()
 PLUGIN_REPO_ROOT = os.path.dirname(PLUGIN_ROOT)
 _SCRIPTS_DIR = os.path.join(PLUGIN_ROOT, "scripts")
 
-COMPOSER_PATH = os.path.join(_SCRIPTS_DIR, "composer.py.preflip")
+COMPOSER_PATH = os.path.join(_THIS_DIR, "historical_oracle", "composer.py.preflip")
 PROFILES_PATH = os.path.join(_SCRIPTS_DIR, "profiles.py")
 HOOK_SECURITY_PATH = os.path.join(_SCRIPTS_DIR, "hook_security.py")
 
@@ -64,7 +64,7 @@ def compute_lock() -> dict:
         if not os.path.isfile(path):
             raise FileNotFoundError(f"oracle source not found: {path}")
     return {
-        "path": os.path.relpath(COMPOSER_PATH, PLUGIN_ROOT),
+        "path": os.path.relpath(COMPOSER_PATH, _THIS_DIR),
         "sha256": _sha256(COMPOSER_PATH),
         "profiles_sha256": _sha256(PROFILES_PATH),
         "hook_security_sha256": _sha256(HOOK_SECURITY_PATH),
@@ -100,7 +100,7 @@ def _historical_base(parent: str) -> str:
     source = Path(PLUGIN_ROOT)
     base = Path(parent, "historical-base")
     (base / "skills").mkdir(parents=True)
-    for name in ("agents", "allowlists", "schemas", "skills/init"):
+    for name in ("agents", "allowlists", "schemas", "skills/run", "skills/init"):
         if (source / name).is_dir():
             shutil.copytree(source / name, base / name, ignore=shutil.ignore_patterns(".task-lease.regex"))
     if (source.parent / "CLAUDE.md").is_file():

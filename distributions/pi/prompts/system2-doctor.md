@@ -1,10 +1,10 @@
 ---
-description: Summarize System2 workflow state in the current project.
+description: Read-only summary of System2 workflow and overlay state without starting an engineering workflow.
 ---
 
 # System2 doctor (Pi)
 
-Inspect the current project without editing it or starting a specialist:
+Inspect the current project without editing it or starting a specialist (this read-only inspection never starts an engineering workflow):
 
 1. Check `spec/context.md`, `spec/requirements.md`, `spec/design.md`, and `spec/tasks.md`. Distinguish drafts from artifacts approved in their current form, and separate routine task-status/evidence updates from substantive plan changes.
 2. Check the current diff and, if present, read `spec/post-execution-log.md` and `spec/regression-ledger.md` for unfinished checks, blockers, or corrective work.

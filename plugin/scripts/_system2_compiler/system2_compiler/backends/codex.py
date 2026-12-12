@@ -68,9 +68,22 @@ def _frontmatter(name: str, description: str) -> List[str]:
     return ["---", *yaml.splitlines(), "---", ""]
 
 
+def _openai_yaml(display_name: str, short_description: str) -> str:
+    return _yaml.dump({
+        "interface": {
+            "display_name": display_name,
+            "short_description": short_description,
+        },
+        "policy": {
+            "allow_implicit_invocation": False,
+        },
+    })
+
+
 def _build_orchestrator_skill(ir: System2Graph, workspace: bool) -> str:
     lines = _frontmatter(
-        "system2", "Run the System2 gate workflow and role contracts in Codex."
+        "system2",
+        "Explicitly run the System2 gate workflow and role contracts in Codex when invoked with $system2:system2.",
     )
     lines.extend([
         "# System2 orchestrator (Codex)",
@@ -108,7 +121,8 @@ def _build_orchestrator_skill(ir: System2Graph, workspace: bool) -> str:
 
 def _build_doctor_skill() -> str:
     lines = _frontmatter(
-        "system2-doctor", "Summarize System2 workflow state in the current project."
+        "system2-doctor",
+        "Read-only summary of System2 workflow and overlay state in the current project without starting an engineering workflow.",
     )
     lines.extend([
         "# System2 doctor (Codex)",
@@ -120,13 +134,19 @@ def _build_doctor_skill() -> str:
 
 
 def _build_role_skill(ir: System2Graph, name: str, contract: str) -> str:
-    lines = _frontmatter(f"system2-role-{name}", f"Use the System2 {name} role in Codex.")
+    lines = _frontmatter(
+        f"system2-role-{name}",
+        f"System2 {name} specialist role for Codex. Use only during an active System2 workflow or when explicitly requested for this specialist.",
+    )
     lines.extend([
         f"# System2 role: {name} (Codex)",
         "",
-        f"You are the System2 {name} specialist. Follow the contract below in "
-        "the current session. This skill supplies guidance only; Codex controls "
-        "permissions and approvals.",
+        f"You are the System2 {name} specialist. Use this role only during an "
+        "active System2 workflow handoff or when explicitly requested for this "
+        "specialist. Follow the contract below in the current session, and if "
+        "invoked directly outside an active System2 workflow complete only the "
+        "bounded assignment without starting the full workflow. This skill "
+        "supplies guidance only; Codex controls permissions and approvals.",
         "",
         *render_role_guidance(ir, name, contract),
     ])
@@ -159,21 +179,51 @@ def _planned_files(ir: System2Graph, workspace: bool) -> List[Tuple[str, str]]:
     planned = [("skills/system2/SKILL.md", _build_orchestrator_skill(ir, workspace))]
     if not workspace:
         planned.extend([
+            (
+                "skills/system2/agents/openai.yaml",
+                _openai_yaml("System2", "Explicitly start the System2 engineering workflow."),
+            ),
             (".codex-plugin/plugin.json", json.dumps(_build_manifest(ir.system2_version), indent=2) + "\n"),
             ("skills/system2-doctor/SKILL.md", _build_doctor_skill()),
+            (
+                "skills/system2-doctor/agents/openai.yaml",
+                _openai_yaml("System2 Doctor", "Read-only System2 workflow and overlay status check."),
+            ),
         ])
-        for name, description, profiles in (
-            ("system2-compose", "Preview and manage System2 project overlays and profiles.", False),
-            ("system2-profile", "List or inspect saved System2 overlay profiles.", True),
+        for name, display_name, description, profiles in (
+            (
+                "system2-compose",
+                "System2 Compose",
+                "Preview and manage System2 project overlays and profiles without starting an engineering workflow.",
+                False,
+            ),
+            (
+                "system2-profile",
+                "System2 Profile",
+                "Read-only listing and inspection of saved System2 overlay profiles without starting an engineering workflow.",
+                True,
+            ),
         ):
             lines = _frontmatter(name, description)
             lines.extend([f"# {description}", "", *overlay_commands("codex", profiles=profiles)])
             planned.append((f"skills/{name}/SKILL.md", "\n".join(lines).rstrip() + "\n"))
+            planned.append((
+                f"skills/{name}/agents/openai.yaml",
+                _openai_yaml(display_name, description),
+            ))
     for name, contract in role_contracts(ir):
         planned.append((
             os.path.join("skills", f"system2-role-{name}", "SKILL.md"),
             _build_role_skill(ir, name, contract),
         ))
+        if not workspace:
+            planned.append((
+                os.path.join("skills", f"system2-role-{name}", "agents", "openai.yaml"),
+                _openai_yaml(
+                    f"System2 Role: {name}",
+                    f"Bounded System2 {name} specialist role for explicit handoffs or direct requests.",
+                ),
+            ))
 
     return planned
 

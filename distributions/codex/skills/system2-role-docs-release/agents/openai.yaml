@@ -1,0 +1,5 @@
+interface:
+  display_name: "System2 Role: docs-release"
+  short_description: Bounded System2 docs-release specialist role for explicit handoffs or direct requests.
+policy:
+  allow_implicit_invocation: false

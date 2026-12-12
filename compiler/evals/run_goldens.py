@@ -18,7 +18,7 @@ _REPO_ROOT_BYTES = os.fsencode(os.path.abspath(oracle.PLUGIN_REPO_ROOT))
 _REPO_ROOT_TOKEN = b"<REPO_ROOT>"
 _VALID_MODES = ("byte-identical",)
 _ARTIFACT_CLASSES = (
-    "base-template", "structural", "CLAUDE.md", "agents", "lock",
+    "base-template", "structural", "orchestrator.md", "agents", "lock",
     "overlay-content", "warnings", "refusal", "exit-code",
 )
 _TIMESTAMP_RE = re.compile(rb"<!-- Composed at: ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z) -->")
@@ -117,6 +117,7 @@ def policy_for(policy: dict, artifact_class: str) -> dict:
     return policy["classes"].get(artifact_class, policy["default"])
 
 
+_ORCHESTRATOR_REL = os.path.join(".system2", "claude-code", "orchestrator.md")
 _OVERLAY_CONTENT_PREFIX = os.path.join(".system2", "overlays") + os.sep
 
 
@@ -125,8 +126,8 @@ def _classify(rel_path: str) -> str:
         return "base-template"
     if rel_path == "structural_goldens.json":
         return "structural"
-    if rel_path == "CLAUDE.md":
-        return "CLAUDE.md"
+    if rel_path == _ORCHESTRATOR_REL:
+        return "orchestrator.md"
     if rel_path.startswith(os.path.join(".claude", "agents") + os.sep):
         return "agents"
     if rel_path == os.path.join("spec", "overlay-manifest.lock"):
@@ -525,7 +526,7 @@ def _diff_core(cell_dir: str) -> list:
         return [f"[core] missing base_template.md"]
     current_base = capture._read_base_template().encode("utf-8")
     if _read_bytes(base_snap) != current_base:
-        failures.append("[core] base_template.md: drift vs the live base CLAUDE.md template")
+        failures.append("[core] base_template.md: drift vs the live canonical workflow body")
 
     ref_path = os.path.join(cell_dir, "structural_goldens.json")
     if not os.path.isfile(ref_path):
@@ -557,6 +558,8 @@ def _fresh_timestamp_tree(cell, cell_dir, base, driver):
     try:
         files = _tree_files(project_dir) | {"warnings.txt"}
         failures = _inventory_failures(cell, files)
+        if os.path.exists(os.path.join(project_dir, "CLAUDE.md")):
+            failures.append(f"[fresh:{driver}] unexpected consumer CLAUDE.md written")
         tree = {
             rel: (warnings if rel == "warnings.txt" else _read_bytes(os.path.join(project_dir, rel)))
             for rel in cell.expected_files
@@ -567,10 +570,10 @@ def _fresh_timestamp_tree(cell, cell_dir, base, driver):
         timestamp = lock.get("composed_at", "")
         if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", timestamp):
             failures.append(f"[fresh:{driver}] invalid lock composed_at {timestamp!r}")
-        matches = _TIMESTAMP_RE.findall(tree["CLAUDE.md"])
+        matches = _TIMESTAMP_RE.findall(tree[_ORCHESTRATOR_REL])
         if matches != [timestamp.encode("utf-8")]:
             failures.append(
-                f"[fresh:{driver}] CLAUDE.md and lock timestamps are inconsistent"
+                f"[fresh:{driver}] orchestrator.md and lock timestamps are inconsistent"
             )
         lock_bytes = tree[lock_rel]
         if driver == "compiler":
@@ -578,7 +581,7 @@ def _fresh_timestamp_tree(cell, cell_dir, base, driver):
         tree[lock_rel] = _normalize_produced_lock_paths(lock_bytes, cell).replace(
             timestamp.encode("utf-8"), b"<TS>"
         )
-        tree["CLAUDE.md"] = tree["CLAUDE.md"].replace(
+        tree[_ORCHESTRATOR_REL] = tree[_ORCHESTRATOR_REL].replace(
             timestamp.encode("utf-8"), b"<TS>"
         )
         return tree, failures
@@ -591,10 +594,18 @@ def _fresh_timestamp_tree(cell, cell_dir, base, driver):
 
 
 def _diff_fresh_timestamp_parity(cell, cell_dir, base):
+    """Verify a fresh (unseeded) compiler emit is internally timestamp-consistent and matches the normalized golden."""
     try:
-        expected, failures = _fresh_timestamp_tree(cell, cell_dir, base, "oracle")
-        actual, compiler_failures = _fresh_timestamp_tree(cell, cell_dir, base, "compiler")
-        failures.extend(compiler_failures)
+        actual, failures = _fresh_timestamp_tree(cell, cell_dir, base, "compiler")
+        lock_rel = os.path.join("spec", "overlay-manifest.lock")
+        snap_lock = _read_bytes(os.path.join(cell_dir, lock_rel))
+        snap_ts = json.loads(snap_lock.decode("utf-8")).get("composed_at", "").encode("utf-8")
+        expected = {}
+        for rel in cell.expected_files:
+            raw = _read_bytes(os.path.join(cell_dir, rel))
+            if rel in (lock_rel, _ORCHESTRATOR_REL) and snap_ts:
+                raw = raw.replace(snap_ts, b"<TS>")
+            expected[rel] = raw
         for rel in sorted(set(expected) | set(actual)):
             if rel not in expected:
                 failures.append(f"[fresh] unexpected compiler artifact: {rel}")
@@ -612,7 +623,7 @@ def _diff_fresh_timestamp_parity(cell, cell_dir, base):
 def run_goldens(
     goldens_dir: str = DEFAULT_GOLDENS_DIR,
     policy_path: str = POLICY_PATH,
-    driver: str = "oracle",
+    driver: str = "compiler",
 ) -> list:
     """Run every cell and return the list of failure messages (empty == green)."""
     oracle.verify_pin()
@@ -653,8 +664,8 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--driver",
         choices=["oracle", "compiler"],
-        default="oracle",
-        help="oracle: frozen subprocess cross-check; compiler: in-process compose->emit.",
+        default="compiler",
+        help="compiler: in-process compose->emit (default); oracle: legacy frozen subprocess.",
     )
     args = parser.parse_args(argv)
 

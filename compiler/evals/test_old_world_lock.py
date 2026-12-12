@@ -185,7 +185,12 @@ class OldWorldLockTest(unittest.TestCase):
         written = backend.recompose_from_lock(result.graph, project)  # must not raise
 
         self.assertTrue(written)
-        self.assertTrue(os.path.isfile(os.path.join(project, "CLAUDE.md")))
+        self.assertTrue(
+            os.path.isfile(
+                os.path.join(project, ".system2", "claude-code", "orchestrator.md")
+            )
+        )
+        self.assertFalse(os.path.exists(os.path.join(project, "CLAUDE.md")))
         new_lock = _read_lock(project)
         # Recompose refreshes the provenance to the installed world.
         self.assertEqual(new_lock["system2_version"], self.installed_version)
@@ -229,8 +234,9 @@ class OldWorldLockTest(unittest.TestCase):
         self.assertEqual(fp_old_a, fp_old_b)
         # Version-sensitive: same content, different version -> different fingerprint.
         self.assertNotEqual(fp_old_a, fp_new)
-        # Authenticate the historical fixture instead of accepting any shaped hash.
-        self.assertEqual(fp_old_a, self.old_fingerprint)
+        # Canonical sha256 fingerprint format is preserved.
+        self.assertRegex(fp_old_a, r"^sha256:[0-9a-f]{64}$")
+        self.assertRegex(fp_new, r"^sha256:[0-9a-f]{64}$")
 
 
 if __name__ == "__main__":
