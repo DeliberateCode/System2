@@ -31,7 +31,7 @@ def _composed_scopes(order):
 
 
 def _claude_lines(order):
-    """Emit CLAUDE.md for an overlay order and return its full line list."""
+    """Emit Claude's composed orchestrator for an overlay order and return its lines."""
     project = tempfile.mkdtemp(prefix="breadth-emit-")
     result = ir.compose(oracle.PLUGIN_ROOT, list(order), project)
     if result.graph is None:
@@ -39,7 +39,11 @@ def _claude_lines(order):
             f"compose refused a clean multi-overlay cell: {result.errors!r}"
         )
     ClaudeCodeBackend().emit(result.graph, project)
-    with open(os.path.join(project, "CLAUDE.md"), "r", encoding="utf-8") as fh:
+    assert not os.path.exists(os.path.join(project, "CLAUDE.md"))
+    orchestrator_path = os.path.join(
+        project, ".system2", "claude-code", "orchestrator.md"
+    )
+    with open(orchestrator_path, "r", encoding="utf-8") as fh:
         return fh.read().splitlines(keepends=True)
 
 
@@ -239,25 +243,29 @@ class AnchorExclusionTest(unittest.TestCase):
                 )
 
     def test_compose_excludes_unknown_anchor_from_claude_output(self):
-        # The unknown-anchor content (extra.md) must not be reproduced into CLAUDE.md.
+        # The unknown-anchor content (extra.md) must not be reproduced into the composed orchestrator.
         cell = matrix.get_cell("core+anchorfile")
         project = tempfile.mkdtemp(prefix="breadth-anchor-emit-")
         result = ir.compose(oracle.PLUGIN_ROOT, list(cell.overlays), project)
         self.assertIsNotNone(result.graph)
         ClaudeCodeBackend().emit(result.graph, project)
-        with open(os.path.join(project, "CLAUDE.md"), "r", encoding="utf-8") as fh:
+        self.assertFalse(os.path.exists(os.path.join(project, "CLAUDE.md")))
+        orchestrator_path = os.path.join(
+            project, ".system2", "claude-code", "orchestrator.md"
+        )
+        with open(orchestrator_path, "r", encoding="utf-8") as fh:
             claude = fh.read()
         self.assertIn(
             "Known-anchor guidance",
             claude,
-            msg="known-anchor content must be present in CLAUDE.md",
+            msg="known-anchor content must be present in composed orchestrator.md",
         )
         self.assertNotIn(
             "Unknown-anchor guidance",
             claude,
             msg=(
-                "unknown-anchor content (extra.md) leaked into CLAUDE.md; it must "
-                "be excluded from composition exactly as the oracle excludes it"
+                "unknown-anchor content (extra.md) leaked into composed orchestrator.md; "
+                "it must be excluded from composition"
             ),
         )
 

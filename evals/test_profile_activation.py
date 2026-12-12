@@ -44,35 +44,41 @@ _STORE_DEFAULT_FNS = (
 )
 
 
-def _store_default_index(fn):
+def _store_default_index(fn, default_store_path):
     """Index within fn.__defaults__ that currently equals DEFAULT_STORE_PATH."""
     defaults = fn.__defaults__ or ()
     for i, value in enumerate(defaults):
-        if value == profiles.DEFAULT_STORE_PATH:
+        if value == default_store_path:
             return i
     raise AssertionError(
-        f"{fn.__name__} has no store_path default equal to DEFAULT_STORE_PATH"
+        f"{fn.__name__} has no store_path default equal to {default_store_path!r}"
     )
 
 
 @contextlib.contextmanager
 def _temp_store_defaults(store_path):
-    """Redirect profile operations to a temporary store."""
-    saved = {}
-    for fn_name in _STORE_DEFAULT_FNS:
-        fn = getattr(profiles, fn_name)
-        defaults = fn.__defaults__
-        saved[fn_name] = defaults
-        idx = _store_default_index(fn)
-        new_defaults = (
-            defaults[:idx] + (store_path,) + defaults[idx + 1:]
-        )
-        fn.__defaults__ = new_defaults
+    """Redirect profile operations in both ``profiles`` and the vendored compiler."""
+    target_modules = [profiles]
+    compiler_profiles = getattr(getattr(composer, "_ir", None), "profiles", None)
+    if compiler_profiles is not None and compiler_profiles is not profiles:
+        target_modules.append(compiler_profiles)
+
+    saved = []
+    for mod in target_modules:
+        default_store_path = mod.DEFAULT_STORE_PATH
+        for fn_name in _STORE_DEFAULT_FNS:
+            fn = getattr(mod, fn_name)
+            defaults = fn.__defaults__
+            saved.append((fn, defaults))
+            idx = _store_default_index(fn, default_store_path)
+            fn.__defaults__ = (
+                defaults[:idx] + (store_path,) + defaults[idx + 1:]
+            )
     try:
         yield
     finally:
-        for fn_name, defaults in saved.items():
-            getattr(profiles, fn_name).__defaults__ = defaults
+        for fn, defaults in saved:
+            fn.__defaults__ = defaults
 
 
 # Overlay / project fixtures
@@ -186,7 +192,7 @@ def _compose_and_write(project_dir, overlay_paths, base_path=_BASE_PATH):
     assert result["errors"] == [], f"compose() returned errors: {result['errors']}"
     composer._write_outputs(
         project_dir,
-        result["claude_md"],
+        result["composed_orchestrator"],
         result["lock"],
         result["auxiliary_agents"],
         pending_content_copies=result.get("pending_content_copies", []),
@@ -200,7 +206,7 @@ def _write_result(project_dir, result):
     """Write a compose-shaped result dict to *project_dir*."""
     composer._write_outputs(
         project_dir,
-        result["claude_md"],
+        result["composed_orchestrator"],
         result["lock"],
         result["auxiliary_agents"],
         pending_content_copies=result.get("pending_content_copies", []),
@@ -314,17 +320,19 @@ class TestActivationByteIdentity(unittest.TestCase, _RealStoreGuard):
         # Compose the same ordered paths directly into project B.
         _compose_and_write(self.project_b, ordered)
 
-        # 1. CLAUDE.md byte-identical after ignoring the timestamp line.
-        claude_a = os.path.join(self.project_a, "CLAUDE.md")
-        claude_b = os.path.join(self.project_b, "CLAUDE.md")
-        with open(claude_a) as fh:
+        # 1. Composed orchestrator byte-identical after ignoring the timestamp line; CLAUDE.md absent.
+        orch_a = os.path.join(self.project_a, ".system2", "claude-code", "orchestrator.md")
+        orch_b = os.path.join(self.project_b, ".system2", "claude-code", "orchestrator.md")
+        self.assertFalse(os.path.exists(os.path.join(self.project_a, "CLAUDE.md")))
+        self.assertFalse(os.path.exists(os.path.join(self.project_b, "CLAUDE.md")))
+        with open(orch_a) as fh:
             text_a = fh.read()
-        with open(claude_b) as fh:
+        with open(orch_b) as fh:
             text_b = fh.read()
         self.assertEqual(
             _strip_claude_timestamp(text_a),
             _strip_claude_timestamp(text_b),
-            "CLAUDE.md differs beyond the composed-at timestamp line",
+            "Composed orchestrator differs beyond the composed-at timestamp line",
         )
 
         # 2. Lock byte-identical after excluding composed_at/content_fingerprint.
@@ -677,7 +685,9 @@ class TestMutationActiveSignal(unittest.TestCase, _RealStoreGuard):
         os.makedirs(self.project, exist_ok=True)
         # Compose ov1+ov2 into the project so the lock set is {ov1, ov2}.
         _compose_and_write(self.project, [self.ov1, self.ov2])
-        self.claude_md5 = _md5(os.path.join(self.project, "CLAUDE.md"))
+        self.orch_md5 = _md5(
+            os.path.join(self.project, ".system2", "claude-code", "orchestrator.md")
+        )
         self.lock_md5 = _md5(
             os.path.join(self.project, "spec", "overlay-manifest.lock")
         )
@@ -689,7 +699,8 @@ class TestMutationActiveSignal(unittest.TestCase, _RealStoreGuard):
     def _assert_project_unchanged(self):
         # No mutation ever recomposes the project's artifacts.
         self.assertEqual(
-            self.claude_md5, _md5(os.path.join(self.project, "CLAUDE.md"))
+            self.orch_md5,
+            _md5(os.path.join(self.project, ".system2", "claude-code", "orchestrator.md")),
         )
         self.assertEqual(
             self.lock_md5,

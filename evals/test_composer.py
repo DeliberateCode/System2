@@ -167,17 +167,21 @@ class TestWriteOutputs(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.project_dir, ignore_errors=True)
 
-    def test_writes_claude_md(self):
-        claude_md = "# Test composed CLAUDE.md\n\nContent here.\n"
+    def test_writes_composed_orchestrator_without_touching_host_instructions(self):
+        orchestrator_md = "# Test composed orchestrator\n\nContent here.\n"
         lock = {"composed_at": "2026-01-01T00:00:00Z"}
         files = composer._write_outputs(
-            self.project_dir, claude_md, lock, [], {}
+            self.project_dir, orchestrator_md, lock, [], {}
         )
-        claude_path = os.path.join(self.project_dir, "CLAUDE.md")
-        self.assertIn(claude_path, files)
-        self.assertTrue(os.path.isfile(claude_path))
-        with open(claude_path) as f:
-            self.assertEqual(f.read(), claude_md)
+        orchestrator_path = os.path.join(
+            self.project_dir, ".system2", "claude-code", "orchestrator.md"
+        )
+        self.assertIn(orchestrator_path, files)
+        self.assertTrue(os.path.isfile(orchestrator_path))
+        self.assertFalse(os.path.exists(os.path.join(self.project_dir, "CLAUDE.md")))
+        self.assertFalse(os.path.exists(os.path.join(self.project_dir, "AGENTS.md")))
+        with open(orchestrator_path) as f:
+            self.assertEqual(f.read(), orchestrator_md)
 
     def test_writes_lock_file(self):
         lock = {"composed_at": "2026-01-01T00:00:00Z", "overlays": []}
@@ -217,10 +221,12 @@ class TestWriteOutputs(unittest.TestCase):
     )
     def test_backup_and_restore_on_failure(self):
         """Verify that existing files are restored if a write fails."""
-        # Write an existing CLAUDE.md
-        claude_path = os.path.join(self.project_dir, "CLAUDE.md")
-        original_content = "# Original CLAUDE.md\n"
-        with open(claude_path, "w") as f:
+        orchestrator_path = os.path.join(
+            self.project_dir, ".system2", "claude-code", "orchestrator.md"
+        )
+        os.makedirs(os.path.dirname(orchestrator_path), exist_ok=True)
+        original_content = "# Original composed orchestrator\n"
+        with open(orchestrator_path, "w") as f:
             f.write(original_content)
 
         # Make the spec directory read-only to force a lock file write failure
@@ -232,34 +238,35 @@ class TestWriteOutputs(unittest.TestCase):
             with self.assertRaises(OSError):
                 composer._write_outputs(
                     self.project_dir,
-                    "# New CLAUDE.md",
+                    "# New orchestrator",
                     {"key": "value"},
                     [],
                     {},
                 )
-            # Original CLAUDE.md should be restored
-            with open(claude_path) as f:
+            # Original orchestrator should be restored
+            with open(orchestrator_path) as f:
                 self.assertEqual(f.read(), original_content)
         finally:
             os.chmod(spec_dir, stat.S_IRWXU)
 
     def test_idempotent_output(self):
         """Running _write_outputs twice produces identical files."""
-        claude_md = "# Composed\n"
+        orchestrator_md = "# Composed\n"
         lock = {"composed_at": "2026-01-01T00:00:00Z", "overlays": []}
-        composer._write_outputs(self.project_dir, claude_md, lock, [], {})
-        # Read first output
-        with open(os.path.join(self.project_dir, "CLAUDE.md")) as f:
-            first_claude = f.read()
+        orchestrator_path = os.path.join(
+            self.project_dir, ".system2", "claude-code", "orchestrator.md"
+        )
+        composer._write_outputs(self.project_dir, orchestrator_md, lock, [], {})
+        with open(orchestrator_path) as f:
+            first_orch = f.read()
         with open(os.path.join(self.project_dir, "spec", "overlay-manifest.lock")) as f:
             first_lock = f.read()
-        # Write again
-        composer._write_outputs(self.project_dir, claude_md, lock, [], {})
-        with open(os.path.join(self.project_dir, "CLAUDE.md")) as f:
-            second_claude = f.read()
+        composer._write_outputs(self.project_dir, orchestrator_md, lock, [], {})
+        with open(orchestrator_path) as f:
+            second_orch = f.read()
         with open(os.path.join(self.project_dir, "spec", "overlay-manifest.lock")) as f:
             second_lock = f.read()
-        self.assertEqual(first_claude, second_claude)
+        self.assertEqual(first_orch, second_orch)
         self.assertEqual(first_lock, second_lock)
 
 
@@ -277,7 +284,7 @@ class TestCompose(unittest.TestCase):
             _BASE_PATH, [_FIXTURE_DIR], self.project_dir
         )
         for key in (
-            "claude_md", "lock", "auxiliary_agents",
+            "composed_orchestrator", "lock", "auxiliary_agents",
             "files_to_write", "report", "errors",
         ):
             self.assertIn(key, result, f"Missing key: {key}")
@@ -288,12 +295,12 @@ class TestCompose(unittest.TestCase):
         )
         self.assertEqual(result["errors"], [])
 
-    def test_compose_generates_claude_md(self):
+    def test_compose_generates_composed_orchestrator(self):
         result = composer.compose(
             _BASE_PATH, [_FIXTURE_DIR], self.project_dir
         )
-        self.assertIn("COMPOSED", result["claude_md"])
-        self.assertIn("test-overlay@1.0.0", result["claude_md"])
+        self.assertIn("COMPOSED", result["composed_orchestrator"])
+        self.assertIn("test-overlay@1.0.0", result["composed_orchestrator"])
 
     def test_compose_generates_lock(self):
         result = composer.compose(
@@ -310,7 +317,7 @@ class TestCompose(unittest.TestCase):
         )
         composer._write_outputs(
             self.project_dir,
-            result["claude_md"],
+            result["composed_orchestrator"],
             result["lock"],
             result["auxiliary_agents"],
             pending_content_copies=result.get("pending_content_copies", []),
@@ -365,8 +372,15 @@ class TestCompose(unittest.TestCase):
             _BASE_PATH, [_FIXTURE_DIR], self.project_dir
         )
         self.assertIn("files_to_write", result)
+        self.assertIn(
+            os.path.join(self.project_dir, ".system2", "claude-code", "orchestrator.md"),
+            result["files_to_write"],
+        )
+        self.assertNotIn(
+            os.path.join(self.project_dir, "CLAUDE.md"),
+            result["files_to_write"],
+        )
         file_names = [os.path.basename(f) for f in result["files_to_write"]]
-        self.assertIn("CLAUDE.md", file_names)
         self.assertIn("overlay-manifest.lock", file_names)
 
     def test_compose_validation_errors(self):
@@ -412,6 +426,9 @@ class TestMainWiring(unittest.TestCase):
             f'--dry-run --format json > /dev/null 2>&1'
         )
         self.assertFalse(
+            os.path.isfile(os.path.join(self.project_dir, ".system2", "claude-code", "orchestrator.md"))
+        )
+        self.assertFalse(
             os.path.isfile(os.path.join(self.project_dir, "CLAUDE.md"))
         )
         self.assertFalse(
@@ -421,7 +438,7 @@ class TestMainWiring(unittest.TestCase):
         )
 
     def test_main_write_mode_creates_files(self):
-        """Without --dry-run, files should be written."""
+        """Without --dry-run, files should be written into System2-owned storage."""
         rc = os.system(
             f'python3 "{os.path.join(_SCRIPT_DIR, "composer.py")}" '
             f'--base "{_BASE_PATH}" '
@@ -431,6 +448,9 @@ class TestMainWiring(unittest.TestCase):
         )
         self.assertEqual(rc >> 8, 0)
         self.assertTrue(
+            os.path.isfile(os.path.join(self.project_dir, ".system2", "claude-code", "orchestrator.md"))
+        )
+        self.assertFalse(
             os.path.isfile(os.path.join(self.project_dir, "CLAUDE.md"))
         )
         self.assertTrue(

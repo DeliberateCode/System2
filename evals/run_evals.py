@@ -530,76 +530,72 @@ def check_skill_directory_inventory_exact_set_per_skill_skill_md_sanity():
 
 
 def check_skills_init_skill_md_template_content_matches_claude_md():
-    """skills/init/SKILL.md template content matches CLAUDE.md"""
+    """Canonical workflow lives in skills/run/SKILL.md; init is retired and root CLAUDE.md has no duplicate persona"""
+    run_content = read_file(f"{PLUGIN_DIR}/skills/run/SKILL.md")
     init_content = read_file(f"{PLUGIN_DIR}/skills/init/SKILL.md")
     claude_content = read_file("CLAUDE.md").strip()
     errors = []
+    if not run_content:
+        errors.append("skills/run/SKILL.md does not exist or is empty")
+    else:
+        fm = extract_frontmatter(run_content) or ""
+        if "disable-model-invocation: true" not in fm:
+            errors.append("skills/run/SKILL.md missing 'disable-model-invocation: true' in frontmatter")
+        begin_marker = "<!-- BEGIN SYSTEM2 WORKFLOW -->"
+        end_marker = "<!-- END SYSTEM2 WORKFLOW -->"
+        begin_idx = run_content.find(begin_marker)
+        end_idx = run_content.find(end_marker)
+        if begin_idx < 0:
+            errors.append(f"skills/run/SKILL.md missing '{begin_marker}' marker")
+        elif end_idx < 0 or end_idx <= begin_idx:
+            errors.append(f"skills/run/SKILL.md missing '{end_marker}' marker")
+        elif not run_content[begin_idx + len(begin_marker):end_idx].strip():
+            errors.append("skills/run/SKILL.md workflow block is empty")
     if not init_content:
         errors.append("skills/init/SKILL.md does not exist or is empty")
-    elif not claude_content:
-        errors.append("CLAUDE.md does not exist or is empty")
     else:
-        # Extract template between markers
-        begin_marker = "---BEGIN TEMPLATE---"
-        end_marker = "---END TEMPLATE---"
-        begin_idx = init_content.find(begin_marker)
-        end_idx = init_content.find(end_marker)
-        if begin_idx < 0:
-            errors.append(f"skills/init/SKILL.md missing '{begin_marker}' marker")
-        elif end_idx < 0:
-            errors.append(f"skills/init/SKILL.md missing '{end_marker}' marker")
-        else:
-            template = init_content[begin_idx + len(begin_marker):end_idx].strip()
-            if template != claude_content:
-                # Find first difference for diagnostics
-                t_lines = template.splitlines()
-                c_lines = claude_content.splitlines()
-                for i, (t, c) in enumerate(zip(t_lines, c_lines)):
-                    if t != c:
-                        errors.append(
-                            f"First diff at line {i+1}: "
-                            f"template={t[:80]!r}... vs CLAUDE.md={c[:80]!r}..."
-                        )
-                        break
-                else:
-                    if len(t_lines) != len(c_lines):
-                        errors.append(
-                            f"Line count mismatch: template={len(t_lines)}, CLAUDE.md={len(c_lines)}"
-                        )
+        if "---BEGIN TEMPLATE---" in init_content or "# Claude System2 Persona" in init_content:
+            errors.append("skills/init/SKILL.md must not retain a duplicate workflow template")
+        if "--force" in init_content:
+            errors.append("skills/init/SKILL.md must not retain --force overwrite behavior")
+    if not claude_content:
+        errors.append("CLAUDE.md does not exist or is empty")
+    elif "# Claude System2 Persona" in claude_content:
+        errors.append("Root CLAUDE.md must not retain a second maintained copy of the orchestration persona")
     record(
-        'Template Consistency: skills/init/SKILL.md template content matches CLAUDE.md',
-        "skills/init/SKILL.md template == CLAUDE.md content",
+        'Template Consistency: canonical workflow in skills/run/SKILL.md without duplicate persona',
+        "skills/run/SKILL.md is the single canonical workflow source",
         len(errors) == 0,
         "; ".join(errors) if errors else "",
     )
 
 
 def check_no_claude_agents_path_in_claude_md_or_template():
-    """No .claude/agents/ path in CLAUDE.md or template"""
+    """No .claude/agents/ path in CLAUDE.md or canonical run workflow"""
     errors = []
-    for path in ["CLAUDE.md", f"{PLUGIN_DIR}/skills/init/SKILL.md"]:
+    for path in ["CLAUDE.md", f"{PLUGIN_DIR}/skills/run/SKILL.md"]:
         hits = grep_file(path, r"\.claude/agents/")
         if hits:
             errors.append(f"{path}: {len(hits)} occurrence(s) at line(s) {[h[0] for h in hits]}")
     record(
         'Template Consistency: No .claude/agents/ path in CLAUDE.md or template',
-        "No .claude/agents/ path in CLAUDE.md or init template",
+        "No .claude/agents/ path in CLAUDE.md or canonical run workflow",
         len(errors) == 0,
         "; ".join(errors) if errors else "",
     )
 
 
 def check_template_contains_all_required_section_headings():
-    """Template contains all required section headings"""
+    """Canonical workflow contains all required section headings"""
     golden = load_golden("template_sections.json")
-    content = read_file(f"{PLUGIN_DIR}/skills/init/SKILL.md")
+    content = read_file(f"{PLUGIN_DIR}/skills/run/SKILL.md")
     missing = []
     for heading in golden["required_headings"]:
         if heading not in content:
             missing.append(heading)
     record(
         'Template Consistency: Template contains all required section headings',
-        "Template contains all required section headings",
+        "Canonical workflow contains all required section headings",
         len(missing) == 0,
         f"Missing headings: {missing}" if missing else "",
     )
@@ -856,15 +852,15 @@ def check_no_network_calls_in_hook_scripts():
 
 
 def check_safety_instruction_present_in_claude_md_and_template():
-    """Safety instruction present in CLAUDE.md and template"""
+    """Safety instruction present in canonical run workflow"""
     errors = []
-    for path in ["CLAUDE.md", f"{PLUGIN_DIR}/skills/init/SKILL.md"]:
+    for path in [f"{PLUGIN_DIR}/skills/run/SKILL.md"]:
         content = read_file(path)
         if "untrusted input" not in content:
             errors.append(f"{path}: 'untrusted input' safety instruction not found")
     record(
-        'Security: Safety instruction present in CLAUDE.md and template',
-        "Safety instruction present in CLAUDE.md and template",
+        'Security: Safety instruction present in canonical run workflow',
+        "Safety instruction present in canonical run workflow",
         len(errors) == 0,
         "; ".join(errors) if errors else "",
     )
@@ -1716,9 +1712,13 @@ def check_composed_claude_md_preserves_base_content_and_includes_overlay_content
                 f"stderr: {stderr_snippet}"
             )
         else:
-            composed_path = os.path.join(tmpdir, "CLAUDE.md")
+            composed_path = os.path.join(tmpdir, ".system2", "claude-code", "orchestrator.md")
+            if os.path.exists(os.path.join(tmpdir, "CLAUDE.md")):
+                errors.append("composition unexpectedly created CLAUDE.md")
+            if os.path.exists(os.path.join(tmpdir, "AGENTS.md")):
+                errors.append("composition unexpectedly created AGENTS.md")
             if not os.path.isfile(composed_path):
-                errors.append("composed CLAUDE.md was not written")
+                errors.append("composed .system2/claude-code/orchestrator.md was not written")
             else:
                 with open(composed_path, "r", encoding="utf-8") as fh:
                     composed = fh.read()
@@ -1733,7 +1733,7 @@ def check_composed_claude_md_preserves_base_content_and_includes_overlay_content
                     if marker not in composed:
                         errors.append(
                             f"base content marker {marker!r} not found "
-                            f"in composed CLAUDE.md"
+                            f"in composed orchestrator"
                         )
 
                 # Verify overlay content is present.
@@ -1745,7 +1745,7 @@ def check_composed_claude_md_preserves_base_content_and_includes_overlay_content
                     if marker not in composed:
                         errors.append(
                             f"overlay content marker {marker!r} not found "
-                            f"in composed CLAUDE.md"
+                            f"in composed orchestrator"
                         )
 
             lock_path = Path(tmpdir, "spec", "overlay-manifest.lock")
@@ -2185,7 +2185,7 @@ def _compose_fixture_overlay(tmp_dir):
 
     _write_outputs(
         project_path,
-        result["claude_md"],
+        result["composed_orchestrator"],
         result["lock"],
         result["auxiliary_agents"],
         pending_content_copies=result.get("pending_content_copies", []),
@@ -2213,8 +2213,8 @@ def check_drift_check_returns_current_for_freshly_composed_project():
         result = drift_check(plugin_root, project_path)
         if result["status"] != "current":
             errors.append(f"expected status 'current', got {result['status']!r}")
-        if not result["claude_md_composed"]:
-            errors.append("expected claude_md_composed=True")
+        if not result["orchestrator_composed"]:
+            errors.append("expected orchestrator_composed=True")
         if not result["overlays"]:
             errors.append("expected at least one overlay status")
         elif not result["overlays"][0]["source_exists"]:
@@ -2412,10 +2412,10 @@ def check_from_lock_recomposes_using_locked_overlay_paths():
         if not source_paths:
             errors.append("lock file has no overlay source paths")
         else:
-            # Remove CLAUDE.md to verify recomposition writes it.
-            claude_md_path = os.path.join(project_path, "CLAUDE.md")
-            if os.path.isfile(claude_md_path):
-                os.unlink(claude_md_path)
+            # Remove composed orchestrator to verify recomposition writes it without creating CLAUDE.md.
+            orchestrator_path = os.path.join(project_path, ".system2", "claude-code", "orchestrator.md")
+            if os.path.isfile(orchestrator_path):
+                os.unlink(orchestrator_path)
 
             # Run composer with --from-lock.
             cmd = [
@@ -2428,13 +2428,15 @@ def check_from_lock_recomposes_using_locked_overlay_paths():
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
             if proc.returncode != 0:
                 errors.append(f"--from-lock exited with code {proc.returncode}: {proc.stderr}")
-            elif not os.path.isfile(claude_md_path):
-                errors.append("--from-lock did not write CLAUDE.md")
+            elif os.path.exists(os.path.join(project_path, "CLAUDE.md")):
+                errors.append("--from-lock unexpectedly created CLAUDE.md")
+            elif not os.path.isfile(orchestrator_path):
+                errors.append("--from-lock did not write .system2/claude-code/orchestrator.md")
             else:
-                with open(claude_md_path, "r", encoding="utf-8") as fh:
+                with open(orchestrator_path, "r", encoding="utf-8") as fh:
                     first_line = fh.readline()
                 if not first_line.startswith("<!-- COMPOSED:"):
-                    errors.append("recomposed CLAUDE.md missing COMPOSED header")
+                    errors.append("recomposed orchestrator missing COMPOSED header")
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 

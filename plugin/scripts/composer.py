@@ -1,55 +1,164 @@
-"""Compatibility shim for the vendored and pre-flip composer engines."""
+"""Production entry point and compatibility facade for the vendored System2 compiler."""
 
-import importlib.machinery
-import importlib.util
 import os
 import sys
+from typing import Dict, List, Optional, Tuple
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-_PREFLIP_PATH = os.path.join(_SCRIPT_DIR, "composer.py.preflip")
 _BUNDLE_DIR = os.path.join(_SCRIPT_DIR, "_system2_compiler")
 
+if _BUNDLE_DIR not in sys.path:
+    sys.path.insert(0, _BUNDLE_DIR)
 
-def _load_preflip():
-    """Load ``composer.py.preflip`` as a module (its ``main()`` does NOT fire)."""
-    # The frozen oracle's filename ends in ``.preflip`` (not ``.py``), so the
-    # loader must be named explicitly — importlib cannot infer it from the suffix.
-    loader = importlib.machinery.SourceFileLoader(
-        "_composer_preflip", _PREFLIP_PATH,
+from system2_compiler import cli as _cli  # noqa: E402
+from system2_compiler import ir as _ir  # noqa: E402
+from system2_compiler import plugin_adapter as _plugin_adapter  # noqa: E402
+from system2_compiler.backends import claude_code as _claude  # noqa: E402
+from system2_compiler.ir.conflicts import detect_conflicts  # noqa: E402
+
+ORCHESTRATOR_RELPATH = _claude.ORCHESTRATOR_RELPATH
+_copy_overlay_content = _claude._copy_overlay_content
+_generate_lock = _claude._generate_lock
+_makedirs_tracked = _claude._makedirs_tracked
+_compute_stale_artifacts = _claude._compute_stale_artifacts
+_run_profile_mutation = _cli._run_profile_mutation
+drift_check = _claude._drift_check
+main = _plugin_adapter.main_composer_contract
+
+
+def _activate_profile(
+    base_path: str,
+    project_path: str,
+    profile_name: str,
+    *,
+    dry_run: bool = False,
+    allow_newer_schema: bool = False,
+) -> dict:
+    """Activate a saved profile through the vendored compiler without mutating CLAUDE.md."""
+    result = compose(
+        base_path,
+        [],
+        project_path,
+        dry_run=dry_run,
+        allow_newer_schema=allow_newer_schema,
+        profile=profile_name,
     )
-    spec = importlib.util.spec_from_loader("_composer_preflip", loader)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault("_composer_preflip", module)
-    spec.loader.exec_module(module)
-    return module
+    if result["errors"]:
+        result["exit_code"] = _cli._classify_exit(result["errors"])
+    else:
+        result["exit_code"] = 0
+    return result
 
 
-def _use_bundle() -> bool:
-    """Return True when the CLI should delegate to the vendored bundle."""
-    return os.environ.get("SYSTEM2_USE_BUNDLE") != "0"
+def _write_outputs(
+    project_path: str,
+    orchestrator_md: str,
+    lock: dict,
+    auxiliary_agents: List[dict],
+    overlay_content_dirs: Optional[dict] = None,
+    *,
+    pending_content_copies: Optional[List[Tuple[str, str, dict]]] = None,
+    overlay_info_for_lock: Optional[List[dict]] = None,
+    valid_anchors_by_agent: Optional[Dict[str, List[str]]] = None,
+) -> List[str]:
+    """Write composed Claude artifacts atomically into System2-owned storage."""
+    del overlay_content_dirs
+    return _claude._write_outputs(
+        project_path,
+        orchestrator_md,
+        lock,
+        auxiliary_agents,
+        pending_content_copies=pending_content_copies,
+        overlay_info_for_lock=overlay_info_for_lock,
+        valid_anchors_by_agent=valid_anchors_by_agent,
+    )
 
 
-def _run_bundle(argv) -> int:
-    """Delegate the composer flag CLI to the vendored bundle's adapter."""
-    if _BUNDLE_DIR not in sys.path:
-        sys.path.insert(0, _BUNDLE_DIR)
-    # Add the bundle root so its system2_compiler package is importable.
-    from system2_compiler import plugin_adapter  # noqa: E402  (entry; --target pinned claude-code)
+def compose(
+    base_path: str,
+    overlay_paths: List[str],
+    project_path: str,
+    *,
+    dry_run: bool = False,
+    allow_newer_schema: bool = False,
+    profile: Optional[str] = None,
+) -> dict:
+    """Compose overlays through the vendored compiler without mutating CLAUDE.md."""
+    result = _ir.compose(
+        base_path,
+        overlay_paths,
+        project_path,
+        profile=profile,
+        dry_run=dry_run,
+        allow_newer_schema=allow_newer_schema,
+    )
+    if result.graph is None:
+        return {
+            "composed_orchestrator": "",
+            "lock": {},
+            "auxiliary_agents": [],
+            "overlay_content_dirs": {},
+            "pending_content_copies": [],
+            "overlay_info_for_lock": [],
+            "valid_anchors_by_agent": {},
+            "files_to_write": [],
+            "report": result.report,
+            "errors": list(result.errors),
+        }
 
-    return plugin_adapter.main_composer_contract(argv)
+    prepared = _claude._prepare_emit(result.graph, project_path, dry_run=dry_run)
+    report = _cli._build_compose_report(
+        result,
+        prepared["composed_orchestrator"],
+        target="claude-code",
+        files_to_write=result.files_to_write,
+    )
+    return {
+        **prepared,
+        "files_to_write": list(result.files_to_write),
+        "report": report,
+        "errors": [],
+    }
 
 
-# Re-export pre-flip symbols for callers that import composer as a module.
-_preflip = _load_preflip()
-for _name, _value in vars(_preflip).items():
-    if not _name.startswith("__"):
-        globals()[_name] = _value
-del _name, _value
+def _uninstall(
+    base_path: str,
+    project_path: str,
+    overlay_name: str,
+    *,
+    dry_run: bool = False,
+    allow_newer_schema: bool = False,
+) -> dict:
+    """Remove a named overlay through the vendored Claude backend."""
+    backend = _claude.ClaudeCodeBackend(base_path=base_path, compose_fn=_ir.compose)
+    res = backend.uninstall(
+        project_path,
+        overlay_name,
+        dry_run=dry_run,
+        allow_newer_schema=allow_newer_schema,
+    )
+    return {
+        "composed_orchestrator": res.preview,
+        "lock": {},
+        "auxiliary_agents": [],
+        "removed": res.removed,
+        "remaining": res.remaining,
+        "artifacts_removed": res.artifacts_removed,
+        "files_written": res.files_written,
+        "files_to_write": res.files_written,
+        "is_last_overlay": res.is_last_overlay,
+        "injection_warnings": res.injection_warnings,
+        "preview": res.preview,
+        "report": {
+            "uninstall": {
+                "removed": res.removed,
+                "remaining": res.remaining,
+                "artifacts_removed": res.artifacts_removed,
+            },
+        },
+        "errors": res.errors,
+    }
 
 
 if __name__ == "__main__":
-    if _use_bundle():
-        # Use the vendored bundle by default.
-        raise SystemExit(_run_bundle(sys.argv[1:]))
-    # SYSTEM2_USE_BUNDLE=0 selects the pre-flip engine.
-    raise SystemExit(_preflip.main())
+    raise SystemExit(main(sys.argv[1:]))

@@ -341,7 +341,8 @@ def overlay_commands(target: str, *, profiles: bool) -> List[str]:
     profile = _compiler_command("profile")
     if profiles:
         return setup + [
-            "This command is read-only. Run the following command with `list` "
+            "This command is strictly read-only and does not start an engineering "
+            "workflow. Run the following command with `list` "
             "or `inspect NAME` appended, and report the result (including stale entries):", "",
             "```sh", profile, "```", "",
             "Never write a profile, activate one, or compose project files here. "
@@ -369,8 +370,10 @@ def overlay_commands(target: str, *, profiles: bool) -> List[str]:
         "separate explicit acknowledgment before passing `--allow-injection`; "
         "never add that flag to bypass a refusal. If the inputs change, preview again.", "",
         "After successful apply or removal, use the normal System2 workflow command "
-        "in a new conversation. Removing the last overlay returns to the base "
-        "workflow. Do not edit harness settings or the generated files by hand.", "",
+        "in a new conversation. Configuring overlays or profiles does not start an "
+        "engineering workflow. Removing the last overlay returns to the base "
+        "workflow. Do not edit harness settings, `CLAUDE.md`, `AGENTS.md`, or the "
+        "generated files by hand.", "",
         "## Save, create, edit, or delete a profile", "",
         "Use the shared profile store through the following command. For `--save-profile NAME`, "
         "append `save NAME` to capture this project's applied overlays. For `create`, "
@@ -387,7 +390,8 @@ def overlay_commands(target: str, *, profiles: bool) -> List[str]:
 
 def workflow_status() -> List[str]:
     return [
-        "Inspect the current project without editing it or starting a specialist:", "",
+        "Inspect the current project without editing it or starting a specialist "
+        "(this read-only inspection never starts an engineering workflow):", "",
         "1. Check `spec/context.md`, `spec/requirements.md`, `spec/design.md`, and "
         "`spec/tasks.md`. Distinguish drafts from artifacts approved in their current form, "
         "and separate routine task-status/evidence updates from substantive plan changes.",
@@ -406,10 +410,12 @@ def render_role_guidance(ir: System2Graph, name: str, contract: str) -> List[str
         "", "## Role contract", "", *contract.splitlines(),
     ]
     lines.extend([
-        "", "When delegated to, complete only the assigned specialist task. Return the "
-        "completion summary to the orchestrator with `status: success`, `status: blockers`, "
-        "or `status: failure`, plus all the evidence requested by the handoff and role. "
-        "Do not spawn another subagent, approve gates, or continue the workflow yourself.",
+        "", "When delegated to or explicitly requested directly, complete only the "
+        "assigned bounded specialist task. Return the completion summary to the "
+        "orchestrator (or directly to the user on a direct request) with "
+        "`status: success`, `status: blockers`, or `status: failure`, plus all the "
+        "evidence requested by the handoff and role. Do not spawn another subagent, "
+        "approve gates, start the full System2 workflow, or continue the workflow yourself.",
     ])
     if name == "executor":
         default_scope = next((role.write_scope for role in ir.roles if role.name == name), "")

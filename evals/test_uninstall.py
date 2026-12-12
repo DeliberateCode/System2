@@ -28,7 +28,7 @@ def _compose_and_write(project_dir, overlay_paths, base_path=_BASE_PATH):
     assert result["errors"] == [], f"compose() returned errors: {result['errors']}"
     composer._write_outputs(
         project_dir,
-        result["claude_md"],
+        result["composed_orchestrator"],
         result["lock"],
         result["auxiliary_agents"],
         pending_content_copies=result.get("pending_content_copies", []),
@@ -99,37 +99,6 @@ def _snapshot_project(project_dir):
     return snapshot
 
 
-# TestReadBaseTemplate
-
-class TestReadBaseTemplate(unittest.TestCase):
-    """Unit tests for _read_base_template()."""
-
-    def test_reads_from_init_skill_template(self):
-        """Reads the template block from the init skill SKILL.md."""
-        init_skill_path = os.path.join(_BASE_PATH, "skills", "init", "SKILL.md")
-        fallback_path = os.path.join(os.path.dirname(_BASE_PATH), "CLAUDE.md")
-        result = composer._read_base_template(init_skill_path, fallback_path)
-        self.assertTrue(len(result) > 100, "Template should be non-trivial")
-        self.assertIn("## Operating principles", result)
-        self.assertTrue(result.endswith("\n"), "Should end with exactly one newline")
-
-    def test_falls_back_to_repo_claude_md(self):
-        """When init skill path is invalid, falls back to the fallback file."""
-        fallback_path = os.path.join(os.path.dirname(_BASE_PATH), "CLAUDE.md")
-        result = composer._read_base_template(
-            "/nonexistent/SKILL.md", fallback_path
-        )
-        self.assertTrue(len(result) > 100, "Fallback should produce content")
-        self.assertIn("## Operating principles", result)
-
-    def test_returns_empty_on_both_missing(self):
-        """When both paths are invalid, returns empty string."""
-        result = composer._read_base_template(
-            "/nonexistent/SKILL.md", "/also/nonexistent/CLAUDE.md"
-        )
-        self.assertEqual(result, "")
-
-
 # TestComputeStaleArtifacts
 
 class TestComputeStaleArtifacts(unittest.TestCase):
@@ -148,7 +117,7 @@ class TestComputeStaleArtifacts(unittest.TestCase):
         )
         os.makedirs(overlay_dir, exist_ok=True)
         lock_data = {
-            "overlays": [],
+            "overlays": [{"name": "my-overlay"}],
             "contributions_applied": {},
         }
         result = composer._compute_stale_artifacts(
@@ -159,31 +128,30 @@ class TestComputeStaleArtifacts(unittest.TestCase):
     def test_returns_empty_when_nothing_exists(self):
         """Returns empty list when no artifacts exist on disk."""
         lock_data = {
-            "overlays": [],
+            "overlays": [{"name": "my-overlay"}],
             "contributions_applied": {},
         }
         result = composer._compute_stale_artifacts(
-            "/tmp/nonexistent-project-path-" + str(os.getpid()),
+            self.project_dir,
             "my-overlay",
             lock_data,
         )
         self.assertEqual(result, [])
 
     def test_validates_overlay_name(self):
-        """Path traversal overlay names are handled safely (return empty)."""
+        """Path traversal overlay names raise ValueError."""
         lock_data = {
             "overlays": [],
             "contributions_applied": {},
         }
-        result = composer._compute_stale_artifacts(
-            self.project_dir, "../etc", lock_data
-        )
-        self.assertEqual(result, [])
-
-        result2 = composer._compute_stale_artifacts(
-            self.project_dir, "../../passwd", lock_data
-        )
-        self.assertEqual(result2, [])
+        with self.assertRaises(ValueError):
+            composer._compute_stale_artifacts(
+                self.project_dir, "../etc", lock_data
+            )
+        with self.assertRaises(ValueError):
+            composer._compute_stale_artifacts(
+                self.project_dir, "../../passwd", lock_data
+            )
 
 
 # TestUninstallArgValidation
@@ -320,29 +288,22 @@ class TestUninstallMultiOverlay(unittest.TestCase):
         )
 
     def test_multi_overlay_uninstall_write_mode(self):
-        """Write mode rewrites CLAUDE.md, updates lock, removes stale."""
+        """Write mode rewrites composed orchestrator, updates lock, removes stale, never touches CLAUDE.md."""
         result = composer._uninstall(
             _BASE_PATH, self.project_dir, "overlay-b", dry_run=False
         )
         self.assertEqual(result["errors"], [])
 
-        # Call _write_outputs for the multi-overlay result.
-        composer._write_outputs(
-            self.project_dir,
-            result["claude_md"],
-            result["lock"],
-            result["auxiliary_agents"],
-            pending_content_copies=result.get("pending_content_copies", []),
-            overlay_info_for_lock=result.get("overlay_info_for_lock", []),
-            valid_anchors_by_agent=result.get("valid_anchors_by_agent"),
+        # Composed orchestrator should reference test-overlay but not overlay-b.
+        orch_path = os.path.join(
+            self.project_dir, ".system2", "claude-code", "orchestrator.md"
         )
-
-        # CLAUDE.md should reference test-overlay but not overlay-b.
-        claude_path = os.path.join(self.project_dir, "CLAUDE.md")
-        with open(claude_path) as fh:
-            claude_content = fh.read()
-        self.assertIn("test-overlay", claude_content)
-        self.assertNotIn("overlay-b", claude_content)
+        self.assertTrue(os.path.isfile(orch_path))
+        self.assertFalse(os.path.exists(os.path.join(self.project_dir, "CLAUDE.md")))
+        with open(orch_path) as fh:
+            orch_content = fh.read()
+        self.assertIn("test-overlay", orch_content)
+        self.assertNotIn("overlay-b", orch_content)
 
         # Lock should have only one overlay.
         lock_path = os.path.join(
@@ -354,7 +315,7 @@ class TestUninstallMultiOverlay(unittest.TestCase):
         self.assertEqual(len(lock["overlays"]), 1)
         self.assertEqual(lock["overlays"][0]["name"], "test-overlay")
 
-        # Overlay-b's cached dir should be removed by _write_outputs stale cleanup.
+        # Overlay-b's cached dir should be removed by stale cleanup.
         overlay_b_cache = os.path.join(
             self.project_dir, ".system2", "overlays", "overlay-b"
         )
@@ -368,23 +329,16 @@ class TestUninstallMultiOverlay(unittest.TestCase):
 
     def test_multi_overlay_uninstall_byte_identity(self):
         """Uninstalling A from A+B matches fresh compose of B only."""
-        # Uninstall overlay-b to leave test-overlay.
         result_uninstall = composer._uninstall(
             _BASE_PATH, self.project_dir, "overlay-b", dry_run=False
         )
         self.assertEqual(result_uninstall["errors"], [])
-        composer._write_outputs(
-            self.project_dir,
-            result_uninstall["claude_md"],
-            result_uninstall["lock"],
-            result_uninstall["auxiliary_agents"],
-            pending_content_copies=result_uninstall.get("pending_content_copies", []),
-            overlay_info_for_lock=result_uninstall.get("overlay_info_for_lock", []),
-            valid_anchors_by_agent=result_uninstall.get("valid_anchors_by_agent"),
-        )
 
-        with open(os.path.join(self.project_dir, "CLAUDE.md")) as fh:
-            uninstall_claude = fh.read()
+        orch_path = os.path.join(
+            self.project_dir, ".system2", "claude-code", "orchestrator.md"
+        )
+        with open(orch_path) as fh:
+            uninstall_orch = fh.read()
 
         # Fresh compose with test-overlay only in a separate project dir.
         fresh_dir = tempfile.mkdtemp(prefix="s2test_fresh_")
@@ -393,10 +347,8 @@ class TestUninstallMultiOverlay(unittest.TestCase):
                 _BASE_PATH, [_FIXTURE_DIR], fresh_dir
             )
             self.assertEqual(result_fresh["errors"], [])
-            # Compare the composed text (excluding the timestamp line).
-            uninstall_lines = uninstall_claude.split("\n")
-            fresh_lines = result_fresh["claude_md"].split("\n")
-            # Remove the timestamp line (line 2: <!-- Composed at: ... -->).
+            uninstall_lines = uninstall_orch.split("\n")
+            fresh_lines = result_fresh["composed_orchestrator"].split("\n")
             uninstall_body = [
                 l for l in uninstall_lines
                 if not l.startswith("<!-- Composed at:")
@@ -452,7 +404,7 @@ class TestUninstallLastOverlay(unittest.TestCase):
         shutil.rmtree(self.project_dir, ignore_errors=True)
 
     def test_last_overlay_uninstall_dry_run(self):
-        """Dry-run returns preview without file changes."""
+        """Dry-run returns removal plan without file changes."""
         before = _snapshot_project(self.project_dir)
         result = composer._uninstall(
             _BASE_PATH, self.project_dir, "test-overlay", dry_run=True
@@ -460,24 +412,38 @@ class TestUninstallLastOverlay(unittest.TestCase):
         after = _snapshot_project(self.project_dir)
         self.assertEqual(result["errors"], [])
         self.assertEqual(before, after)
-        # Result should contain the base template text.
-        self.assertNotIn("<!-- COMPOSED:", result["claude_md"])
-        self.assertIn("## Operating principles", result["claude_md"])
+        orch_path = os.path.join(
+            self.project_dir, ".system2", "claude-code", "orchestrator.md"
+        )
+        self.assertIn(orch_path, result["artifacts_removed"])
+        self.assertNotIn(os.path.join(self.project_dir, "CLAUDE.md"), result["files_to_write"])
 
     def test_last_overlay_uninstall_write_mode(self):
-        """Write mode restores base template, removes lock and cache."""
+        """Write mode removes System2-owned composition artifacts without touching CLAUDE.md or AGENTS.md."""
+        # Pre-create caller-owned CLAUDE.md and AGENTS.md to verify both stay untouched.
+        claude_path = os.path.join(self.project_dir, "CLAUDE.md")
+        agents_path = os.path.join(self.project_dir, "AGENTS.md")
+        with open(claude_path, "w") as fh:
+            fh.write("# Caller project CLAUDE.md\n")
+        with open(agents_path, "w") as fh:
+            fh.write("# Caller project AGENTS.md\n")
+
         result = composer._uninstall(
             _BASE_PATH, self.project_dir, "test-overlay", dry_run=False
         )
         self.assertEqual(result["errors"], [])
 
-        # CLAUDE.md should be the base template (no COMPOSED header).
-        claude_path = os.path.join(self.project_dir, "CLAUDE.md")
-        self.assertTrue(os.path.isfile(claude_path))
+        # Caller-owned host instruction files remain byte-identical.
         with open(claude_path) as fh:
-            claude_content = fh.read()
-        self.assertNotIn("<!-- COMPOSED:", claude_content)
-        self.assertIn("## Operating principles", claude_content)
+            self.assertEqual(fh.read(), "# Caller project CLAUDE.md\n")
+        with open(agents_path) as fh:
+            self.assertEqual(fh.read(), "# Caller project AGENTS.md\n")
+
+        # Composed orchestrator should be removed.
+        orch_path = os.path.join(
+            self.project_dir, ".system2", "claude-code", "orchestrator.md"
+        )
+        self.assertFalse(os.path.exists(orch_path))
 
         # Lock file should be removed.
         lock_path = os.path.join(
@@ -497,8 +463,17 @@ class TestUninstallLastOverlay(unittest.TestCase):
         )
         self.assertFalse(os.path.isfile(agent_path))
 
+    def test_last_overlay_uninstall_leaves_absent_claude_md_absent(self):
+        """Removing the last overlay does not create CLAUDE.md when absent."""
+        result = composer._uninstall(
+            _BASE_PATH, self.project_dir, "test-overlay", dry_run=False
+        )
+        self.assertEqual(result["errors"], [])
+        self.assertFalse(os.path.exists(os.path.join(self.project_dir, "CLAUDE.md")))
+        self.assertFalse(os.path.exists(os.path.join(self.project_dir, "AGENTS.md")))
+
     def test_last_overlay_uninstall_removes_empty_parent_dir(self):
-        """Empty .system2/overlays/ parent is removed after last uninstall."""
+        """Empty .system2/overlays/ and .system2/claude-code/ parents are removed after last uninstall."""
         result = composer._uninstall(
             _BASE_PATH, self.project_dir, "test-overlay", dry_run=False
         )
@@ -507,56 +482,7 @@ class TestUninstallLastOverlay(unittest.TestCase):
             self.project_dir, ".system2", "overlays"
         )
         self.assertFalse(os.path.isdir(overlays_parent))
-
-    def test_last_overlay_uninstall_missing_base_template_aborts(self):
-        """Missing base template returns error, no files changed."""
-        before = _snapshot_project(self.project_dir)
-
-        # Call _uninstall_last_overlay directly with a bogus base_path so
-        # _read_base_template cannot find any template file.
-        lock_path = os.path.join(
-            self.project_dir, "spec", "overlay-manifest.lock"
-        )
-        with open(lock_path) as fh:
-            lock_data = json.load(fh)
-        overlay_entry = lock_data["overlays"][0]
-
-        result = composer._uninstall_last_overlay(
-            "/nonexistent/base",
-            self.project_dir,
-            overlay_entry,
-            lock_data,
-            dry_run=False,
-        )
-        self.assertTrue(len(result["errors"]) > 0)
-        self.assertIn("Cannot read base CLAUDE.md", result["errors"][0])
-
-        # Files should be unchanged.
-        after = _snapshot_project(self.project_dir)
-        self.assertEqual(before, after)
-
-    def test_last_overlay_base_template_matches_compose_source(self):
-        """Template from _read_base_template matches what compose uses."""
-        init_skill_path = os.path.join(
-            _BASE_PATH, "skills", "init", "SKILL.md"
-        )
-        repo_claude_path = os.path.join(
-            os.path.dirname(_BASE_PATH), "CLAUDE.md"
-        )
-        template = composer._read_base_template(init_skill_path, repo_claude_path)
-
-        # Read the same init skill file and extract the template block
-        # using the same logic as compose() (lines 3239-3248).
-        with open(init_skill_path, "r", encoding="utf-8") as fh:
-            skill_content = fh.read()
-        begin = skill_content.find("---BEGIN TEMPLATE---")
-        end = skill_content.find("---END TEMPLATE---")
-        self.assertNotEqual(begin, -1)
-        self.assertNotEqual(end, -1)
-        begin += len("---BEGIN TEMPLATE---\n")
-        compose_template = skill_content[begin:end].rstrip("\n") + "\n"
-
-        self.assertEqual(template, compose_template)
+        self.assertFalse(os.path.isdir(os.path.join(self.project_dir, ".system2", "claude-code")))
 
 
 # TestUninstallOutputFormat
@@ -598,7 +524,7 @@ class TestUninstallOutputFormat(unittest.TestCase):
         )
         self.assertTrue(len(result["errors"]) > 0)
         # Error shape consistency.
-        self.assertEqual(result["claude_md"], "")
+        self.assertEqual(result["composed_orchestrator"], "")
         self.assertEqual(result["lock"], {})
         self.assertEqual(result["auxiliary_agents"], [])
         self.assertEqual(result["files_to_write"], [])
@@ -626,13 +552,14 @@ class TestEndToEndUninstallWorkflow(unittest.TestCase):
     def test_full_uninstall_lifecycle(self):
         """Compose two overlays, uninstall one, uninstall last, verify all states."""
         project = self.project_dir
-        claude_path = os.path.join(project, "CLAUDE.md")
+        orch_path = os.path.join(project, ".system2", "claude-code", "orchestrator.md")
         lock_path = os.path.join(project, "spec", "overlay-manifest.lock")
 
         # Compose both overlays.
         _compose_and_write(project, [self.alpha_dir, self.beta_dir])
+        self.assertFalse(os.path.exists(os.path.join(project, "CLAUDE.md")))
 
-        with open(claude_path) as fh:
+        with open(orch_path) as fh:
             composed = fh.read()
         self.assertIn("<!-- COMPOSED:", composed)
         self.assertIn("overlay-alpha", composed)
@@ -676,17 +603,8 @@ class TestEndToEndUninstallWorkflow(unittest.TestCase):
             _BASE_PATH, project, "overlay-alpha", dry_run=False
         )
         self.assertEqual(result_a["errors"], [])
-        composer._write_outputs(
-            project,
-            result_a["claude_md"],
-            result_a["lock"],
-            result_a["auxiliary_agents"],
-            pending_content_copies=result_a.get("pending_content_copies", []),
-            overlay_info_for_lock=result_a.get("overlay_info_for_lock", []),
-            valid_anchors_by_agent=result_a.get("valid_anchors_by_agent"),
-        )
 
-        with open(claude_path) as fh:
+        with open(orch_path) as fh:
             after_alpha = fh.read()
         self.assertIn("overlay-beta", after_alpha)
         self.assertNotIn("overlay-alpha", after_alpha)
@@ -705,11 +623,8 @@ class TestEndToEndUninstallWorkflow(unittest.TestCase):
         )
         self.assertEqual(result_b["errors"], [])
 
-        with open(claude_path) as fh:
-            base_state = fh.read()
-        self.assertNotIn("<!-- COMPOSED:", base_state)
-        self.assertIn("## Operating principles", base_state)
-
+        self.assertFalse(os.path.exists(orch_path))
+        self.assertFalse(os.path.exists(os.path.join(project, "CLAUDE.md")))
         self.assertFalse(os.path.isfile(lock_path))
         self.assertFalse(os.path.isdir(
             os.path.join(project, ".system2", "overlays")
@@ -732,38 +647,26 @@ class TestUninstallCoverageGaps(unittest.TestCase):
     # -- Last-overlay rollback on I/O failure --
 
     def test_last_overlay_rollback_on_write_failure(self):
-        """I/O error during last-overlay write triggers rollback."""
+        """I/O error during last-overlay removal triggers rollback."""
         _compose_and_write(self.project_dir, [_FIXTURE_DIR])
         before = _snapshot_project(self.project_dir)
 
-        lock_path = os.path.join(
-            self.project_dir, "spec", "overlay-manifest.lock"
-        )
-        with open(lock_path) as fh:
-            lock_data = json.load(fh)
-        overlay_entry = lock_data["overlays"][0]
-
-        # Patch os.replace to fail during the atomic write step.
+        # Patch os.unlink to fail on the second removal (after lock is unlinked).
         call_count = [0]
-        original_replace = os.replace
+        original_unlink = os.unlink
 
-        def failing_replace(src, dst):
+        def failing_unlink(path, *args, **kwargs):
             call_count[0] += 1
-            # Let the CLAUDE.md write fail (first os.replace call).
-            if call_count[0] == 1:
-                # Remove the tmp file so it doesn't leak.
-                if os.path.exists(src):
-                    os.unlink(src)
-                raise OSError("Simulated I/O failure on CLAUDE.md write")
-            return original_replace(src, dst)
+            if call_count[0] == 2:
+                raise OSError("Simulated I/O failure during removal")
+            return original_unlink(path, *args, **kwargs)
 
-        with unittest.mock.patch('os.replace', side_effect=failing_replace):
+        with unittest.mock.patch('os.unlink', side_effect=failing_unlink):
             with self.assertRaises(OSError) as ctx:
-                composer._uninstall_last_overlay(
+                composer._uninstall(
                     _BASE_PATH,
                     self.project_dir,
-                    overlay_entry,
-                    lock_data,
+                    "test-overlay",
                     dry_run=False,
                 )
             self.assertIn("Simulated", str(ctx.exception))
@@ -936,7 +839,11 @@ class TestUninstallCoverageGaps(unittest.TestCase):
             _BASE_PATH, self.project_dir, "some-overlay"
         )
         self.assertTrue(len(result["errors"]) > 0)
-        self.assertIn("not a list", result["errors"][0].lower())
+        self.assertTrue(
+            "must be a list" in result["errors"][0].lower()
+            or "not a list" in result["errors"][0].lower(),
+            result["errors"],
+        )
 
     # -- Last-overlay success report has all elements --
 
@@ -976,7 +883,7 @@ class TestUninstallCoverageGaps(unittest.TestCase):
         )
         # Verify error shape: errors populated, empty outputs.
         self.assertTrue(len(result["errors"]) > 0)
-        self.assertEqual(result["claude_md"], "")
+        self.assertEqual(result["composed_orchestrator"], "")
         self.assertEqual(result["lock"], {})
         self.assertEqual(result["auxiliary_agents"], [])
         self.assertEqual(result["files_to_write"], [])

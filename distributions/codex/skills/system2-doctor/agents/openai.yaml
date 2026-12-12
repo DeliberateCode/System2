@@ -1,0 +1,5 @@
+interface:
+  display_name: System2 Doctor
+  short_description: Read-only System2 workflow and overlay status check.
+policy:
+  allow_implicit_invocation: false

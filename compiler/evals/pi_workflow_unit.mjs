@@ -5,17 +5,20 @@ import os from "node:os";
 import path from "node:path";
 import {
   analyzeTaskGraph,
+  applyUserInputTransition,
   applyWorkflowPatch,
   buildCompactionContextMessage,
   classifyUserInput,
   COMPACTION_REMINDER_TYPE,
   computeMaterialProgressFingerprint,
+  createActivatedState,
   createInactiveState,
   evaluateContinuationBoundary,
   extractTerminalAssistantMetadata,
   inspectSubagentToolResult,
   reconstructWorkflowStateFromBranch,
   SETTLEMENT_DIAGNOSTIC_ENTRY_TYPE,
+  targetsSystem2Specialist,
   validateAuthorizationProvenance,
   WORKFLOW_STATE_ENTRY_TYPE,
 } from "../tools/templates/pi_subagents/workflow.ts";
@@ -29,7 +32,7 @@ const BASE_BRANCH = [
 
 function makeAuthorizedExecutingState(tasks, overrides = {}) {
   const res = applyWorkflowPatch(
-    createInactiveState(NOW),
+    createActivatedState("Complete authorized plan", NOW, "obj-repair"),
     {
       active: true,
       objectiveId: "obj-repair",
@@ -531,6 +534,29 @@ function evalBoundary(state, overrides = {}) {
   assert.equal(deferredUnauthorized.ok, false);
   assert.match(deferredUnauthorized.error, /Cannot mark authorized task 'TASK-010' as 'deferred'/);
 
+  // Freshly activated workflow with auto-assigned s2-* placeholder ID may adopt
+  // an explicit objectiveId on its first update before authorization/tasks exist.
+  const freshAuto = createActivatedState("Initial objective", NOW);
+  assert.ok(freshAuto.objectiveId.startsWith("s2-"));
+  const adopted = applyWorkflowPatch(
+    freshAuto,
+    { objectiveId: "obj-explicit", objective: "Initial objective" },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(adopted.ok, true);
+  assert.equal(adopted.state.objectiveId, "obj-explicit");
+
+  // Once an explicit objectiveId is established, switching it mid-workflow is rejected.
+  const switchedEarly = applyWorkflowPatch(
+    adopted.state,
+    { objectiveId: "obj-other" },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(switchedEarly.ok, false);
+  assert.match(switchedEarly.error, /Cannot switch objectiveId/);
+
   // Reject switching objectiveId inside an active workflow (only /system2 starts a new objective).
   const switched = applyWorkflowPatch(
     state,
@@ -583,7 +609,7 @@ function evalBoundary(state, overrides = {}) {
   assert.deepEqual(typoGraph.runnableTasks.map((t) => t.id), []);
   assert.deepEqual(typoGraph.blockedTasks.map((t) => t.id), ["TASK-010"]);
 
-  // Mixed tasks call: non-specialist empty output is not rejected by specialist-only empty check.
+  // Mixed tasks call: non-specialist empty output is not rejected and unrelated agents are untouched.
   const mixedCheck = inspectSubagentToolResult(
     { tasks: [{ agent: "system2-specialist", task: "A" }, { agent: "other-agent", task: "B" }] },
     [],
@@ -602,7 +628,7 @@ function evalBoundary(state, overrides = {}) {
           agent: "other-agent",
           status: "completed",
           exitCode: 0,
-          stopReason: "stop",
+          stopReason: "length",
           messages: [],
         },
       ],
@@ -610,7 +636,31 @@ function evalBoundary(state, overrides = {}) {
     false,
   );
   assert.equal(mixedCheck.shouldMarkIncomplete, false);
-  assert.equal(mixedCheck.completedCount, 2);
+  assert.equal(mixedCheck.completedCount, 1);
+
+  // Purely unrelated subagent call with stopReason="length" or status="failed" must be left completely untouched.
+  assert.equal(targetsSystem2Specialist({ agent: "other-agent", task: "B" }), false);
+  const unrelatedLength = inspectSubagentToolResult(
+    { agent: "other-agent", task: "B" },
+    [{ type: "text", text: "Partial" }],
+    {
+      mode: "single",
+      isError: false,
+      results: [
+        {
+          agent: "other-agent",
+          status: "failed",
+          exitCode: 0,
+          stopReason: "length",
+          messages: [],
+        },
+      ],
+    },
+    false,
+  );
+  assert.equal(unrelatedLength.shouldMarkIncomplete, false);
+  assert.equal(unrelatedLength.warningText, undefined);
+  assert.equal(unrelatedLength.completedCount, 0);
 }
 
 // Metadata extraction verifies textSignature phase + endTurn + toolCall counts.
@@ -755,7 +805,7 @@ function evalBoundary(state, overrides = {}) {
 // 20. Specialist progress while awaiting Gate 4 approval (e.g., preimplementation spec-audit) leaves approval and tasks unchanged.
 {
   const awaitingGate4 = applyWorkflowPatch(
-    createInactiveState(NOW),
+    createActivatedState("Audit plan before Gate 4", NOW, "obj-plan"),
     {
       active: true,
       objectiveId: "obj-plan",
@@ -791,4 +841,135 @@ function evalBoundary(state, overrides = {}) {
   assert.match(unauthorizedExec.error, /without recorded authorization provenance/);
 }
 
-console.log("pi_workflow_unit.mjs: all 20 behavioral scenarios + metadata + diagnostics checks passed.");
+// 21. Explicit opt-in activation, exit/completion boundaries, compaction scoping, and strict resume directives.
+{
+  // Generic workflow-state update MUST NOT activate an inactive or completed conversation.
+  const fromInactive = applyWorkflowPatch(
+    createInactiveState(NOW),
+    { active: true, status: "awaiting_approval", objective: "Sneak activation" },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(fromInactive.ok, false);
+  assert.match(fromInactive.error, /invoke \/system2/);
+
+  const active = makeAuthorizedExecutingState([{ id: "TASK-001", status: "done", verificationStatus: "passed", authorized: true }]);
+  const completed = applyWorkflowPatch(active, { status: "completed" }, BASE_BRANCH, NOW);
+  assert.equal(completed.ok, true);
+  assert.equal(completed.state.active, false);
+  assert.equal(completed.state.status, "completed");
+  assert.equal(buildCompactionContextMessage(completed.state), undefined);
+
+  const reactivateCompleted = applyWorkflowPatch(
+    completed.state,
+    { active: true, status: "executing" },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(reactivateCompleted.ok, false);
+
+  // Cancelled workflow stops compaction reminder while Gate 5 wait preserves it.
+  const cancelled = { ...active, status: "paused", pauseReason: "user_cancelled" };
+  assert.equal(buildCompactionContextMessage(cancelled), undefined);
+  const gate5Wait = { ...active, status: "ready_for_gate5" };
+  assert.match(buildCompactionContextMessage(gate5Wait), /Status: ready_for_gate5/);
+
+  // Explicit exit directives vs ordinary questions/text and completion requests.
+  assert.equal(classifyUserInput("exit system2").isExplicitExit, true);
+  assert.equal(classifyUserInput("Exit System2.").isExplicitExit, true);
+  assert.equal(classifyUserInput("Please cancel the workflow.").isExplicitExit, true);
+  assert.equal(classifyUserInput("end the system2 workflow").isExplicitExit, true);
+  assert.equal(classifyUserInput("how do we cancel the workflow in tests?").isExplicitExit, false);
+  assert.equal(classifyUserInput("don't exit the workflow yet").isExplicitExit, false);
+  assert.equal(classifyUserInput("Please finish the workflow.").isExplicitExit, false);
+  assert.equal(classifyUserInput("Finish the workflow now.").isExplicitExit, false);
+
+  // State transition checks: completion requests keep an executing workflow active;
+  // explicit exits deactivate it.
+  const executing = makeAuthorizedExecutingState([
+    { id: "TASK-001", status: "in_progress", authorized: true },
+  ]);
+  for (const finishReq of ["Please finish the workflow.", "Finish the workflow now."]) {
+    assert.equal(
+      applyUserInputTransition(executing, finishReq, NOW),
+      null,
+      `Completion request must not deactivate executing workflow: ${finishReq}`,
+    );
+  }
+  for (const exitReq of ["Exit System2.", "Please cancel the workflow."]) {
+    const exited = applyUserInputTransition(executing, exitReq, NOW);
+    assert.ok(exited, `Expected explicit exit transition for: ${exitReq}`);
+    assert.equal(exited.active, false);
+    assert.equal(exited.status, "inactive");
+    assert.equal(exited.pauseReason, "user_exited_workflow");
+  }
+
+  // Strict resume directives: explanatory, negated, quoted, conditional, deferred,
+  // and unrelated messages must NOT resume paused/stalled work or reset budgets.
+  const pausedWithBudget = {
+    ...executing,
+    status: "paused",
+    pauseReason: "user_requested_pause",
+    budget: { ...executing.budget, noProgressCount: 2, totalInterventions: 3 },
+  };
+  const stalledWithBudget = {
+    ...executing,
+    status: "stalled",
+    stallReason: "no_material_progress",
+    budget: { ...executing.budget, noProgressCount: 2, totalInterventions: 3 },
+  };
+  for (const nonResume of [
+    "Update my resume PDF for next week.",
+    "Why did the loop continue after EOF?",
+    "How should we proceed with designing the billing API?",
+    "Don't resume the workflow yet.",
+    "Can you check if the tests continue to pass?",
+    "status? should we continue?",
+    "Explain how to resume the workflow.",
+    "I can't resume the workflow yet.",
+    "The documentation says users can resume the workflow after approval.",
+    "Continue with the plan only after I approve the budget.",
+    "Continue with the plan tomorrow.",
+    'The user said "resume the workflow" earlier.',
+  ]) {
+    assert.equal(classifyUserInput(nonResume).isExplicitResume, false, `False positive resume on: ${nonResume}`);
+    assert.equal(
+      applyUserInputTransition(pausedWithBudget, nonResume, NOW),
+      null,
+      `Paused workflow must not transition on: ${nonResume}`,
+    );
+    assert.equal(
+      applyUserInputTransition(stalledWithBudget, nonResume, NOW),
+      null,
+      `Stalled workflow must not transition on: ${nonResume}`,
+    );
+    assert.equal(pausedWithBudget.budget.noProgressCount, 2);
+    assert.equal(stalledWithBudget.budget.totalInterventions, 3);
+  }
+  for (const validResume of [
+    "resume",
+    "please resume",
+    "continue",
+    "ok, continue",
+    "Resume the workflow.",
+    "Please resume the System2 workflow.",
+    "Continue with the plan.",
+    "continue with the remaining tasks",
+    "proceed with the plan",
+    "unpause",
+  ]) {
+    assert.equal(classifyUserInput(validResume).isExplicitResume, true, `Missed valid resume on: ${validResume}`);
+    const resumed = applyUserInputTransition(pausedWithBudget, validResume, NOW);
+    assert.ok(resumed, `Expected paused workflow to resume on: ${validResume}`);
+    assert.equal(resumed.status, "executing");
+    assert.equal(resumed.pauseReason, undefined);
+    assert.equal(resumed.budget.noProgressCount, 0);
+    assert.equal(resumed.budget.totalInterventions, 0);
+  }
+  // Resume directive cannot activate an inactive workflow or bypass missing authorization.
+  assert.equal(applyUserInputTransition(createInactiveState(NOW), "Resume the workflow.", NOW), null);
+  const pausedWithoutAuth = { ...createActivatedState("Need approval", NOW), status: "paused" };
+  assert.equal(applyUserInputTransition(pausedWithoutAuth, "Resume the workflow.", NOW), null);
+}
+
+console.log("pi_workflow_unit.mjs: all 21 behavioral scenarios + metadata + diagnostics checks passed.");

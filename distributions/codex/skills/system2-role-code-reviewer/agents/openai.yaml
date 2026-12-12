@@ -1,0 +1,5 @@
+interface:
+  display_name: "System2 Role: code-reviewer"
+  short_description: Bounded System2 code-reviewer specialist role for explicit handoffs or direct requests.
+policy:
+  allow_implicit_invocation: false

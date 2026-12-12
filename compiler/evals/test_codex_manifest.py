@@ -81,6 +81,10 @@ class CodexManifestTest(unittest.TestCase):
                 text = Path(skills_root, name, "SKILL.md").read_text(encoding="utf-8")
                 self.assertTrue(text.startswith("---\n"))
                 self.assertIn(f"name: {name}\n", text)
+                policy_yaml = Path(skills_root, name, "agents", "openai.yaml")
+                self.assertTrue(policy_yaml.is_file(), f"Missing {policy_yaml}")
+                policy_text = policy_yaml.read_text(encoding="utf-8")
+                self.assertIn("policy:\n  allow_implicit_invocation: false\n", policy_text)
 
     def test_lock_is_advisory_and_owns_every_emitted_artifact(self):
         lock = _read_json(os.path.join(self.root, "system2.codex.lock.json"))

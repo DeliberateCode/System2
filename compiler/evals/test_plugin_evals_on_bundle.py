@@ -38,7 +38,6 @@ class PluginEvalsOnBundleTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        oracle.verify_pin()
         if not os.path.isdir(os.path.join(PLUGIN_REPO, "plugin", "scripts", "_system2_compiler")):
             raise unittest.SkipTest("vendored bundle absent; run build_bundle.py first")
 
@@ -49,11 +48,12 @@ class PluginEvalsOnBundleTest(unittest.TestCase):
             msg=f"plugin System2/evals/ FAILED under SYSTEM2_USE_BUNDLE=1:\n{result.stderr[-4000:]}",
         )
 
-    def test_plugin_suite_green_on_preflip_baseline(self):
+    def test_plugin_suite_green_when_legacy_bypass_env_set(self):
+        # SYSTEM2_USE_BUNDLE=0 is retired; the shim must still run the bundle cleanly.
         result = _run_plugin_suite(use_bundle=False)
         self.assertEqual(
             result.returncode, 0,
-            msg=f"plugin System2/evals/ FAILED under the frozen engine (switch OFF):\n{result.stderr[-4000:]}",
+            msg=f"plugin System2/evals/ FAILED under SYSTEM2_USE_BUNDLE=0:\n{result.stderr[-4000:]}",
         )
 
 

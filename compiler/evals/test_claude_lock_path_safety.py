@@ -430,7 +430,7 @@ class ClaudeValidLockControlsTest(unittest.TestCase):
                 project, ".claude", "agents", "test-scout.md"
             )))
 
-    def test_claude_compiler_and_oracle_goldens_remain_byte_equivalent(self):
+    def test_claude_compiler_goldens_remain_byte_equivalent(self):
         cell = next(c for c in matrix.all_cells() if c.name == "core+overlay")
         cell_dir = cell.snapshot_dir(run_goldens.DEFAULT_GOLDENS_DIR)
         policy = run_goldens.load_policy()
@@ -439,7 +439,6 @@ class ClaudeValidLockControlsTest(unittest.TestCase):
             self.assertEqual(
                 [], run_goldens._diff_composed_compiler(cell, cell_dir, base, policy)
             )
-            self.assertEqual([], run_goldens._diff_composed(cell, cell_dir, base, policy))
 
 
 if __name__ == "__main__":

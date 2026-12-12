@@ -128,10 +128,11 @@ _CLAUDE_ROLE_REFERENCES = (
 )
 
 _REPO_GOVERNOR_NEUTRAL_SECURITY_POLICY = (
-    "Sensitive and large-artifact access policy",
+    "discover",
     "using the active harness's documented native mechanism",
-    "Do not guess configuration syntax.",
-    "report that native access controls are unsupported.",
+    "without guessing configuration syntax",
+    "when native access controls are unsupported",
+    "Never create, modify, or synchronize repository instructions, AGENTS.md, harness settings, repository rule files",
 )
 
 _REPO_GOVERNOR_CLAUDE_PERMISSION_RESIDUE = (
@@ -139,6 +140,8 @@ _REPO_GOVERNOR_CLAUDE_PERMISSION_RESIDUE = (
     "permissions.deny",
     "Read(",
     "Edit(",
+    "create/sync AGENTS.md",
+    "Only edit repository instructions",
 )
 
 

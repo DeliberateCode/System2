@@ -28,4 +28,4 @@ claude plugin install system2@system2-marketplace --scope user \
   || err "Failed to install. Run 'claude plugin marketplace update system2-marketplace' and retry."
 
 printf "\n${GREEN}${BOLD}System2 installed successfully!${RESET}\n"
-printf "  Run ${BOLD}claude${RESET} in any project to get started.\n\n"
+printf "  Run ${BOLD}claude${RESET} in any project and invoke ${BOLD}/system2:run <task>${RESET} when you want a System2 workflow.\n\n"

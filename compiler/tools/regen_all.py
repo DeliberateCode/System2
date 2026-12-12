@@ -117,8 +117,8 @@ def _plugin_graph_inputs(ctx: _Context):
         ("base/plugin_metadata", os.path.join(
             ctx.plugin_root, ".claude-plugin", "plugin.json"
         ), ctx.plugin_root),
-        ("base/init_template", os.path.join(
-            ctx.plugin_root, "skills", "init", "SKILL.md"
+        ("base/run_workflow", os.path.join(
+            ctx.plugin_root, "skills", "run", "SKILL.md"
         ), ctx.plugin_root),
         ("base/schema/overlay", schema_path, ctx.plugin_root),
         ("base/schema/anchor_map", anchor_map_path, ctx.plugin_root),

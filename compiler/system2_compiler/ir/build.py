@@ -35,16 +35,8 @@ _SECTION_RE = re.compile(r"^## (.+)$")
 _GATE_CHECKLIST_RE = re.compile(r"^- Gate (\d+) \(([^)]+)\): (.+)$")
 _DELEGATION_RE = re.compile(r"^\d+\) (?:system2:)?([a-z0-9-]+):")
 
-_REPO_GOVERNOR_PERMISSION_DELIVERABLE_RE = re.compile(
-    r"^2\) \.claude/settings\.json \(if missing or incomplete\)$"
-    r".*?"
-    r"(?=\n\n^Discovery process:$)",
-    re.MULTILINE | re.DOTALL,
-)
-_REPO_GOVERNOR_NEUTRAL_PERMISSION_POLICY = """2) Sensitive and large-artifact access policy
-   - Restrict access to secrets, sensitive paths, and large artifacts using the active harness's documented native mechanism.
-   - Do not guess configuration syntax.
-   - If no such mechanism exists, report that native access controls are unsupported."""
+_WORKFLOW_BEGIN = "<!-- BEGIN SYSTEM2 WORKFLOW -->"
+_WORKFLOW_END = "<!-- END SYSTEM2 WORKFLOW -->"
 
 _ROLE_CONTRACT_REPLACEMENTS = (
     (
@@ -71,34 +63,33 @@ class RoleContractError(ValueError):
     """A canonical role source cannot produce a valid neutral contract."""
 
 
-# Base template (lifted from composer.compose)
+# Base workflow template (loaded exclusively from plugin/skills/run/SKILL.md)
 
 def _load_base_template(base_path: str) -> str:
-    """Read the base CLAUDE.md template text."""
-    base_claude_md = ""
-    init_skill_path = os.path.join(base_path, "skills", "init", "SKILL.md")
-    repo_claude_path = os.path.join(os.path.dirname(base_path), "CLAUDE.md")
+    """Read the canonical System2 workflow body from ``skills/run/SKILL.md``."""
+    relative_path = os.path.join("skills", "run", "SKILL.md")
+    run_skill_path = os.path.join(base_path, relative_path)
+    try:
+        with open(run_skill_path, "r", encoding="utf-8") as fh:
+            skill_content = fh.read()
+    except (OSError, UnicodeError):
+        raise RoleContractError(
+            f"Canonical workflow source is missing or unreadable: {relative_path}"
+        ) from None
 
-    if os.path.isfile(init_skill_path):
-        try:
-            with open(init_skill_path, "r", encoding="utf-8") as fh:
-                skill_content = fh.read()
-            begin = skill_content.find("---BEGIN TEMPLATE---")
-            end = skill_content.find("---END TEMPLATE---")
-            if begin != -1 and end != -1:
-                begin += len("---BEGIN TEMPLATE---\n")
-                base_claude_md = skill_content[begin:end].rstrip("\n") + "\n"
-        except OSError:
-            pass
+    begin = skill_content.find(_WORKFLOW_BEGIN)
+    end = skill_content.find(_WORKFLOW_END)
+    if begin == -1 or end == -1 or end <= begin:
+        raise RoleContractError(
+            f"Canonical workflow source is missing {_WORKFLOW_BEGIN}/{_WORKFLOW_END} markers: {relative_path}"
+        )
 
-    if not base_claude_md and os.path.isfile(repo_claude_path):
-        try:
-            with open(repo_claude_path, "r", encoding="utf-8") as fh:
-                base_claude_md = fh.read()
-        except OSError:
-            pass
-
-    return base_claude_md
+    body = skill_content[begin + len(_WORKFLOW_BEGIN):end].strip("\n")
+    if not body.strip():
+        raise RoleContractError(
+            f"Canonical workflow source is empty: {relative_path}"
+        )
+    return body + "\n"
 
 
 def _section_offsets(text: str) -> Dict[str, int]:
@@ -293,10 +284,6 @@ def _load_role_contract(name: str, base_path: str) -> str:
 
     if not body:
         raise RoleContractError(f"Role contract {name!r} is empty: {relative_path}")
-    if name == "repo-governor":
-        body = _REPO_GOVERNOR_PERMISSION_DELIVERABLE_RE.sub(
-            _REPO_GOVERNOR_NEUTRAL_PERMISSION_POLICY, body, count=1
-        )
     for source, neutral in _ROLE_CONTRACT_REPLACEMENTS:
         body = body.replace(source, neutral)
     return body

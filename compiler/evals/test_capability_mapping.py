@@ -80,11 +80,11 @@ class MechanismMappingTest(unittest.TestCase):
             "capabilities and explicit non-capabilities",
         )
         with open(
-            os.path.join(oracle.PLUGIN_ROOT, "skills", "init", "SKILL.md"),
+            os.path.join(oracle.PLUGIN_ROOT, "skills", "run", "SKILL.md"),
             encoding="utf-8",
         ) as fh:
-            init_contract = fh.read()
-        self.assertIn("Write-Lease Lifecycle", init_contract)
+            workflow_contract = fh.read()
+        self.assertIn("Write-Lease Lifecycle", workflow_contract)
         self.assertIn("write-lease-lifecycle", _MECHANISM_TO_CAPABILITY)
 
     def test_union_exactly_covers_the_enforced_surface(self):

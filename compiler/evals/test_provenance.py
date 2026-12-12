@@ -147,7 +147,7 @@ class SourceDigestTest(unittest.TestCase):
         pi_labels = {label for label, _path, _root in pi}
 
         common = {
-            "base/plugin_metadata", "base/init_template",
+            "base/plugin_metadata", "base/run_workflow",
             "base/schema/overlay", "base/schema/anchor_map",
             "lowering/ir", "lowering/system2_compiler_init", "backend/base",
             "backend/degradation", "backend/generated", "backend/yaml",
@@ -349,7 +349,7 @@ class SourceDigestTest(unittest.TestCase):
             ("pi", "metadata/license", "license mutation\n"),
             ("pi", "metadata/source_version", "\n"),
             ("codex", "base/plugin_metadata", "plugin metadata mutation\n"),
-            ("codex", "base/init_template", "init mutation\n"),
+            ("codex", "base/run_workflow", "run workflow mutation\n"),
             ("codex", "base/schema/overlay", "schema mutation\n"),
             ("pi", "base/schema/anchor_map", "anchor mutation\n"),
             ("codex", "base/agent/executor", "agent mutation\n"),
@@ -405,7 +405,7 @@ class SourceDigestTest(unittest.TestCase):
             }
 
             mutations = (
-                "scripts/composer.py.preflip",
+                "scripts/composer.py",
                 "hooks/HOOKS.md",
                 "skills/doctor/SKILL.md",
                 "scripts/_system2_compiler/BUNDLE.json",

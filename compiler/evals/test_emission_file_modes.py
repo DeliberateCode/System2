@@ -33,7 +33,7 @@ class EmissionFileModeTest(unittest.TestCase):
     def test_claude_writer_respects_umask_and_preserves_existing_mode(self):
         self._assert_mode(
             lambda root: claude_code._write_outputs(root, "# System2\n", {}, []),
-            "CLAUDE.md",
+            os.path.join(".system2", "claude-code", "orchestrator.md"),
         )
 
 

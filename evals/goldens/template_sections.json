@@ -1,5 +1,5 @@
 {
-  "description": "Required section headings in the CLAUDE.md template (skills/init/SKILL.md)",
+  "description": "Required section headings in the canonical System2 workflow (skills/run/SKILL.md)",
   "version": "0.3.0",
   "required_headings": [
     "Operating principles",

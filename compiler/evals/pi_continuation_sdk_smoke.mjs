@@ -248,7 +248,7 @@ async function createTestSession(options = {}) {
       contexts,
     );
 
-    await session.prompt("Approved Gate 4: execute Tasks 007-010.");
+    await session.prompt("/system2 Approved Gate 4: execute Tasks 007-010.");
     assert.equal(contexts.length, 6, `Expected 6 turns (2 automatic continuations), got ${contexts.length}`);
 
     const branch = session.sessionManager.getBranch();
@@ -322,7 +322,7 @@ async function createTestSession(options = {}) {
       contexts1,
     );
 
-    await session1.prompt("Execute TASK-010.");
+    await session1.prompt("/system2 Execute TASK-010.");
     assert.equal(contexts1.length, 4);
     const branch = session1.sessionManager.getBranch();
     const visibleStall = branch.find(
@@ -344,11 +344,17 @@ async function createTestSession(options = {}) {
   const contexts2 = [];
   try {
     session2.agent.streamFunction = makeScriptedStream(
-      [{ stopReason: "stop", content: [{ type: "text", text: "Current status: stalled on TASK-010." }] }],
+      [
+        { stopReason: "stop", content: [{ type: "text", text: "Current status: stalled on TASK-010." }] },
+        { stopReason: "stop", content: [{ type: "text", text: "To resume, send an explicit resume directive." }] },
+        { stopReason: "stop", content: [{ type: "text", text: "Okay, keeping the workflow stalled until tomorrow." }] },
+      ],
       contexts2,
     );
     await session2.prompt("What's the current status?");
-    assert.equal(contexts2.length, 1, "Status query on stalled workflow must not auto-continue");
+    await session2.prompt("Explain how to resume the workflow.");
+    await session2.prompt("Continue with the plan tomorrow.");
+    assert.equal(contexts2.length, 3, "Status and non-directive resume messages must not auto-continue");
     const diag = (await callTool(session2, "system2_runtime_diagnostics", {})).result;
     assert.equal(diag.details.workflow.status, "stalled");
     assert.equal(diag.details.workflow.budget.noProgressCount, 2);
@@ -365,6 +371,15 @@ async function createTestSession(options = {}) {
   const session = await createTestSession();
   const contexts = [];
   try {
+    // Seed an ordinary pre-System2 root entry so branching back to branch[0]
+    // cleanly abandons the later /system2 workflow branch.
+    const seedContexts = [];
+    session.agent.streamFunction = makeScriptedStream(
+      [{ stopReason: "stop", content: [{ type: "text", text: "Neutral root reply." }] }],
+      seedContexts,
+    );
+    await session.prompt("Initial ordinary message.");
+
     session.agent.streamFunction = makeScriptedStream(
       [
         {
@@ -396,7 +411,7 @@ async function createTestSession(options = {}) {
       ],
       contexts,
     );
-    await session.prompt("Run TASK-010.");
+    await session.prompt("/system2 Run TASK-010.");
     assert.equal(contexts.length, 2, "stopReason='length' must not trigger semantic continuation");
     const diag = (await callTool(session, "system2_runtime_diagnostics", {})).result;
     assert.equal(diag.details.lastSettlement.decision, "settle");
@@ -489,7 +504,7 @@ async function createTestSession(options = {}) {
       ],
       contexts,
     );
-    await session.prompt("Execute TASK-010.");
+    await session.prompt("/system2 Execute TASK-010.");
     assert.equal(contexts.length, 2, "Cancellation during async agent_before_settle must suppress continuation");
   } finally {
     session.dispose();
@@ -568,7 +583,7 @@ async function createTestSession(options = {}) {
       ],
       contexts,
     );
-    await session.prompt("Run TASK-010.");
+    await session.prompt("/system2 Run TASK-010.");
     const branch = session.sessionManager.getBranch();
     const otherEntries = branch.filter((e) => e.type === "custom_message" && e.customType === "other-ext-continue");
     assert.equal(otherEntries.length, 1, "Other boundary handler entry must be preserved");
@@ -646,7 +661,34 @@ async function createTestSession(options = {}) {
       "Ordinary conversation must not write System2 state or continuation entries",
     );
 
-    // Fabricated provenance entry ID rejected
+    // Ordinary prompt containing orchestrator heading text must NOT activate System2.
+    await session.prompt("Please explain what '# System2 orchestrator (Pi)' means in docs.");
+    const branchAfterHeading = session.sessionManager.getBranch();
+    assert.equal(
+      branchAfterHeading.filter((e) => e.type === "custom" && String(e.customType).startsWith("system2-")).length,
+      0,
+      "Ordinary prompt quoting orchestrator heading must not activate System2",
+    );
+
+    // Generic workflow-state update on inactive conversation must be REJECTED (cannot sneak-activate).
+    const inactiveRejected = (await callTool(session, "system2_workflow_state", {
+      action: "update",
+      active: true,
+      status: "awaiting_approval",
+      objective: "Sneaky activation",
+    })).result;
+    assert.equal(inactiveRejected.details.rejected, true);
+    assert.match(inactiveRejected.content[0].text, /invoke \/system2/);
+    const diagStillInactive = (await callTool(session, "system2_runtime_diagnostics", {})).result;
+    assert.equal(diagStillInactive.details.workflow.active, false);
+
+    // Explicitly activate via /system2, then verify fabricated provenance entry ID is rejected.
+    const authContexts = [];
+    session.agent.streamFunction = makeScriptedStream(
+      [{ stopReason: "stop", content: [{ type: "text", text: "Checking Gate 0." }] }],
+      authContexts,
+    );
+    await session.prompt("/system2 Check provenance");
     const rejected = (await callTool(session, "system2_workflow_state", {
       action: "update",
       active: true,
@@ -660,6 +702,43 @@ async function createTestSession(options = {}) {
     })).result;
     assert.equal(rejected.details.rejected, true);
     assert.match(rejected.content[0].text, /not found on the active session branch/);
+
+    // Completion requests ("Please finish the workflow.") must NOT deactivate the active workflow.
+    const finishContexts = [];
+    session.agent.streamFunction = makeScriptedStream(
+      [{ stopReason: "stop", content: [{ type: "text", text: "Continuing toward completion." }] }],
+      finishContexts,
+    );
+    await session.prompt("Please finish the workflow.");
+    const finishDiag = (await callTool(session, "system2_runtime_diagnostics", {})).result;
+    assert.equal(finishDiag.details.workflow.active, true);
+    assert.notEqual(finishDiag.details.workflow.status, "inactive");
+
+    // Explicit exit stops workflow obligations and suppresses post-compaction reminders.
+    const exitContexts = [];
+    session.agent.streamFunction = makeScriptedStream(
+      [{ stopReason: "stop", content: [{ type: "text", text: "Exited workflow." }] }],
+      exitContexts,
+    );
+    await session.prompt("exit system2");
+    const exitDiag = (await callTool(session, "system2_runtime_diagnostics", {})).result;
+    assert.equal(exitDiag.details.workflow.active, false);
+    assert.equal(exitDiag.details.workflow.status, "inactive");
+    const leafAfterExit = session.sessionManager.getLeafId();
+    session.sessionManager.appendCompaction("Compacted after exit.", leafAfterExit, 200);
+    const postExitContexts = [];
+    session.agent.streamFunction = makeScriptedStream(
+      [{ stopReason: "stop", content: [{ type: "text", text: "Ordinary reply." }] }],
+      postExitContexts,
+    );
+    await session.prompt("Ordinary question after exiting System2.");
+    assert.equal(
+      session.sessionManager
+        .getBranch()
+        .filter((e) => e.type === "custom_message" && e.customType === "system2-workflow-context").length,
+      0,
+      "Exited workflow must not inject compaction reminders",
+    );
 
     // Diagnostics exposes legacy .pi/SYSTEM.md
     const diag = (await callTool(session, "system2_runtime_diagnostics", {})).result;
@@ -774,7 +853,7 @@ async function createTestSession(options = {}) {
       ],
       bashContexts,
     );
-    await bashSession.prompt("Execute TASK-010.");
+    await bashSession.prompt("/system2 Execute TASK-010.");
     assert.equal(bashContexts.length, 6, "Read-only bash loop must stall at maxNoProgress=2 instead of resetting progress");
     const bashDiag = (await callTool(bashSession, "system2_runtime_diagnostics", {})).result;
     assert.equal(bashDiag.details.workflow.status, "stalled");

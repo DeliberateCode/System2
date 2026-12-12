@@ -313,7 +313,7 @@ def _compute_files_to_write(
 ) -> List[str]:
     """Compute the intended write set (lifted from ``composer.compose``)."""
     files_to_write = [
-        os.path.join(project_path, "CLAUDE.md"),
+        os.path.join(project_path, ".system2", "claude-code", "orchestrator.md"),
         os.path.join(project_path, "spec", "overlay-manifest.lock"),
     ]
     for man in validated_manifests:

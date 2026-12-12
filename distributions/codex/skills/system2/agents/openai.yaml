@@ -1,0 +1,5 @@
+interface:
+  display_name: System2
+  short_description: Explicitly start the System2 engineering workflow.
+policy:
+  allow_implicit_invocation: false

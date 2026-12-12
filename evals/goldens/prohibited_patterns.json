@@ -23,8 +23,8 @@
     {
       "id": "no-dotclaude-agents-path-in-template",
       "pattern": "\\.claude/agents/",
-      "scope": "plugin/skills/init/SKILL.md",
-      "description": "No .claude/agents/ filesystem path in init template"
+      "scope": "plugin/skills/run/SKILL.md",
+      "description": "No .claude/agents/ filesystem path in canonical run workflow"
     },
     {
       "id": "no-system2-in-gitignore",

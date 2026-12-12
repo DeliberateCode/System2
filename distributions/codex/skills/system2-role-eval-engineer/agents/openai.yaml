@@ -1,0 +1,5 @@
+interface:
+  display_name: "System2 Role: eval-engineer"
+  short_description: Bounded System2 eval-engineer specialist role for explicit handoffs or direct requests.
+policy:
+  allow_implicit_invocation: false

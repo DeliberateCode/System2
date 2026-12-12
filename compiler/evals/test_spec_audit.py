@@ -146,7 +146,7 @@ class SpecAuditIntegrationTest(unittest.TestCase):
             (overlay / "system2.overlay.json").write_text(json.dumps(manifest), encoding="utf-8")
 
             for target, backend_cls, rel in (
-                ("claude-code", ClaudeCodeBackend, "CLAUDE.md"),
+                ("claude-code", ClaudeCodeBackend, ".system2/claude-code/orchestrator.md"),
                 ("codex", CodexBackend, "skills/system2-role-code-reviewer/SKILL.md"),
                 ("pi", PiBackend, ".pi/skills/system2-role-code-reviewer/SKILL.md"),
             ):
@@ -156,6 +156,7 @@ class SpecAuditIntegrationTest(unittest.TestCase):
                     res = ir.compose(_BASE, [str(overlay)], str(project))
                     self.assertIsNotNone(res.graph, res.errors)
                     backend_cls().emit(res.graph, str(project))
+                    self.assertFalse((project / "CLAUDE.md").exists())
                     emitted = (project / rel).read_text(encoding="utf-8")
                     self.assertIn("Overlay normal-review rule: verify retry jitter.", emitted)
                     self.assertIn("Overlay simplification rule: flag pass-through factories.", emitted)

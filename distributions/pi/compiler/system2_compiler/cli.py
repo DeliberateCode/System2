@@ -121,7 +121,7 @@ def _build_compose_report(
     )
     if target == "claude-code" and composed_lines > 500:
         report["size_warning"] = (
-            f"Composed CLAUDE.md is {composed_lines} lines "
+            f"Composed orchestrator (.system2/claude-code/orchestrator.md) is {composed_lines} lines "
             f"(exceeds 500-line threshold)."
         )
     if "profile" in result.report:
@@ -130,15 +130,15 @@ def _build_compose_report(
 
 
 def _render_composed_text(graph: System2Graph, backend: Backend) -> str:
-    """Render the composed CLAUDE.md text without writing into the project."""
+    """Render the composed Claude orchestrator text without writing into the project."""
     if backend.name != "claude-code":
         return ""
     tmp = tempfile.mkdtemp(prefix="system2-render-")
     try:
         backend.emit(graph, tmp)
-        claude_path = os.path.join(tmp, "CLAUDE.md")
-        if os.path.isfile(claude_path):
-            with open(claude_path, "r", encoding="utf-8") as fh:
+        orchestrator_path = os.path.join(tmp, ".system2", "claude-code", "orchestrator.md")
+        if os.path.isfile(orchestrator_path):
+            with open(orchestrator_path, "r", encoding="utf-8") as fh:
                 return fh.read()
         return ""
     finally:
@@ -333,7 +333,8 @@ def _do_compose(args, target: str, from_lock_verb: bool = False) -> int:
             sys.stdout.write(f"  Overlay: {ov['name']}@{ov['version']}\n")
         if target == "claude-code":
             sys.stdout.write(
-                f"\nComposed CLAUDE.md: {report.get('composed_lines', 0)} lines\n"
+                f"\nComposed orchestrator (.system2/claude-code/orchestrator.md): "
+                f"{report.get('composed_lines', 0)} lines\n"
             )
         else:
             sys.stdout.write(
@@ -364,7 +365,9 @@ def _do_compose(args, target: str, from_lock_verb: bool = False) -> int:
             }, indent=2) + "\n")
         else:
             if target == "claude-code":
-                sys.stdout.write("\n--- Composed CLAUDE.md (preview) ---\n")
+                sys.stdout.write(
+                    "\n--- Composed orchestrator (.system2/claude-code/orchestrator.md preview) ---\n"
+                )
                 preview_lines = claude_text.split("\n")[:20]
                 for pl in preview_lines:
                     sys.stdout.write(pl + "\n")
@@ -453,22 +456,17 @@ def _uninstall_report(
     }
 
     if result.is_last_overlay:
-        # Render the base template text the Claude backend reverted CLAUDE.md to.
-        claude_text = result.preview
         report = {
             "uninstall": uninstall_meta,
             "overlays": [],
             "contributions_applied": {},
         }
         if target == "claude-code":
-            report["composed_lines"] = _composed_lines(claude_text)
-            report["files_to_write"] = [
-                os.path.join(project_path, "CLAUDE.md")
-            ]
+            report["files_to_write"] = list(result.files_written)
         else:
             report["target"] = target
             report["files_to_write"] = list(result.files_written)
-        return report, claude_text
+        return report, ""
 
     remaining_paths = _remaining_source_paths(backend, project_path, args.name)
     recomposed = ir.compose(
@@ -537,10 +535,15 @@ def _do_uninstall(args, target: str) -> int:
             sys.stdout.write("=" * 40 + "\n")
             for ov in report.get("overlays", []):
                 sys.stdout.write(f"  Overlay: {ov['name']}@{ov['version']}\n")
-            if target == "claude-code":
+            if target == "claude-code" and not result.is_last_overlay:
                 sys.stdout.write(
-                    f"\nComposed CLAUDE.md: "
+                    f"\nComposed orchestrator (.system2/claude-code/orchestrator.md): "
                     f"{report.get('composed_lines', 0)} lines\n"
+                )
+            elif target == "claude-code":
+                sys.stdout.write(
+                    "\nRemoving the last overlay removes System2-owned composition artifacts "
+                    "and returns to the base workflow.\n"
                 )
             else:
                 sys.stdout.write(
@@ -567,14 +570,16 @@ def _do_uninstall(args, target: str) -> int:
                 sys.stdout.write("Files/directories to remove:\n")
                 for a in artifacts:
                     sys.stdout.write(f"  {a}\n")
-            if target == "claude-code":
-                sys.stdout.write("\n--- Composed CLAUDE.md (preview) ---\n")
+            if target == "claude-code" and claude_text:
+                sys.stdout.write(
+                    "\n--- Composed orchestrator (.system2/claude-code/orchestrator.md preview) ---\n"
+                )
                 preview_lines = claude_text.split("\n")[:20]
                 for pl in preview_lines:
                     sys.stdout.write(pl + "\n")
                 if len(claude_text.split("\n")) > 20:
                     sys.stdout.write("... (truncated)\n")
-            else:
+            elif target != "claude-code":
                 sys.stdout.write(f"\n--- {target} target plan ---\n")
             sys.stdout.write("\nFiles that would be written:\n")
             for fp in result.files_written:
@@ -622,9 +627,10 @@ def _do_uninstall(args, target: str) -> int:
             sys.stdout.write(f"  Remaining: {remaining_str}\n")
         else:
             sys.stdout.write("  Remaining: (none)\n")
-        sys.stdout.write("  Files written:\n")
-        for fp in written:
-            sys.stdout.write(f"    {fp}\n")
+        if written:
+            sys.stdout.write("  Files written:\n")
+            for fp in written:
+                sys.stdout.write(f"    {fp}\n")
         if artifacts:
             sys.stdout.write("  Files/directories removed:\n")
             for a in artifacts:
@@ -635,18 +641,18 @@ def _do_uninstall(args, target: str) -> int:
 # doctor
 
 def _doctor_result_dict(rpt: DoctorReport) -> dict:
-    """Reconstruct the oracle's ``drift_check`` result dict from a ``DoctorReport``."""
+    """Reconstruct the Claude doctor result dict from a ``DoctorReport``."""
     return {
         "status": rpt.status,
         "details": rpt.details,
         "system2_version": rpt.system2_version,
         "overlays": rpt.overlays,
-        "claude_md_composed": rpt.composed,
+        "orchestrator_composed": rpt.composed,
     }
 
 
 def _print_doctor_report(result: dict) -> None:
-    """Print the human-readable drift report (verbatim from ``composer._print_doctor_report``)."""
+    """Print the human-readable drift report."""
     status = result["status"]
     version_info = result["system2_version"]
     overlays = result["overlays"]
@@ -664,7 +670,8 @@ def _print_doctor_report(result: dict) -> None:
         f"locked={version_info['locked']}\n"
     )
     sys.stdout.write(
-        f"CLAUDE.md composed: {'yes' if result['claude_md_composed'] else 'no'}\n"
+        "Composed orchestrator (.system2/claude-code/orchestrator.md): "
+        f"{'yes' if result['orchestrator_composed'] else 'no'}\n"
     )
 
     if overlays:

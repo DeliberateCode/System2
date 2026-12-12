@@ -5,8 +5,7 @@ plugin. This page covers the overlay and reusable profile commands provided by t
 Claude Code integration. See the [Overlays index](../overlays.md) for channel availability, and
 [Installation and Updating (Claude Code)](../installation/claude-code.md) for setup.
 
-Overlays are entirely optional: `/system2:init` remains base-only and produces the same
-orchestrator instructions regardless of installed or available overlays.
+Overlays are entirely optional: without overlays, `/system2:run` uses the base System2 workflow. Configuring or activating overlays does not create or modify `CLAUDE.md` or `AGENTS.md` and does not start an engineering workflow.
 
 ## Composing overlays
 
@@ -28,11 +27,11 @@ As an alternative to passing paths, a project may provide `.system2/overlays.jso
 with an `"overlays"` array of path strings. This is an optional input list; the generated
 composition lock remains `spec/overlay-manifest.lock`.
 
-`/system2:compose` validates manifests, detects structural conflicts, reports warnings, then writes project-local composed artifacts:
+`/system2:compose` validates manifests, detects structural conflicts, reports warnings, then writes project-local composed artifacts into passive System2-owned storage (never `CLAUDE.md` or `AGENTS.md`):
 
-- `CLAUDE.md` with base System2 instructions plus overlay-contributed sections
+- `.system2/claude-code/orchestrator.md` with base System2 instructions plus overlay-contributed sections (loaded by `/system2:run` when `spec/overlay-manifest.lock` is present and current)
 - `.system2/overlays/<overlay-name>/` with local copies of overlay content
-- `.claude/agents/<auxiliary-agent>.md` for overlay-contributed auxiliary agents
+- `.claude/agents/<auxiliary-agent>.md` for overlay-contributed auxiliary agents (scoped to active System2 workflows or explicit requests)
 - `spec/overlay-manifest.lock` with versions, hashes, and applied contributions
 
 The lock file records the overlay source paths used during composition. On subsequent updates, `--from-lock` reads those paths so you don't need to retype them:
@@ -47,9 +46,9 @@ To remove an overlay without affecting others, use `--uninstall` with the overla
 /system2:compose --uninstall my-overlay
 ```
 
-This recomposes the project with the remaining overlays and cleans up the removed overlay's cached content, auxiliary agents, and lock file entries. If the removed overlay was the last one, the project reverts to base System2. A dry-run preview is always shown before any files are modified.
+This recomposes the project with the remaining overlays and cleans up the removed overlay's cached content, auxiliary agents, and lock file entries. If the removed overlay was the last one, System2 removes `.system2/claude-code/orchestrator.md`, `spec/overlay-manifest.lock`, and the overlay's cached content and auxiliary agents, returning `/system2:run` to the base workflow without touching `CLAUDE.md` or `AGENTS.md`. A dry-run preview is always shown before any files are modified.
 
-Overlay composition is explicit. `/system2:init` remains base-only and produces the same orchestrator instructions regardless of installed or available overlays.
+Overlay composition is explicit and never starts a workflow on its own. Invoke `/system2:run <task>` when you want to run System2.
 
 ## Overlay profiles
 

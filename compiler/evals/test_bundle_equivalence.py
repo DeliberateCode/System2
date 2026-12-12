@@ -1,4 +1,10 @@
-"""Bundle-equivalence regression tests."""
+"""Bundle-equivalence regression tests.
+
+Verifies that the production plugin shim ``plugin/scripts/composer.py`` matches
+the source ``system2_compiler.cli`` across every CLI-contract verb — both under
+default execution and when the retired ``SYSTEM2_USE_BUNDLE=0`` flag is set —
+and never writes consumer ``CLAUDE.md``.
+"""
 
 import os
 import shutil
@@ -11,44 +17,30 @@ import unittest
 from evals import oracle
 from evals import test_cli_contract as clic
 
-# The flipped plugin shim and the immutable preflip engine live side-by-side in the plugin scripts dir.
-PREFLIP_PATH = oracle.COMPOSER_PATH
-SCRIPTS_DIR = os.path.dirname(PREFLIP_PATH)
+SCRIPTS_DIR = os.path.join(oracle.PLUGIN_ROOT, "scripts")
 SHIM_PATH = os.path.join(SCRIPTS_DIR, "composer.py")
 
 
-def _run_setup(cell, project, env):
-    """Reproduce a cell's pre-state on *project* using the frozen preflip engine."""
-    for step in cell.setup:
-        name, _argv = step
-        if name == "mutate_lock_version":
-            clic._run_oracle_setup(step, project, env)
-            continue
-        resolved = [project if a == clic._PROJ else a for a in step[1]]
-        subprocess.run(
-            [sys.executable, PREFLIP_PATH] + resolved,
-            capture_output=True, text=True, env=env, cwd=SCRIPTS_DIR,
-        )
-
-
-def _capture(engine_path, cell, env_extra):
-    """Run *cell*'s measured composer-flag argv against *engine_path*."""
+def _capture_shim(cell, env_extra):
+    """Run *cell*'s composer-flag argv against ``plugin/scripts/composer.py``."""
     home = tempfile.mkdtemp(prefix="bundle-eq-home-")
     project = tempfile.mkdtemp(prefix="bundle-eq-proj-")
     env = clic._hermetic_env(home)
     env.update(env_extra)
     try:
-        _run_setup(cell, project, env)
-        argv = [
-            project if a == clic._PROJ else (home if a == clic._HOME else a)
-            for a in cell.oracle_argv
-        ]
+        for step in cell.setup:
+            clic._run_compiler_setup(step, project, env)
+        argv = clic._resolve_argv(cell.oracle_argv, project, home)
         capture_started = time.time()
         completed = subprocess.run(
-            [sys.executable, engine_path] + argv,
+            [sys.executable, SHIM_PATH] + argv,
             capture_output=True, text=True, env=env, cwd=SCRIPTS_DIR,
         )
         capture_finished = time.time()
+        if os.path.exists(os.path.join(project, "CLAUDE.md")):
+            raise AssertionError(
+                f"[{cell.name}] composer.py shim unexpectedly wrote consumer CLAUDE.md"
+            )
         stdout, stderr = clic._normalize_capture(
             completed.stdout, completed.stderr, project, home,
             capture_started, capture_finished,
@@ -59,53 +51,52 @@ def _capture(engine_path, cell, env_extra):
         shutil.rmtree(project, ignore_errors=True)
 
 
-def capture_preflip(cell):
-    """The immutable oracle leg: the frozen ``composer.py.preflip`` engine."""
-    return _capture(PREFLIP_PATH, cell, {})
-
-
-def capture_bundle(cell):
-    """The flip leg: the shim ``composer.py`` delegating to the bundle (switch ON)."""
-    return _capture(SHIM_PATH, cell, {"SYSTEM2_USE_BUNDLE": "1"})
-
-
 class BundleEquivalenceTest(unittest.TestCase):
-    """Hard gate: shim/bundle output == frozen preflip output, every verb."""
+    """Hard gate: shim/bundle output == source compiler CLI, every verb."""
 
     @classmethod
     def setUpClass(cls):
-        oracle.verify_pin()
         if not os.path.isdir(os.path.join(SCRIPTS_DIR, "_system2_compiler")):
             raise unittest.SkipTest(
-                "vendored bundle absent; run "
-                "`python3 tools/build_bundle.py --dest System2/plugin/scripts/` first"
+                "vendored bundle absent; run `python3 compiler/tools/regen_all.py` first"
             )
 
-    def test_bundle_matches_preflip_across_all_verbs(self):
+    def test_bundle_matches_source_compiler_across_all_verbs(self):
         for cell in clic._cells():
             with self.subTest(cell=cell.name):
-                pre_out, pre_err, pre_code = capture_preflip(cell)
-                bun_out, bun_err, bun_code = capture_bundle(cell)
+                src_out, src_err, src_code = clic._capture_compiler(cell)
+                bun_out, bun_err, bun_code = _capture_shim(cell, {})
                 self.assertEqual(
-                    pre_code, bun_code,
-                    msg=f"[{cell.name}] exit code: preflip {pre_code} != bundle {bun_code}",
+                    src_code, bun_code,
+                    msg=f"[{cell.name}] exit code: source {src_code} != bundle {bun_code}",
                 )
                 self.assertEqual(
-                    pre_out, bun_out,
-                    msg=f"[{cell.name}] stdout mismatch: bundle != frozen preflip",
+                    src_out, bun_out,
+                    msg=f"[{cell.name}] stdout mismatch: bundle != source compiler",
                 )
                 self.assertEqual(
-                    pre_err, bun_err,
-                    msg=f"[{cell.name}] stderr mismatch: bundle != frozen preflip",
+                    src_err, bun_err,
+                    msg=f"[{cell.name}] stderr mismatch: bundle != source compiler",
                 )
 
+    def test_legacy_bypass_env_still_routes_through_bundle(self):
+        # SYSTEM2_USE_BUNDLE=0 must not re-enable legacy CLAUDE.md writing.
+        for name in ("compose_json", "compose_dry_run_text", "uninstall_last_json"):
+            cell = next(c for c in clic._cells() if c.name == name)
+            with self.subTest(cell=name):
+                src_out, src_err, src_code = clic._capture_compiler(cell)
+                off_out, off_err, off_code = _capture_shim(
+                    cell, {"SYSTEM2_USE_BUNDLE": "0"}
+                )
+                self.assertEqual((src_out, src_err, src_code), (off_out, off_err, off_code))
+
     def test_self_teeth_one_byte_divergence_is_caught(self):
-        """A one-byte mutation of the preflip output must not equal the bundle's."""
+        """A one-byte mutation of the source output must not equal the bundle's."""
         cell = clic._cells()[0]
-        pre_out, _pre_err, _pre_code = capture_preflip(cell)
-        bun_out, _bun_err, _bun_code = capture_bundle(cell)
-        self.assertEqual(pre_out, bun_out)
-        mutated = pre_out + "X" if pre_out else "X"
+        src_out, _src_err, _src_code = clic._capture_compiler(cell)
+        bun_out, _bun_err, _bun_code = _capture_shim(cell, {})
+        self.assertEqual(src_out, bun_out)
+        mutated = src_out + "X" if src_out else "X"
         self.assertNotEqual(mutated, bun_out)
 
 

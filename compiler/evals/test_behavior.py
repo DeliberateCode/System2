@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -73,41 +74,22 @@ class PathSafetyTest(unittest.TestCase):
             shutil.rmtree(sibling, ignore_errors=True)
 
 
-class ConflictRefusalParityTest(unittest.TestCase):
-    """known-conflict refusal message byte-matches the oracle."""
+class ConflictRefusalTest(unittest.TestCase):
+    """known-conflict overlays are refused cleanly without writing."""
 
-    def test_conflict_refusal_message_matches_oracle(self):
+    def test_conflict_refusal_reports_structural_conflict(self):
         proj = _mktemp("compose-conflict-")
         try:
             result = ir.compose(_BASE, [_CONFLICT_A, _CONFLICT_B], proj)
+            self.assertEqual([], os.listdir(proj), "refusal must not write under project")
         finally:
             shutil.rmtree(proj, ignore_errors=True)
 
         self.assertIsNone(result.graph, "known conflict must produce no graph")
         self.assertTrue(result.errors, "known conflict must produce errors")
-
-        oracle_proj = _mktemp("oracle-conflict-")
-        run = oracle.invoke_oracle(_BASE, [_CONFLICT_A, _CONFLICT_B], oracle_proj)
-        try:
-            self.assertNotEqual(
-                0, run.exit_code, "oracle must refuse the known-conflict pair"
-            )
-            doc = json.loads(run.stdout)
-            oracle_errors = doc.get("errors", [])
-            self.assertTrue(oracle_errors, "oracle refusal must carry errors")
-            # Byte-for-byte parity on the structural-conflict message.
-            self.assertEqual(
-                oracle_errors[0],
-                result.errors[0],
-                msg=(
-                    "compose refusal message must byte-match the oracle's:\n"
-                    f"  oracle : {oracle_errors[0]!r}\n"
-                    f"  compose: {result.errors[0]!r}"
-                ),
-            )
-        finally:
-            oracle.cleanup_run(run)
-            shutil.rmtree(oracle_proj, ignore_errors=True)
+        self.assertIn("Structural conflict", result.errors[0])
+        self.assertIn("conflict-a", result.errors[0])
+        self.assertIn("conflict-b", result.errors[0])
 
 
 class DeclarationSingletonTest(unittest.TestCase):
@@ -161,7 +143,11 @@ class DryRunTest(unittest.TestCase):
         try:
             result = ir.compose(_BASE, [_TEST_OVERLAY], proj, dry_run=True)
             joined = "\n".join(result.files_to_write)
-            self.assertIn(os.path.join(proj, "CLAUDE.md"), result.files_to_write)
+            self.assertIn(
+                os.path.join(proj, ".system2", "claude-code", "orchestrator.md"),
+                result.files_to_write,
+            )
+            self.assertNotIn(os.path.join(proj, "CLAUDE.md"), result.files_to_write)
             self.assertIn(
                 os.path.join(proj, "spec", "overlay-manifest.lock"),
                 result.files_to_write,
@@ -177,16 +163,20 @@ class AtomicWriteRestoreTest(unittest.TestCase):
     def _seed_project(self):
         proj = _mktemp("atomic-")
         os.makedirs(os.path.join(proj, "spec"), exist_ok=True)
-        claude = os.path.join(proj, "CLAUDE.md")
+        os.makedirs(os.path.join(proj, ".system2", "claude-code"), exist_ok=True)
+        orchestrator = os.path.join(proj, ".system2", "claude-code", "orchestrator.md")
+        consumer_claude = os.path.join(proj, "CLAUDE.md")
         lock = os.path.join(proj, "spec", "overlay-manifest.lock")
-        with open(claude, "w", encoding="utf-8") as fh:
-            fh.write("PRE-EXISTING CLAUDE\n")
+        with open(orchestrator, "w", encoding="utf-8") as fh:
+            fh.write("PRE-EXISTING ORCHESTRATOR\n")
+        with open(consumer_claude, "w", encoding="utf-8") as fh:
+            fh.write("PRE-EXISTING CONSUMER CLAUDE\n")
         with open(lock, "w", encoding="utf-8") as fh:
             fh.write("PRE-EXISTING LOCK\n")
-        return proj, claude, lock
+        return proj, orchestrator, consumer_claude, lock
 
     def test_failure_mid_write_restores_backups_no_leftovers(self):
-        proj, claude, lock = self._seed_project()
+        proj, orchestrator, consumer_claude, lock = self._seed_project()
         result = ir.compose(_BASE, [_TEST_OVERLAY], proj)
         self.assertIsNotNone(result.graph)
 
@@ -206,11 +196,17 @@ class AtomicWriteRestoreTest(unittest.TestCase):
             cc.shutil.copy2 = original_copy2
 
         # Pre-existing files must be restored byte-for-byte.
-        with open(claude, "r", encoding="utf-8") as fh:
+        with open(orchestrator, "r", encoding="utf-8") as fh:
             self.assertEqual(
-                "PRE-EXISTING CLAUDE\n",
+                "PRE-EXISTING ORCHESTRATOR\n",
                 fh.read(),
-                msg="CLAUDE.md was not restored after the write failure",
+                msg="orchestrator.md was not restored after the write failure",
+            )
+        with open(consumer_claude, "r", encoding="utf-8") as fh:
+            self.assertEqual(
+                "PRE-EXISTING CONSUMER CLAUDE\n",
+                fh.read(),
+                msg="consumer CLAUDE.md must remain untouched",
             )
         with open(lock, "r", encoding="utf-8") as fh:
             self.assertEqual(
@@ -230,13 +226,18 @@ class AtomicWriteRestoreTest(unittest.TestCase):
 
     def test_successful_emit_writes_artifacts(self):
         # Positive control: without an injected failure, emit produces the
-        # CLAUDE.md and lock (so the failure test's restore is meaningful).
+        # composed orchestrator and lock without touching consumer CLAUDE.md.
         proj = _mktemp("atomic-ok-")
         try:
             result = ir.compose(_BASE, [_TEST_OVERLAY], proj)
             written = ClaudeCodeBackend().emit(result.graph, proj)
             self.assertTrue(written)
-            self.assertTrue(os.path.isfile(os.path.join(proj, "CLAUDE.md")))
+            self.assertTrue(
+                os.path.isfile(
+                    os.path.join(proj, ".system2", "claude-code", "orchestrator.md")
+                )
+            )
+            self.assertFalse(os.path.exists(os.path.join(proj, "CLAUDE.md")))
             self.assertTrue(
                 os.path.isfile(os.path.join(proj, "spec", "overlay-manifest.lock"))
             )
@@ -245,6 +246,178 @@ class AtomicWriteRestoreTest(unittest.TestCase):
             )
         finally:
             shutil.rmtree(proj, ignore_errors=True)
+
+
+def _parse_emitted_frontmatter(text: str) -> tuple:
+    """Split emitted Markdown into (parsed_yaml_dict, body_str) using a real YAML parser when available."""
+    lines = text.splitlines()
+    assert lines and lines[0] == "---", f"Missing opening YAML delimiter: {text!r}"
+    end_idx = None
+    for idx in range(1, len(lines)):
+        if lines[idx] == "---":
+            end_idx = idx
+            break
+    assert end_idx is not None, f"Missing closing YAML delimiter: {text!r}"
+    fm_text = "\n".join(lines[1:end_idx]) + "\n"
+    body = "\n".join(lines[end_idx + 1 :])
+
+    # Prefer PyYAML or Ruby's Psych (libyaml) for full YAML 1.2 validation.
+    parsed = None
+    try:
+        import yaml  # type: ignore
+
+        parsed = yaml.safe_load(fm_text)
+    except ImportError:
+        ruby = shutil.which("ruby")
+        if ruby:
+            proc = subprocess.run(
+                [ruby, "-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(STDIN.read))"],
+                input=fm_text,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode != 0:
+                raise AssertionError(
+                    f"Emitted frontmatter is invalid YAML:\n{fm_text}\nRuby error: {proc.stderr}"
+                )
+            parsed = json.loads(proc.stdout)
+
+    if parsed is None:
+        # Strict stdlib fallback: ensure no corrupted block-scalar header and decode description.
+        for ln in lines[1:end_idx]:
+            if ln.startswith("description:"):
+                val = ln.split(":", 1)[1].strip()
+                if val.startswith((">", "|")):
+                    assert "Use only during" not in val, f"Corrupted block scalar header: {ln!r}"
+        parsed = {"raw": fm_text}
+
+    return parsed, body
+
+
+class AuxiliaryAgentFrontmatterScopingTest(unittest.TestCase):
+    """Composing and emitting auxiliary agents preserves valid YAML across scalar forms."""
+
+    _CASES = (
+        (
+            "folded-strip-multiline",
+            "description: >-\n  Review repository changes.\n",
+            "Review repository changes.",
+            "Inspect diffs carefully.\n",
+        ),
+        (
+            "literal-multiline",
+            "description: |\n  Review repository changes.\n  Focus on security boundaries.\n",
+            "Focus on security boundaries.",
+            "Inspect diffs carefully.\n",
+        ),
+        (
+            "single-quoted-colon",
+            "description: 'Review repo: check ''main'' branch.'\n",
+            "Review repo: check 'main' branch.",
+            "Inspect diffs carefully.\n",
+        ),
+        (
+            "double-quoted-colon",
+            'description: "Review repo: check boundaries."\n',
+            "Review repo: check boundaries.",
+            "Inspect diffs carefully.\n",
+        ),
+        (
+            "plain-multiline",
+            "description: Review repository\n  changes carefully\n",
+            "Review repository changes carefully",
+            "Inspect diffs carefully.\n",
+        ),
+        (
+            "literal-multiline-trailing-comment",
+            "description: |-\n    Review documentation.\n  # Preserve contributor context\n",
+            "Review documentation.",
+            "Inspect diffs carefully.\n",
+        ),
+        (
+            "already-scoped-no-dup",
+            "description: >-\n  Review repository changes.\n  Use only during an active System2 workflow or when explicitly requested.\n",
+            "Review repository changes.",
+            "Use this specialist only during an active System2 workflow.\n\nInspect diffs carefully.\n",
+        ),
+    )
+
+    def test_compose_emit_preserves_valid_yaml_and_scope_across_scalar_forms(self):
+        scope_suffix = "Use only during an active System2 workflow or when explicitly requested."
+        for label, desc_yaml, expected_orig, body_text in self._CASES:
+            with self.subTest(case=label), tempfile.TemporaryDirectory(prefix="aux-yaml-") as tmp:
+                overlay = os.path.join(tmp, "yaml-overlay")
+                project = os.path.join(tmp, "project")
+                os.makedirs(os.path.join(overlay, "agents"), exist_ok=True)
+                os.makedirs(project, exist_ok=True)
+
+                agent_src = (
+                    "---\n"
+                    "name: yaml-scout\n"
+                    f"{desc_yaml}"
+                    "tools:\n"
+                    "  - Read\n"
+                    "  - Grep\n"
+                    "---\n"
+                    f"{body_text}"
+                )
+                src_parsed, _ = _parse_emitted_frontmatter(agent_src)
+                if "description" in src_parsed:
+                    self.assertIn(expected_orig, src_parsed["description"])
+
+                with open(os.path.join(overlay, "agents", "yaml-scout.md"), "w", encoding="utf-8") as fh:
+                    fh.write(agent_src)
+                manifest = {
+                    "schema_version": "1.0.0",
+                    "name": "yaml-overlay",
+                    "version": "1.0.0",
+                    "description": "Auxiliary agent YAML scoping regression fixture",
+                    "contributions": {
+                        "auxiliary_agents": [
+                            {
+                                "name": "yaml-scout",
+                                "role": "Review repository changes",
+                                "pipeline": False,
+                                "delegation_policy": "orchestrator_optional",
+                                "agent_file": "agents/yaml-scout.md",
+                            }
+                        ]
+                    },
+                }
+                with open(os.path.join(overlay, "system2.overlay.json"), "w", encoding="utf-8") as fh:
+                    json.dump(manifest, fh, indent=2)
+
+                result = ir.compose(_BASE, [overlay], project)
+                self.assertIsNotNone(result.graph, result.errors)
+                backend = ClaudeCodeBackend(base_path=_BASE, compose_fn=ir.compose)
+                backend.emit(result.graph, project)
+
+                emitted_path = os.path.join(project, ".claude", "agents", "yaml-scout.md")
+                with open(emitted_path, "r", encoding="utf-8") as fh:
+                    emitted = fh.read()
+
+                # Repeated scoping/emission must be idempotent (no duplicated suffix).
+                self.assertEqual(cc._scope_auxiliary_agent_markdown(emitted), emitted)
+
+                parsed, body = _parse_emitted_frontmatter(emitted)
+                if "description" in parsed:
+                    self.assertEqual(parsed["name"], "yaml-scout")
+                    self.assertEqual(parsed["tools"], ["Read", "Grep"])
+                    desc = parsed["description"]
+                    self.assertIn(expected_orig, desc)
+                    self.assertEqual(desc.count(scope_suffix), 1, desc)
+                    if label == "literal-multiline-trailing-comment":
+                        self.assertNotIn("Preserve contributor context", desc)
+                        self.assertIn("  # Preserve contributor context", emitted)
+                self.assertIn("Inspect diffs carefully.", body)
+                self.assertEqual(
+                    body.lower().count("active system2 workflow"),
+                    1,
+                    f"Duplicate or missing body scope in {label}: {body!r}",
+                )
+                self.assertFalse(os.path.exists(os.path.join(project, "CLAUDE.md")))
+                self.assertEqual(backend.doctor(project).status, "current")
 
 
 if __name__ == "__main__":
