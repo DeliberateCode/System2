@@ -178,7 +178,10 @@ def render_orchestrator_guidance(
     if ir.gate_graph.approval_rule:
         lines.extend(["", f"- Approval rule: {ir.gate_graph.approval_rule}"])
     lines.extend([
-        "", "Resolve scope with the user before drafting the spec chain. Dispatch "
+        "", "Resolve scope with the user before drafting the spec chain. Before "
+        "requesting Gate 4 approval in the full planning flow, delegate one full "
+        f"independent specification audit (`mode: spec-audit`) to {skill_ref('code-reviewer')} "
+        "and inspect its report and coverage (see `## Specification Audit`). Dispatch "
         f"{skill_ref('executor')} only after Gate 4 approval or an explicit user "
         "override for that scope. Gate 5 uses the recorded verification evidence, "
         "not just the executor's summary.",
@@ -230,6 +233,14 @@ def render_orchestrator_guidance(
     quality_section = _template_section(ir, "Shared Quality Policy")
     if quality_section:
         lines.extend(["", *quality_section.splitlines()])
+    spec_audit_section = _template_section(ir, "Specification Audit")
+    if spec_audit_section:
+        adapted_audit = re.sub(
+            r"\bsystem2:([a-z0-9-]+)\b",
+            lambda match: skill_ref(match.group(1)),
+            spec_audit_section,
+        )
+        lines.extend(["", *adapted_audit.splitlines()])
     lines.extend(_orchestrator_overlays(ir, skill_ref))
     return lines
 

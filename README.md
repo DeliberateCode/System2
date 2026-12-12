@@ -30,7 +30,7 @@ An orchestrator drives the workflow and delegates specialist work to subagents. 
 | `security-sentinel` | Review security-sensitive changes and threat models |
 | `eval-engineer` | Evaluate agentic or model-dependent behavior |
 | `docs-release` | Update documentation, changelogs, and release notes |
-| `code-reviewer` | Review correctness, scope, and maintainability |
+| `code-reviewer` | Review correctness, scope, and maintainability; run simplification and `spec-audit` modes |
 | `postmortem-scribe` | Produce incident postmortems |
 | `mcp-toolsmith` | Design and review MCP tools |
 
@@ -124,6 +124,7 @@ You can also request a specialist role directly:
 
 ```text
 Use the spec-coordinator to draft the context for a caching feature.
+Use the code-reviewer in spec-audit mode to audit spec/ before Gate 4.
 Use the test-engineer to verify the current implementation.
 Use the security-sentinel to review the authentication changes.
 ```
@@ -170,6 +171,14 @@ See [Overlays and profiles](docs/overlays.md).
 System2 ships a shared quality policy and execution CLI (`system2 quality`) supporting Python and TypeScript repositories out of the box, with extensible language adapters, tiered verification (`fast`, `task`, `deep`), advisory cross-language `ast-grep` structural rules, identity-aware baselines, evidence freshness checks, and optional mutation-testing integrations (`StrykerJS`, `mutmut`).
 
 See [Shared Cross-Language Quality Checks](docs/quality.md).
+
+## Specification auditing
+
+Before Gate 4 approval in the full planning flow (or whenever you ask directly to audit a specification folder), System2 can run `code-reviewer` in read-only `spec-audit` mode across the planning chain (`spec/context.md`, `spec/requirements.md`, `spec/design.md`, `spec/tasks.md`, and referenced contracts), complemented by focused drafting checks in `requirements-engineer`, `design-architect`, and `task-planner`.
+
+Specification auditing checks for witnessed logical, temporal, authority, observability, tool-contract, and cross-artifact contradictions without requiring an implementation diff. It produces evidence for human review—not formal verification, not gate approval, and not a replacement for post-execution verification or final code review.
+
+See [Specification Auditing](docs/spec-audit.md).
 
 ## Engineering behavior
 

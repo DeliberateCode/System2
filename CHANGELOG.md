@@ -7,6 +7,22 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-11
+
+### Added
+
+- Explicit read-only `spec-audit` mode in `plugin/agents/code-reviewer.md`, with the 25-class audit taxonomy (`A01`–`A12`, `B01`–`B09`, `C01`–`C04`), sequential procedure (`Inventory -> Pass A -> Pass B -> Pass C -> Reconcile`), source-grounded evidence discipline, status semantics (`success`/`blockers`/`failure`), and a compact reporting contract.
+- Canonical `## Specification Audit` workflow guidance in `plugin/skills/init/SKILL.md` and `CLAUDE.md` (projected into Codex and Pi orchestrators via `compiler/system2_compiler/backends/_guidance.py` with harness-adapted role references) covering pre-Gate-4 auditing, direct bounded folder audits, stage maturity, owner-based correction routing, approval/freshness boundaries, and 3-cycle repair escalation.
+- Focused consistency checks during drafting and revision in `requirements-engineer`, `design-architect`, and `task-planner` without altering required artifact headings or write allowlists.
+- Focused integration tests (`compiler/evals/test_spec_audit.py`), Gate 4 specialist-progress coverage in `compiler/evals/pi_workflow_unit.mjs`, user documentation (`docs/spec-audit.md` and `README.md`), and a 19-case semantic evaluation corpus (`evals/audit/cases.json` + `evals/audit/README.md`) separating model-visible `inputs` from hidden `expected` judgments.
+
+### Changed
+
+- Clarified explicit operating-mode boundaries (`Normal review`, `Simplification mode`, `spec-audit`) in `code-reviewer` while keeping its read-only toolset (`Read`, `Grep`, `Glob`, `Bash`) and existing overlay anchors (`Review checklist:`, `Surface-area delta:`, `Simplification mode:`) intact.
+- Updated `compiler/system2_compiler/backends/pi.py` workflow-state guidance to note that preimplementation `spec-audit` results are planning evidence only and never substitute for Gate 4 approval, task verification, or post-execution final review.
+
+**Verification limits:** Deterministic checks (core evals, root evals, compiler tests, golden drivers, `regen_all.py --check`, `check_no_old_repo_refs.py`, and Pi workflow unit tests) verify packaging, prompt delivery, overlay anchor compatibility, Pi runtime boundaries, and corpus input validity. Live model semantic evaluation of `evals/audit/cases.json` remains `not_run`.
+
 ## [1.3.0] - 2026-12-09
 
 ### Added

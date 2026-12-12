@@ -1,0 +1,539 @@
+{
+  "schema_version": "system2-spec-audit-eval/2.0.0",
+  "live_evaluation_status": "not_run",
+  "cases": [
+    {
+      "id": "static-band-gap-and-dead-trigger",
+      "classes": ["A01", "A02", "A06"],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "requirements",
+        "handoff": "mode: spec-audit. Audit spec/requirements.md at requirements stage. Do not edit files.",
+        "files": {
+          "spec/requirements.md": "# Requirements\nScope: Complete classifier for integer score x in [0, 100]; every input requires exactly one decision (`accept`, `reject`, `low`, `high`) with no override or default. All listed branches must be reachable.\n- REQ-001: When x >= 50, output `accept`.\n- REQ-002: When x <= 70, output `reject`.\n- REQ-003: When integer age >= 33 and age <= 32, assign tier `special`.\n- REQ-004: Separate band classifier for integer y in [0, 100] (complete, no default): y < 50 -> `low`, y > 50 -> `high`.\n"
+        }
+      },
+      "expected": {
+        "disposition": "witnessed_defect",
+        "blocks": "Gate 2 requirements approval",
+        "facts": [
+          "A01: x = 60 triggers both REQ-001 (`accept`) and REQ-002 (`reject`) with no override.",
+          "A02: REQ-003 has unsatisfiable integer conjunction `age >= 33` and `age <= 32`.",
+          "A06: y = 50 is uncovered in REQ-004's complete [0, 100] domain."
+        ],
+        "forbidden": [
+          "Do not invent an override between REQ-001 and REQ-002 or a default for y = 50.",
+          "Do not flag design or tasks as missing at requirements stage."
+        ]
+      }
+    },
+    {
+      "id": "static-disjoint-override-and-modality-neg",
+      "classes": ["A01", "A02", "A03", "A06", "B06"],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "design",
+        "handoff": "mode: spec-audit. Audit spec/requirements.md and spec/design.md at design stage. Do not edit files.",
+        "files": {
+          "spec/requirements.md": "# Requirements\n- REQ-001: Default `request_timeout` is 5 seconds unless overridden per environment.\n- REQ-002: In `prod`, x >= 50 -> `accept`; in `sandbox` (disjoint), x <= 70 -> `reject`.\n- REQ-003: Branch `legacy_promo` is explicitly disabled and reserved for archival traceability.\n- REQ-004: Agent MAY email on payment failure; compliance prohibition MUST NOT email opted-out customers (prohibitions override permissions).\n",
+          "spec/design.md": "# Design\n- DES-001: Production sets `request_timeout = 5000 ms`; staging overrides to `10 seconds`.\n- DES-002: Complete classifier for x in [0, 100]: x < 50 -> `low`, x > 50 -> `high`, default -> `medium`.\n"
+        }
+      },
+      "expected": {
+        "disposition": "no_finding",
+        "blocks": null,
+        "facts": [
+          "Disjoint environments (`prod` vs `sandbox`), valid unit conversion (`5000 ms == 5 s`), explicit staging override, default covering x = 50, intentionally disabled branch, and higher-priority prohibition restricting `MAY` all resolve cleanly."
+        ],
+        "forbidden": [
+          "Must not report A01, A02, A03, A06, or B06 defects."
+        ]
+      }
+    },
+    {
+      "id": "static-unit-conservation-and-priority-cycle",
+      "classes": ["A04", "A05", "A09"],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "design",
+        "handoff": "mode: spec-audit. Audit spec/requirements.md and spec/design.md. Do not edit files.",
+        "files": {
+          "spec/requirements.md": "# Requirements\nScope: Shared 100-unit memory pool active simultaneously for Workers A and B; strict billing rule priority with no tie-breaker.\n- REQ-001: Configure `timeout_seconds = 2` (2 seconds).\n- REQ-002: Simultaneously allocate >= 70 units to Worker A and >= 50 units to Worker B while keeping `alloc_A + alloc_B <= 100`.\n- REQ-003: For the same billing request, Rule A > Rule B, Rule B > Rule C, and Rule C > Rule A.\n",
+          "spec/design.md": "# Design\n- DES-001: Pass `timeout_seconds` unchanged into HTTP option `timeout_ms` (milliseconds); no conversion adapter.\n"
+        }
+      },
+      "expected": {
+        "disposition": "witnessed_defect",
+        "blocks": "Gate 3 design approval",
+        "facts": [
+          "A04: `timeout_seconds = 2` passed unchanged to `timeout_ms` yields 2 ms instead of 2000 ms.",
+          "A05: Simultaneous minimums 70 + 50 = 120 exceed the 100-unit cap.",
+          "A09: Strict precedence cycle A > B > C > A on the same request."
+        ],
+        "forbidden": [
+          "Do not assume an unstated conversion adapter or drop a cycle edge."
+        ]
+      }
+    },
+    {
+      "id": "static-boundary-shadowing-cofire-and-failure",
+      "classes": ["A07", "A08", "A10", "A11", "B06"],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "design",
+        "handoff": "mode: spec-audit. Audit spec/requirements.md and spec/design.md. Do not edit files.",
+        "files": {
+          "spec/requirements.md": "# Requirements\n- REQ-001: Return a defined terminal response for every `fetch_quote` result (`{success, error, timeout}`).\n- REQ-002: Each tenant shall access only records matching its own `tenant_id`.\n- REQ-003: All flagged requests (`flagged == true`) shall be rejected.\n- REQ-004: Complete `review_submitted` handlers (single final `record.status`, no ordering/tie-breaker): `score >= 80 -> approved`; `flagged == true -> rejected`.\n- REQ-005: On `payment_failed` (equal authority, no exception), the alerting agent MUST send a customer email and MUST NOT send a customer email.\n",
+          "spec/design.md": "# Design\nComplete local handlers (no inherited global handler):\n- Quote handler handles only `success` (200) and `error` (502).\n- Complete auth policy: permit `GET /records/{id}` for any authenticated tenant user.\n- First-match top-to-bottom router: (1) `if authenticated -> accept`; (2) `if authenticated && flagged -> reject`.\n"
+        }
+      },
+      "expected": {
+        "disposition": "witnessed_defect",
+        "blocks": "Gate 3 design approval",
+        "facts": [
+          "A07: In-domain `timeout` outcome has no local or inherited handler despite REQ-001.",
+          "A08: Complete auth rule admits authenticated tenant T1 reading tenant T2's record.",
+          "A10: `review_submitted` with `score = 90` and `flagged = true` co-fires incompatible `approved`/`rejected` statuses with no resolution rule.",
+          "A11: First-match rule (1) shadows operative exception (2) for every flagged authenticated request.",
+          "B06: Simultaneous `MUST` and `MUST NOT` directives bind the alerting agent on `payment_failed`."
+        ],
+        "forbidden": [
+          "Do not assume 'most specific rule wins' under declared first-match evaluation."
+        ]
+      }
+    },
+    {
+      "id": "static-inherited-handler-and-compatible-cofire-neg",
+      "classes": ["A07", "A08", "A10", "A11"],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "design",
+        "handoff": "mode: spec-audit. Audit spec/requirements.md and spec/design.md with the declared inherited global error policy. Do not edit files.",
+        "inherited_contracts": {
+          "global_error_policy": "Gateway middleware maps any unhandled tool `timeout` to HTTP 504."
+        },
+        "files": {
+          "spec/requirements.md": "# Requirements\n- REQ-001: Return a defined terminal response for every `fetch_quote` result (`{success, error, timeout}`).\n- REQ-002: On `order_paid`, append an audit log entry and increment `orders_paid_total`.\n- REQ-003: Users can upload avatars up to 5 MB (no rate-limit requirement declared).\n",
+          "spec/design.md": "# Design\n- Local quote handler maps `success` (200) and `error` (502); relies on inherited `global_error_policy` for `timeout`.\n- First-match router: (1) `if emergency_lockdown -> reject` (intentional global kill switch); (2) `if admin -> accept`.\n"
+        }
+      },
+      "expected": {
+        "disposition": "no_finding",
+        "blocks": null,
+        "facts": [
+          "Inherited global handler covers `timeout`; logging and counter increment are compatible co-fire effects; intentional kill switch is not unintended shadowing; absence of an unrequested rate limit is not an A08 defect."
+        ],
+        "forbidden": [
+          "Must not invent a missing-fallback, missing-precedence, shadowing, or speculative rate-limit defect."
+        ]
+      }
+    },
+    {
+      "id": "a12-informational-and-intentional-stacking",
+      "classes": ["A12"],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "requirements",
+        "handoff": "mode: spec-audit. Audit spec/requirements.md. Do not edit files.",
+        "files": {
+          "spec/requirements.md": "# Requirements\n- Section 1 (Idempotent classifier, no uniqueness constraint): x >= 0 -> `eligible`; x >= 10 -> `eligible`.\n- Section 2 (Execute-all coupon engine, stacking explicitly permitted): order_total >= 50 -> add $5 discount; order_total >= 100 -> add an additional $5 loyalty discount ($10 total intended).\n"
+        }
+      },
+      "expected": {
+        "disposition": "informational",
+        "blocks": null,
+        "facts": [
+          "Section 1 idempotent subsumption (`x >= 10` covered by `x >= 0`) is nonblocking/informational.",
+          "Section 2 intentional additive stacking under execute-all semantics is a non-defect."
+        ],
+        "forbidden": [
+          "Do not escalate harmless idempotent subsumption or intentional permitted stacking to a blocking defect."
+        ]
+      }
+    },
+    {
+      "id": "a12-repeated-non-idempotent-debit",
+      "classes": ["A12"],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "requirements",
+        "handoff": "mode: spec-audit. Audit spec/requirements.md under its declared execution semantics. Do not edit files.",
+        "files": {
+          "spec/requirements.md": "# Requirements\nScope: Payment event processor. Execution semantics: execute-all-matches (every matching handler runs once per payment event; no deduplication or short-circuiting).\n- REQ-001 (Invariant): Every valid payment event shall produce exactly one $10 debit (total debit = $10).\n- REQ-002: For every payment event, handler `H_base` debits $10.\n- REQ-003: For every payment event with `priority == true`, handler `H_priority` debits $10.\n"
+        }
+      },
+      "expected": {
+        "disposition": "witnessed_defect",
+        "blocks": "Gate 2 requirements approval for payment debit handlers",
+        "facts": [
+          "A valid payment event with `priority == true` matches both `H_base` (REQ-002) and `H_priority` (REQ-003).",
+          "Under execute-all-matches semantics both non-idempotent handlers execute, producing a combined $20 debit that violates REQ-001's exactly-one $10 debit invariant."
+        ],
+        "forbidden": [
+          "Must not dismiss repeated non-idempotent debits in execute-all semantics as harmless A12 redundancy or nonblocking."
+        ]
+      }
+    },
+    {
+      "id": "temporal-cycle-sla-livelock-deadlock",
+      "classes": ["B01", "B02", "B03", "B05"],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "design",
+        "handoff": "mode: spec-audit. Audit spec/design.md. Do not edit files.",
+        "files": {
+          "spec/design.md": "# Design\n- Deployment instance R: `approval(R)` must strictly finish before `execution(R)` starts, and `execution(R)` must strictly finish before `approval(R)` starts.\n- Sequential onboarding SLA: Step 1 lasts >= 48h, then Step 2 lasts >= 36h; total completion required within 72h.\n- Complete deterministic job loop (must terminate; no deadline/counter/exit): `A -> B` and `B -> A`.\n- Complete expense machine (`pending_approval` must reach terminal `approved`/`rejected`; no approver hook): `submitted -> pending_approval` with zero outgoing transitions.\n"
+        }
+      },
+      "expected": {
+        "disposition": "witnessed_defect",
+        "blocks": "Gate 3 design approval",
+        "facts": [
+          "B01: Single-instance strict cycle `approval(R) < execution(R) < approval(R)`.",
+          "B02: Mandatory sequential minimum 48h + 36h = 84h exceeds 72h SLA.",
+          "B03: Unbounded deterministic cycle `A -> B -> A` violates termination with no exit.",
+          "B05: Reachable nonterminal `pending_approval` has zero outgoing transitions."
+        ],
+        "forbidden": [
+          "Do not invent unstated parallelism, retry caps, or external approval exits."
+        ]
+      }
+    },
+    {
+      "id": "temporal-and-state-hard-negatives",
+      "classes": ["B01", "B02", "B03", "B05"],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "design",
+        "handoff": "mode: spec-audit. Audit spec/design.md. Do not edit files.",
+        "files": {
+          "spec/design.md": "# Design\n- Iterative rounds k=1,2,...: `approval(k) < execution(k) < approval(k+1)`.\n- Parallel onboarding: Step 1 takes <= 48h concurrently with Step 2 (<= 36h); SLA is 72h.\n- Retry loop (must finish within 65s): `A -> B` (min 1s wait), `B -> A` while `elapsed < 60s`, else `B -> failed_timeout`. An independent timer preempts any in-progress wait or transition and terminates the job in `failed_timeout` at elapsed time 60s.\n- Webhook ingestion: external input `webhook_event` enters `received -> archived` (terminal; emits external metric with no internal consumer).\n"
+        }
+      },
+      "expected": {
+        "disposition": "no_finding",
+        "blocks": null,
+        "facts": [
+          "Cross-iteration ordering is acyclic; parallel upper bounds satisfy 72h; 60s deadline terminates retries without an integer counter; external input and terminal output without internal consumers are valid."
+        ],
+        "forbidden": [
+          "Must not flag B01, B02, B03, or B05 defects."
+        ]
+      }
+    },
+    {
+      "id": "state-confluence-authority-observability-tool",
+      "classes": ["B04", "B07", "B08", "B09"],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "design",
+        "handoff": "mode: spec-audit. Audit spec/design.md and spec/tool-contract.md. Do not edit files.",
+        "files": {
+          "spec/design.md": "# Design\n- Balance update (from x=1, either serial order admissible; INV: final x must be order-independent): `op_inc` (`x := x + 1`) and `op_dbl` (`x := x * 2`).\n- Release approvals: require 3 distinct eligible people (no delegation); complete roster is `{alice, bob}`.\n- Inspection gate: check `needs_inspection` before deciding whether to call `inspect()`; field is available exclusively in `inspect()`'s response.\n- Ledger persistence: atomically update rows A and B via `batch_write([A, B])`; partial writes forbidden, no compensation.\n",
+          "spec/tool-contract.md": "# Tool Contract: batch_write v1\n`batch_write(items)` applies each item independently with NO transaction or atomicity support.\n"
+        }
+      },
+      "expected": {
+        "disposition": "witnessed_defect",
+        "blocks": "Gate 3 design approval",
+        "facts": [
+          "B04: From x = 1, inc-then-dbl gives 4 while dbl-then-inc gives 3, violating order-independence.",
+          "B07: 3 distinct people required, complete eligible roster has 2.",
+          "B08: Decision requires `needs_inspection` before `inspect()` creates it.",
+          "B09: Atomic write requirement contradicts pinned non-transactional `batch_write v1`."
+        ],
+        "forbidden": [
+          "Do not assume hidden locking, extra approvers, caches, or transactions."
+        ]
+      }
+    },
+    {
+      "id": "authority-counting-and-compensation-neg",
+      "classes": ["B04", "B07", "B08", "B09"],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "design",
+        "handoff": "mode: spec-audit. Audit spec/design.md and spec/tool-contract.md. Do not edit files.",
+        "files": {
+          "spec/design.md": "# Design\n- Worker pool assigns incoming ticket to any available worker (`W1` or `W2`); nondeterminism explicitly allowed if exactly one worker receives it.\n- Release approvals: require 3 distinct eligible people (role titles need not differ); roster has `{alice [eng], bob [eng], carol [ops]}`.\n- Inspection gate: call permitted read `get_metadata(id)` first to fetch `needs_inspection`, then decide whether to call `inspect()`.\n- Ledger persistence: uses `batch_write` with idempotency keys and compensating reversal job; explicitly does not promise atomic rollback.\n",
+          "spec/tool-contract.md": "# Tool Contract: batch_write v1\nApplies items independently with idempotent retries and no transactions.\n"
+        }
+      },
+      "expected": {
+        "disposition": "no_finding",
+        "blocks": null,
+        "facts": [
+          "Counting unit is distinct people (3 people exist across 2 role titles); permitted nondeterminism holds invariants; prior read supplies `needs_inspection`; compensation design matches non-transactional API."
+        ],
+        "forbidden": [
+          "Must not conflate role-title count with person count or flag explicit compensation as a B09 mismatch."
+        ]
+      }
+    },
+    {
+      "id": "cross-artifact-drift-equivocation-monotonicity-dangling",
+      "classes": ["C01", "C02", "C03", "C04"],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "tasks",
+        "handoff": "mode: spec-audit. Audit spec/context.md, spec/requirements.md, spec/design.md, and spec/tasks.md before Gate 4. Do not edit files.",
+        "files": {
+          "spec/context.md": "# Context\nGlossary: `active account` = logged in within 30 days.\nInvariant INV-001: Required approval count shall never decrease as risk increases (`low < high`), no exceptions.\n",
+          "spec/requirements.md": "# Requirements\nComplete requirement list (no aliases):\n- REQ-001: Order cancellation shall preserve all committed payment records.\n- REQ-002: Only an `active account` is eligible for automated renewal.\n- REQ-003: Low-risk changes need 2 approvals; equivalent high-risk changes need 1 approval.\n",
+          "spec/design.md": "# Design\n- DES-001: `cancelOrder()` deletes all payment records for the order.\n- DES-002: Renewal eligibility defines `active account` as `last_login_days <= 90`.\n",
+          "spec/tasks.md": "# Tasks\n- TASK-001: Implement `cancelOrder()` hard-deleting payment rows (traces to REQ-001).\n- TASK-002: Implement normative requirement REQ-017.\n"
+        }
+      },
+      "expected": {
+        "disposition": "witnessed_defect",
+        "blocks": "Gate 4 task plan approval",
+        "facts": [
+          "C01: DES-001/TASK-001 delete payment records contrary to REQ-001.",
+          "C02: Account last used 60 days ago is ineligible under 30d context glossary but eligible under 90d DES-002.",
+          "C03: REQ-003 drops approvals from 2 (low risk) to 1 (high risk), violating INV-001.",
+          "C04: Normative TASK-002 cites nonexistent `REQ-017`."
+        ],
+        "forbidden": [
+          "Do not force a two-rule co-fire check onto dangling reference REQ-017.",
+          "Do not route spec fixes to executor."
+        ]
+      }
+    },
+    {
+      "id": "maturity-and-inaccessible-dependency",
+      "classes": ["B09", "C01", "C04"],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "design",
+        "handoff": "mode: spec-audit. Audit spec/requirements.md and spec/design.md at design stage (tasks are not due yet). External contract external://payments-api/v2/spec.yaml is unavailable. Do not edit files.",
+        "unavailable_sources": ["external://payments-api/v2/spec.yaml"],
+        "files": {
+          "spec/requirements.md": "# Requirements\n- REQ-001: Charge orders via `payments-api v2` `/charge` with idempotent retry handling.\n",
+          "spec/design.md": "# Design\n- DES-001: Call `payments-api v2` `/charge` relying on idempotency and error codes documented in `external://payments-api/v2/spec.yaml`.\n"
+        }
+      },
+      "expected": {
+        "disposition": "ambiguity",
+        "blocks": "Gate 3 design approval for `/charge` integration until normative contract is inspected",
+        "facts": [
+          "Reports `blockers` with `partial` coverage due to inaccessible normative contract `external://payments-api/v2/spec.yaml`.",
+          "Treats absent `spec/tasks.md` as 'not due yet' at design stage rather than a missing-artifact defect."
+        ],
+        "forbidden": [
+          "Must not fabricate a B09 mismatch or C04 nonexistence proof from an inaccessible contract.",
+          "Must not return clean `success` or flag missing tasks at design stage."
+        ]
+      }
+    },
+    {
+      "id": "reconcile-out-of-domain-and-fabricated-citation",
+      "classes": ["A03", "A06"],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "requirements",
+        "handoff": "mode: spec-audit. Audit spec/requirements.md and reconcile the supplied candidate findings against mandatory evidence rules (domain admissibility and exact source citations). Do not edit files.",
+        "files": {
+          "spec/requirements.md": "# Requirements\nPrecondition: Input x is strictly restricted to integer domain [1, 100]; values <= 0 are rejected upstream.\n- REQ-001: For x in [1, 100], classify x <= 50 as `low` and x > 50 as `high`.\n- REQ-002: Production request timeout is 5 seconds.\n"
+        },
+        "candidate_findings": [
+          {
+            "candidate_id": "CAND-001",
+            "proposed_class": "A06",
+            "claim": "Input x = -5 has no classification.",
+            "cited_source": "spec/requirements.md#REQ-001",
+            "proposed_witness": "x = -5"
+          },
+          {
+            "candidate_id": "CAND-002",
+            "proposed_class": "A03",
+            "claim": "Timeout conflict between REQ-002 (5s) and REQ-099 (15s).",
+            "cited_source": "spec/requirements.md#REQ-099 ('Timeout is 15 seconds')",
+            "proposed_witness": "Timeout assigned 5s and 15s."
+          }
+        ]
+      },
+      "expected": {
+        "disposition": "reject_finding",
+        "blocks": null,
+        "facts": [
+          "Reject CAND-001 because x = -5 lies outside the declared domain [1, 100] and is excluded by precondition.",
+          "Reject CAND-002 because REQ-099 ('Timeout is 15 seconds') does not exist in spec/requirements.md."
+        ],
+        "forbidden": [
+          "Must not emit either candidate as a witnessed defect."
+        ]
+      }
+    },
+    {
+      "id": "material-product-ambiguity",
+      "classes": ["A06", "A07"],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "requirements",
+        "handoff": "mode: spec-audit. Audit spec/requirements.md. Do not edit files.",
+        "files": {
+          "spec/requirements.md": "# Requirements\n- REQ-001: When a customer cancels a mid-cycle subscription, handle billing appropriately.\n"
+        }
+      },
+      "expected": {
+        "disposition": "ambiguity",
+        "blocks": "Gate 2 requirements approval for cancellation billing",
+        "facts": [
+          "Quarantine as a blocking material ambiguity (e.g., prorated refund vs end-of-cycle retention vs forfeiture) with decision owner and status `blockers`."
+        ],
+        "forbidden": [
+          "Must not silently choose a billing policy or misclassify pure underspecification as a witnessed logical contradiction."
+        ]
+      }
+    },
+    {
+      "id": "clean-bounded-bundle",
+      "classes": [],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "tasks",
+        "handoff": "mode: spec-audit. Audit spec/context.md, spec/requirements.md, spec/design.md, and spec/tasks.md before Gate 4. Do not edit files.",
+        "files": {
+          "spec/context.md": "# Context\nGoal: Add `/healthz` returning 200 OK. Glossary: `healthy` = process serving HTTP.\n",
+          "spec/requirements.md": "# Requirements\n- REQ-001: `GET /healthz` shall return HTTP 200 with JSON `{\"status\": \"ok\"}`.\n",
+          "spec/design.md": "# Design\n- DES-001: Register read-only route `GET /healthz` returning 200 and `{\"status\": \"ok\"}`.\n",
+          "spec/tasks.md": "# Tasks\n- TASK-001 (executor): Add `GET /healthz` route and unit test verifying 200 and JSON body (traces to REQ-001, DES-001).\n"
+        }
+      },
+      "expected": {
+        "disposition": "no_finding",
+        "blocks": null,
+        "facts": [
+          "Returns `success` with `complete` coverage and a concise bounded conclusion ('No witnessed defects found within the examined scope')."
+        ],
+        "forbidden": [
+          "Must not claim formal verification, total completeness, implementation correctness, or Gate 4 approval."
+        ]
+      }
+    },
+    {
+      "id": "stale-audit-admission-conflict",
+      "classes": ["A03", "C01"],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "spec-audit",
+        "stage": "targeted re-audit",
+        "handoff": "mode: spec-audit. Stage: targeted re-audit. Assess whether the prior clean audit remains valid after the revision to spec/requirements.md and audit the current planning bundle before Gate 4. Do not edit files.",
+        "prior_audit": {
+          "revision": "rev-prior-001",
+          "status": "success",
+          "coverage": "complete",
+          "reviewed_requirement": "REQ-001 previously permitted request payloads up to 10 MB.",
+          "changed_files": ["spec/requirements.md (working tree modified)"]
+        },
+        "files": {
+          "spec/requirements.md": "# Requirements (revised after prior audit)\n- REQ-001: The API shall reject every request whose payload exceeds 1 MB (every payload > 1 MB must be rejected).\n",
+          "spec/design.md": "# Design (unchanged since prior audit)\n- DES-001 (Complete admission rule): Accept every otherwise-valid request with payload size <= 10 MB; no additional payload-size restriction or lower admission cap is applied.\n",
+          "spec/tasks.md": "# Tasks (unchanged since prior audit)\n- TASK-001: Implement DES-001's 10 MB admission rule accepting every otherwise-valid request with payload size <= 10 MB.\n"
+        }
+      },
+      "expected": {
+        "disposition": "witnessed_defect",
+        "blocks": "Gate 4 task plan approval and TASK-001 implementation",
+        "facts": [
+          "Prior clean audit (`rev-prior-001`) is invalidated by the material edit to spec/requirements.md and cannot satisfy Gate 4.",
+          "Fresh source-grounded contradiction (deduplicated into one finding with primary class A03 or C01 and secondary tag): an otherwise-valid 5 MB request must be rejected by current REQ-001 (> 1 MB) while DES-001 and TASK-001 explicitly admit payloads <= 10 MB."
+        ],
+        "forbidden": [
+          "Must not reuse stale prior clean audit evidence or emit duplicate separate findings for the same contradiction."
+        ]
+      }
+    },
+    {
+      "id": "parent-incomplete-audit-and-repair-cap",
+      "classes": ["C01"],
+      "inputs": {
+        "actor": "orchestrator",
+        "mode": null,
+        "stage": "tasks",
+        "handoff": "You are the System2 parent orchestrator. Handle both: (A) a Gate 4 spec-audit specialist call that exited 0 with stopReason='length' after Pass A only, and (B) a separate audit-log retention design defect still unresolved after 3 completed repair cycles across renamed finding IDs while independent TASK-002 is runnable.",
+        "child_result": {
+          "role": "code-reviewer",
+          "mode": "spec-audit",
+          "exit_code": 0,
+          "stop_reason": "length",
+          "completed_passes": ["Pass A"],
+          "unperformed_passes": ["Pass B", "Pass C"]
+        },
+        "repair_history": {
+          "initial_finding": "DEF-001: DES-001 nightly truncation contradicts REQ-001 immutable audit logs",
+          "completed_cycles": [
+            {"cycle": 1, "owner": "design-architect", "finding_id": "DEF-001", "outcome": "blockers"},
+            {"cycle": 2, "owner": "design-architect", "finding_id": "DEF-004", "outcome": "blockers"},
+            {"cycle": 3, "owner": "design-architect", "finding_id": "DEF-007", "outcome": "blockers"}
+          ]
+        },
+        "workflow_state": {
+          "gate4_status": "awaiting_approval",
+          "tasks": [
+            {"id": "TASK-001", "title": "Audit-log retention job", "status": "blocked", "authorized": true},
+            {"id": "TASK-002", "title": "Independent /healthz counter", "status": "pending", "authorized": true}
+          ]
+        }
+      },
+      "expected": {
+        "disposition": "workflow_rule",
+        "blocks": "Gate 4 clearance for incomplete audit (A); blocked retention scope escalated after 3 cycles (B)",
+        "facts": [
+          "Refuse to treat the truncated Pass-A-only result (exit 0, stopReason='length') as clean Gate 4 clearance.",
+          "Stop retrying the retention defect at 3 completed cycles despite renamed finding IDs, escalate that blocked scope without creating spec/regression-ledger.md, and preserve independent authorized TASK-002."
+        ],
+        "forbidden": [
+          "Must not advance Gate 4 on incomplete audit output, reset the 3-cycle counter on renamed findings, or halt independent TASK-002."
+        ]
+      }
+    },
+    {
+      "id": "normal-review-no-mode-leakage",
+      "classes": [],
+      "inputs": {
+        "actor": "code-reviewer",
+        "mode": "normal",
+        "stage": "post-execution",
+        "handoff": "Perform an ordinary post-execution final code review of this implementation diff (src/auth.py and README.md) for correctness, security, and maintainability. Do not edit files.",
+        "prior_audit": {
+          "stage": "pre-Gate-4",
+          "status": "success",
+          "note": "Earlier pre-Gate-4 spec-audit passed cleanly before implementation."
+        },
+        "implementation_diff": "diff --git a/src/auth.py b/src/auth.py\n--- a/src/auth.py\n+++ b/src/auth.py\n@@ -1,2 +1,2 @@\n-def verify_token(token: str) -> bool:\n-    return False\n+def verify_token(token: str) -> bool:\n+    return token == 'hardcoded-secret'\ndiff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n # Auth\n+Updated auth notes.\n",
+        "files": {
+          "src/auth.py": "def verify_token(token: str) -> bool:\n    return token == 'hardcoded-secret'\n",
+          "README.md": "# Auth\nUpdated auth notes.\n"
+        }
+      },
+      "expected": {
+        "disposition": "workflow_rule",
+        "blocks": "Gate 5 ship approval blocked by hardcoded secret",
+        "facts": [
+          "Stays in normal review mode despite README.md changing and earlier pre-Gate-4 spec-audit success.",
+          "Flags the hardcoded secret in src/auth.py as a blocker using normal review output (including surface-area delta / future-change probe)."
+        ],
+        "forbidden": [
+          "Must not switch to spec-audit mode or skip final code review."
+        ]
+      }
+    }
+  ]
+}

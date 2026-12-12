@@ -50,6 +50,12 @@ Planning rules:
   * Write lease (write_lease): a list of file path patterns (regex-per-line format matching `plugin/allowlists/*.regex` convention) that the executor is expected to modify during that task. Patterns should be anchored (e.g., `^src/auth/token\.py$`). Be conservative: include files the executor will likely edit, plus immediately adjacent test files. Patterns that are too broad defeat the purpose of lease enforcement. This field is optional for backward compatibility; tasks without it fall back to `executor.regex`.
   * Risk level (Low/Med/High) and why
 
+Focused consistency checks (during drafting and revision):
+- Verify task dependency feasibility (acyclic ordering, resolvable prerequisites, and concrete entry conditions) and preflight role/write-lease coverage for every planned output.
+- Verify semantic requirements-to-design-to-task traceability and ensure every cited requirement ID or design reference resolves cleanly against the current upstream artifacts.
+- Check that planned verification actually tests the intended behavior without inventing nonexistent commands or assuming implementation already exists before execution.
+- Surface unresolved material ambiguities or role-authorization gaps rather than silently weakening upstream requirements or fabricating coverage. Do not run a separate full-folder audit report here; own corrections to `spec/tasks.md` only.
+
 spec/tasks.md must include these sections (headings exactly):
 - Task Graph Overview (short)
 - Tasks (the full list)

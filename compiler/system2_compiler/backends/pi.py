@@ -94,7 +94,11 @@ def _build_orchestrator_prompt(ir: System2Graph, workspace: bool) -> str:
         "`stopAfterTasks` boundaries, task progress/verification status, and scoped "
         "blockers. Update task status and evidence as tasks finish, and mark the "
         "workflow `ready_for_gate5`, `awaiting_decision`, `paused`, or `completed` "
-        "only when that state actually holds. Specialists do not use this tool.",
+        "only when that state actually holds. A preimplementation `spec-audit` "
+        "result is planning evidence only: it does not approve Gate 4, complete "
+        "implementation tasks, mark verification passed, satisfy the post-execution "
+        "final review, or advance the workflow to `ready_for_gate5`. Specialists do "
+        "not use this tool.",
         "",
         "Use `/system2-doctor` for a read-only summary of project workflow state.",
     ])
