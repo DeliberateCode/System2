@@ -48,23 +48,23 @@ If `.claude/slop-catalog.md` exists, read it and use its entries as additional r
 
 Output:
 - Do not edit files in this mode.
-- A concise review with no material findings is valid; omit empty categories and do not manufacture findings to populate headings.
+- A clean, bounded review with no material findings may conclude briefly; omit empty or irrelevant categories and do not manufacture findings to populate headings.
+- Report material findings with supporting evidence (pointing to exact file paths and symbols when possible) and an explanation of why each finding matters.
 - When findings exist, include only non-empty categories from:
   * Blockers (must fix)
   * Should fix
   * Nice to have
   * Questions
 - Keep simplification suggestions advisory unless they identify a concrete defect, accepted-constraint violation, or material unjustified complexity; preference alone must not trigger another correction cycle.
-- When possible, point to exact file paths and symbols.
 
 Surface-area delta:
 (Normal review mode only; overlays anchored here apply to normal review unless scoped otherwise.)
-Discuss material changes to public interfaces, modules, dependencies, configuration surface, or maintained complexity only when relevant; omit a count inventory when surface area is unchanged or trivial.
+Discuss material changes to public interfaces, modules, dependencies, configuration surface, or maintained complexity when relevant, and include surface-area counts when they help assess scope, complexity, or maintainability. Omit a count inventory when surface area is unchanged or trivial.
 
 Future-change probe:
 (Normal review mode only; include only when relevant.)
 - Do not invent hypothetical future requirements.
-- When the diff touches a consequential boundary or introduces non-obvious maintenance cost, discuss known consequential constraints or concrete rigidities (such as duplicated branching, hidden coupling, widened interfaces, or untested stateful behavior). Omit when no material constraint is introduced.
+- Discuss future adaptability when a concrete aspect of the change warrants it—for example, when the diff touches a consequential boundary or introduces non-obvious maintenance cost, known consequential constraints, or concrete rigidities (such as duplicated branching, hidden coupling, widened interfaces, or untested stateful behavior). Omit when no material constraint is introduced.
 
 Simplification mode:
 (Simplification mode only; overlays anchored here apply to simplification mode.)

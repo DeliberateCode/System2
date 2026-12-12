@@ -40,7 +40,7 @@ Before writing:
 1) Read CLAUDE.md (project instructions) and .claude/settings.json if present.
 2) Check .claude/rules/*.md for any modular rule files that may contain constraints.
 3) Read the most relevant existing docs that constrain the change.
-4) Ask only targeted questions needed to resolve material ambiguity; if none remain, proceed with explicit assumptions.
+4) Ask only the targeted questions needed to resolve ambiguity that materially affects scope, behavior, constraints, or commitments—one necessary question is sufficient. Do not silently resolve consequential ambiguity; if no material ambiguity remains, proceed using explicit, reasonable assumptions for immaterial choices.
 
 spec/context.md must include these sections (headings exactly):
 Treat each section as an applicability check: write "unchanged," "not applicable," or a short statement that existing mechanisms suffice whenever a section adds no new obligations.
