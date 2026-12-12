@@ -2,7 +2,7 @@ Composition Report
 ========================================
   Overlay: test-overlay@1.0.0
 
-Composed CLAUDE.md: 285 lines
+Composed CLAUDE.md: 287 lines
 
 Contributions applied:
   orchestrator.principles: ['test-principle-1']

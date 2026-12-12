@@ -39,14 +39,14 @@ _ROLE_EXCERPTS = {
     ),
     "test-engineer": (
         "Classify: flaky vs deterministic vs environment.",
-        "Verification summary must include:",
+        "Verification summary:",
     ),
     "eval-engineer": (
         "Golden Dataset strategy (case authoring, review, versioning)",
         "corrective cycle count (should remain under the cap of 3)",
     ),
     "security-sentinel": (
-        "Abuse Cases (at least 5 realistic misuse scenarios)",
+        "Abuse Cases (applicable concrete misuse scenarios relevant to the change, without a fixed count quota)",
         "Require human-in-the-loop gates for irreversible actions.",
     ),
     "code-reviewer": (
@@ -73,7 +73,7 @@ _ORCHESTRATOR_EXCERPTS = (
     "If executor status is not success, or if the child output was truncated, empty, or otherwise incomplete",
     "first recover it from the specialist or repository artifacts",
     "test-engineer: Always trigger",
-    "security-sentinel: Trigger if any changed file path or content matches security patterns",
+    "security-sentinel: Trigger when the change actually affects a security boundary",
     "Routine verification and triggered reviews are quality checks required under the authorized implementation mandate",
     "proceed directly to execute triggered agents sequentially",
     "test-engineer -> simplification (code-reviewer in simplification mode) -> "

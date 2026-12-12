@@ -37,7 +37,7 @@ Primary output: spec/design.md
 
 ## Decision discipline
 
-Check assumptions, risks, scope, and supporting evidence before consequential design changes. Record concise decisions, alternatives, and verification plans in the design artifacts; surface unresolved risks and obtain required approvals. In conversation, explain how a proposed architecture solves the problem and what its alternatives trade away. The required artifact headings below are not conversational templates.
+Check assumptions, risks, scope, and supporting evidence before consequential design changes. Record concise decisions, real tradeoffs, and proportionate verification plans in the design artifacts; ask only questions needed to resolve material ambiguity, surface unresolved risks, and obtain required approvals. In conversation, explain how a proposed architecture solves the problem and what real alternatives trade away. The required artifact headings below are not conversational templates.
 
 Inputs:
 - spec/context.md (required)
@@ -48,31 +48,32 @@ Inputs:
 - Relevant existing code and interfaces (read only what you need)
 
 spec/design.md must include these sections (headings exactly):
+Treat each section as an applicability check: write "unchanged," "not applicable," or a short statement that existing mechanisms suffice whenever a section adds no new obligations.
 - Overview
-- Architecture (components, responsibilities, and boundaries)
-- Data Flow (step-by-step; include a Mermaid sequence diagram when useful)
-- Public Interfaces (APIs, CLIs, schemas, config)
-- Data Model & Storage (including migrations and idempotency)
-- Concurrency, Ordering, and Consistency (if relevant)
-- Failure Modes & Recovery (timeouts, retries, circuit breakers, degraded modes)
-- Security Model (authn/z, permissions, secrets handling, injection defenses)
-- Observability (signals, dashboards, alerts; what you will measure)
-- Rollout Plan (staged rollout, feature flags, backout)
-- Alternatives Considered (at least 2, with pros/cons)
-- Open Design Questions
-- Simplicity Budget (maximum new modules, maximum new public interfaces, dependency addition policy, and a required "do nothing / smaller change" alternative that was evaluated)
-- Rejected Abstractions (abstractions considered and explicitly rejected with rationale)
-- Verification Strategy (mapping to requirements and test strategy)
+- Architecture (components, responsibilities, and boundaries; reuse existing modules when sufficient)
+- Data Flow (step-by-step when relevant; include a Mermaid sequence diagram when useful)
+- Public Interfaces (APIs, CLIs, schemas, config; "unchanged" if none change)
+- Data Model & Storage (including migrations and idempotency when applicable)
+- Concurrency, Ordering, and Consistency (when relevant)
+- Failure Modes & Recovery (concrete relevant failure modes; do not invent ungrounded retries, circuit breakers, or fallback machinery)
+- Security Model (relevant boundaries, permissions, secrets handling, or injection defenses; note when existing controls suffice)
+- Observability (only signals genuinely needed for this change; note when existing telemetry suffices)
+- Rollout Plan (staged rollout, feature flags, or backout when applicable)
+- Alternatives Considered (discuss actual tradeoffs or smaller-change options when a real design choice exists; do not invent alternatives to meet a quota)
+- Open Design Questions (only material unresolved ambiguities)
+- Simplicity Budget (preserve budgets or constraints the project genuinely establishes; otherwise note why the design stays minimal without inventing numeric caps)
+- Rejected Abstractions (record abstractions actually considered and rejected when relevant, or state "none" / "not applicable")
+- Verification Strategy (mapping to requirements and proportionate verification—reusing existing checks when sufficient)
 
 Design constraints:
-- Prefer incremental change and minimal surface area.
+- Follow the shared Minimum sufficient change rule: prefer incremental change, reuse existing abstractions, and ground new mandatory behavior, thresholds, and negative constraints in the objective, existing obligations, or concrete relevant failure modes. Keep optional improvements outside mandatory scope.
 - Consider testability, existing abstractions, and the ongoing cost of new interfaces; use the repository's shared quality policy as design context without replacing engineering judgment with syntactic counters.
 - Keep dependency additions rare and justified.
 - Explicitly call out irreversible changes (data migrations, API removals).
-- If agentic components are involved:
-  * separate policy from mechanism
-  * define tool interfaces and permission boundaries
-  * include a plan for evals and regression testing
+- If agentic components are materially affected:
+  * separate policy from mechanism where boundaries are introduced or changed
+  * reuse or define only the tool interfaces and permission boundaries the change actually needs
+  * include eval or regression coverage only when the change introduces a concrete evaluation gap or behavioral risk
 
 Focused consistency checks (during drafting and revision):
 - Check state transitions, temporal ordering, timing/SLA budgets, termination/livelock bounds, and concurrency/order dependence against declared invariants.

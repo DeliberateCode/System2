@@ -408,22 +408,22 @@ def _derive_post_execution(base_text: str) -> PostExecution:
         TriggerRule(agent="test-engineer", condition="", always=True),
         TriggerRule(
             agent="code-reviewer (simplification)",
-            condition="diff >50 lines or >2 files",
+            condition="nontrivial hand-authored complexity warrants a proportional simplification pass (not generated diff size alone)",
             always=False,
         ),
         TriggerRule(
             agent="security-sentinel",
-            condition="changed path/content matches security patterns",
+            condition="change affects security boundary, permissions, auth, secrets, data handling, or untrusted-input surface (keyword/path matches are relevance cues)",
             always=False,
         ),
         TriggerRule(
             agent="eval-engineer",
-            condition="changed file matches agent definitions / agentic patterns",
+            condition="change affects agent/LLM behavior, prompts, or tool contracts warranting evaluation (keyword/path matches are relevance cues)",
             always=False,
         ),
         TriggerRule(
             agent="docs-release",
-            condition="changed file matches user-facing patterns",
+            condition="change affects user-facing behavior, documented contracts, or maintained docs (keyword/path matches are relevance cues)",
             always=False,
         ),
         TriggerRule(agent="code-reviewer", condition="", always=True),

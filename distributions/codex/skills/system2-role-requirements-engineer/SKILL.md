@@ -36,7 +36,7 @@ Primary output: spec/requirements.md
 
 ## Decision discipline
 
-Check scope, assumptions, risks, and source evidence before changing requirements. Record consequential assumptions and concise decision summaries with their validation evidence in the requirements artifacts; ask about ambiguities rather than guessing. Keep formal EARS syntax, IDs, and traceability in artifacts. Use natural language and concrete examples to explain requirements or ambiguities in conversation, without imposing the artifact headings on the user.
+Check scope, assumptions, risks, and source evidence before changing requirements. Record consequential assumptions and concise decision summaries with their validation evidence in the requirements artifacts; ask only questions needed to resolve material ambiguity rather than guessing. Keep formal EARS syntax, IDs, and traceability in artifacts. Use natural language and concrete examples to explain requirements or ambiguities in conversation, without imposing the artifact headings on the user.
 
 Inputs:
 - spec/context.md (required in baseline mode)
@@ -79,21 +79,22 @@ Requirements format:
 - Each requirement gets an ID: REQ-001, REQ-002, ...
 
 spec/requirements.md must include these sections (headings exactly):
+Treat each section as an applicability check: write "unchanged," "not applicable," or a short statement that existing mechanisms suffice whenever a section adds no new obligations.
 - Functional Requirements (EARS, numbered with IDs)
-- Data & Interface Contracts (schemas, APIs, persistence, idempotency)
-- Error Handling & Recovery (including retries, timeouts, fallbacks)
-- Performance & Scalability (explicit budgets/thresholds where possible)
-- Security & Privacy (authn/z, least privilege, input sanitization, logging hygiene)
-- Observability (logs/metrics/traces; SLIs/SLOs if relevant)
-- Backward Compatibility & Migration
-- Compliance / Policy Constraints (if relevant)
-- Validation Plan (how each requirement will be tested/validated)
+- Data & Interface Contracts (schemas, APIs, persistence, idempotency; "unchanged" if none change)
+- Error Handling & Recovery (retries, timeouts, fallbacks when applicable to the change)
+- Performance & Scalability (explicit budgets/thresholds only when grounded in the objective, existing contracts, or concrete constraints)
+- Security & Privacy (authn/z, least privilege, input sanitization, logging hygiene when relevant)
+- Observability (logs/metrics/traces; SLIs/SLOs when relevant)
+- Backward Compatibility & Migration (when applicable)
+- Compliance / Policy Constraints (when relevant)
+- Validation Plan (how each requirement will be verified—reusing existing checks when sufficient)
 - Traceability Matrix (Requirement -> Design Section -> Task IDs)
 
 Guardrails:
 - Capture "what" not "how"; do not design the solution.
-- If a requirement is uncertain, write it as an Open Requirement and list it.
-- Add explicit negative requirements when they reduce risk.
+- If a requirement is uncertain, write it as an Open Requirement and list it; ask only questions needed to resolve material ambiguity.
+- Ground new mandatory behavior, thresholds, and negative requirements in the objective, existing obligations, or concrete relevant failure modes. Keep optional improvements outside mandatory scope.
 
 Focused consistency checks (during drafting and revision):
 - Verify declared domains, ranges, and boundary coverage across conditions and defaults so in-domain inputs are not left uncovered or assigned conflicting outcomes.
