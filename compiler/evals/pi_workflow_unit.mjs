@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   analyzeTaskGraph,
+  applyUserInputTransition,
   applyWorkflowPatch,
   buildCompactionContextMessage,
   classifyUserInput,
@@ -873,14 +874,50 @@ function evalBoundary(state, overrides = {}) {
   const gate5Wait = { ...active, status: "ready_for_gate5" };
   assert.match(buildCompactionContextMessage(gate5Wait), /Status: ready_for_gate5/);
 
-  // Explicit exit directives vs ordinary questions/text.
+  // Explicit exit directives vs ordinary questions/text and completion requests.
   assert.equal(classifyUserInput("exit system2").isExplicitExit, true);
-  assert.equal(classifyUserInput("please cancel the workflow").isExplicitExit, true);
+  assert.equal(classifyUserInput("Exit System2.").isExplicitExit, true);
+  assert.equal(classifyUserInput("Please cancel the workflow.").isExplicitExit, true);
   assert.equal(classifyUserInput("end the system2 workflow").isExplicitExit, true);
   assert.equal(classifyUserInput("how do we cancel the workflow in tests?").isExplicitExit, false);
   assert.equal(classifyUserInput("don't exit the workflow yet").isExplicitExit, false);
+  assert.equal(classifyUserInput("Please finish the workflow.").isExplicitExit, false);
+  assert.equal(classifyUserInput("Finish the workflow now.").isExplicitExit, false);
 
-  // Strict resume directives: unrelated occurrences of continue/resume/proceed must NOT resume paused work.
+  // State transition checks: completion requests keep an executing workflow active;
+  // explicit exits deactivate it.
+  const executing = makeAuthorizedExecutingState([
+    { id: "TASK-001", status: "in_progress", authorized: true },
+  ]);
+  for (const finishReq of ["Please finish the workflow.", "Finish the workflow now."]) {
+    assert.equal(
+      applyUserInputTransition(executing, finishReq, NOW),
+      null,
+      `Completion request must not deactivate executing workflow: ${finishReq}`,
+    );
+  }
+  for (const exitReq of ["Exit System2.", "Please cancel the workflow."]) {
+    const exited = applyUserInputTransition(executing, exitReq, NOW);
+    assert.ok(exited, `Expected explicit exit transition for: ${exitReq}`);
+    assert.equal(exited.active, false);
+    assert.equal(exited.status, "inactive");
+    assert.equal(exited.pauseReason, "user_exited_workflow");
+  }
+
+  // Strict resume directives: explanatory, negated, quoted, conditional, deferred,
+  // and unrelated messages must NOT resume paused/stalled work or reset budgets.
+  const pausedWithBudget = {
+    ...executing,
+    status: "paused",
+    pauseReason: "user_requested_pause",
+    budget: { ...executing.budget, noProgressCount: 2, totalInterventions: 3 },
+  };
+  const stalledWithBudget = {
+    ...executing,
+    status: "stalled",
+    stallReason: "no_material_progress",
+    budget: { ...executing.budget, noProgressCount: 2, totalInterventions: 3 },
+  };
   for (const nonResume of [
     "Update my resume PDF for next week.",
     "Why did the loop continue after EOF?",
@@ -888,21 +925,51 @@ function evalBoundary(state, overrides = {}) {
     "Don't resume the workflow yet.",
     "Can you check if the tests continue to pass?",
     "status? should we continue?",
+    "Explain how to resume the workflow.",
+    "I can't resume the workflow yet.",
+    "The documentation says users can resume the workflow after approval.",
+    "Continue with the plan only after I approve the budget.",
+    "Continue with the plan tomorrow.",
+    'The user said "resume the workflow" earlier.',
   ]) {
     assert.equal(classifyUserInput(nonResume).isExplicitResume, false, `False positive resume on: ${nonResume}`);
+    assert.equal(
+      applyUserInputTransition(pausedWithBudget, nonResume, NOW),
+      null,
+      `Paused workflow must not transition on: ${nonResume}`,
+    );
+    assert.equal(
+      applyUserInputTransition(stalledWithBudget, nonResume, NOW),
+      null,
+      `Stalled workflow must not transition on: ${nonResume}`,
+    );
+    assert.equal(pausedWithBudget.budget.noProgressCount, 2);
+    assert.equal(stalledWithBudget.budget.totalInterventions, 3);
   }
   for (const validResume of [
     "resume",
     "please resume",
     "continue",
     "ok, continue",
-    "resume the workflow",
+    "Resume the workflow.",
+    "Please resume the System2 workflow.",
+    "Continue with the plan.",
     "continue with the remaining tasks",
     "proceed with the plan",
     "unpause",
   ]) {
     assert.equal(classifyUserInput(validResume).isExplicitResume, true, `Missed valid resume on: ${validResume}`);
+    const resumed = applyUserInputTransition(pausedWithBudget, validResume, NOW);
+    assert.ok(resumed, `Expected paused workflow to resume on: ${validResume}`);
+    assert.equal(resumed.status, "executing");
+    assert.equal(resumed.pauseReason, undefined);
+    assert.equal(resumed.budget.noProgressCount, 0);
+    assert.equal(resumed.budget.totalInterventions, 0);
   }
+  // Resume directive cannot activate an inactive workflow or bypass missing authorization.
+  assert.equal(applyUserInputTransition(createInactiveState(NOW), "Resume the workflow.", NOW), null);
+  const pausedWithoutAuth = { ...createActivatedState("Need approval", NOW), status: "paused" };
+  assert.equal(applyUserInputTransition(pausedWithoutAuth, "Resume the workflow.", NOW), null);
 }
 
 console.log("pi_workflow_unit.mjs: all 21 behavioral scenarios + metadata + diagnostics checks passed.");

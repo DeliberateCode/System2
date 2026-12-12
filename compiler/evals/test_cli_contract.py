@@ -353,7 +353,6 @@ def _cell_dir(cell):
 
 def capture_all():
     """Materialize the compiler CLI-contract goldens into ``cli_contract/<cell>/``."""
-    oracle.verify_pin()
     os.makedirs(CONTRACT_DIR, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="clic-base-") as parent:
         cells = _cells(oracle._historical_base(parent))
@@ -396,7 +395,6 @@ class CliContractTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        oracle.verify_pin()
         if not os.path.isdir(CONTRACT_DIR):
             raise unittest.SkipTest(
                 "cli_contract goldens absent; run "

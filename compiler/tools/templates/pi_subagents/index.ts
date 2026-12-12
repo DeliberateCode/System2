@@ -20,10 +20,10 @@ import {
 } from "./diagnostics.ts";
 import {
   analyzeTaskGraph,
+  applyUserInputTransition,
   applyWorkflowPatch,
   buildCompactionContextMessage,
   classifyUserInput,
-  cloneWorkflowState,
   COMPACTION_REMINDER_TYPE,
   computeMaterialProgressFingerprint,
   CONTINUATION_MESSAGE_TYPE,
@@ -451,42 +451,11 @@ export default function (pi: ExtensionAPI) {
 
     const branch = getBranchEntries(ctx);
     const { state } = reconstructWorkflowStateFromBranch(branch);
-    const nowIso = new Date().toISOString();
-
-    if (state.active && classified.isExplicitExit) {
-      const exited = cloneWorkflowState(state);
-      exited.active = false;
-      exited.status = "inactive";
-      exited.pauseReason = "user_exited_workflow";
-      exited.updatedAt = nowIso;
-      pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, exited);
-      return;
+    const nextState = applyUserInputTransition(state, event.text, new Date().toISOString());
+    if (nextState) {
+      pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, nextState);
     }
-
-    if (state.active && state.status === "executing" && classified.isExplicitStopOrPause) {
-      const paused = cloneWorkflowState(state);
-      paused.status = "paused";
-      paused.pauseReason = classified.stopReason ?? "user_requested_pause";
-      paused.updatedAt = nowIso;
-      pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, paused);
-      return;
-    }
-
-    if (state.active && (state.status === "paused" || state.status === "stalled") && classified.isExplicitResume) {
-      if (state.authorization) {
-        const resumed = cloneWorkflowState(state);
-        resumed.status = "executing";
-        resumed.pauseReason = undefined;
-        resumed.stallReason = undefined;
-        resumed.budget.noProgressCount = 0;
-        resumed.budget.totalInterventions = 0;
-        resumed.budget.lastProgressFingerprint = "";
-        resumed.updatedAt = nowIso;
-        pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, resumed);
-      }
-      return;
-    }
-    // Status requests preserve the active workflow untouched.
+    // Status requests and ambiguous messages preserve the active workflow untouched.
   });
 
   pi.on("before_agent_start", async (event, ctx) => {

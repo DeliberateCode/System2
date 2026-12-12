@@ -12,7 +12,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 from system2_compiler.channel_version import _resolve_system2_version as _get_system2_version
 from system2_compiler.ir.graph import System2Graph
 
-from . import _degradation
+from . import _degradation, _yaml
 from .base import (
     DoctorReport,
     UninstallResult,
@@ -692,11 +692,237 @@ def _validate_lock_deletion_targets(
     return overlay_targets, agent_targets
 
 
+_BLOCK_SCALAR_HEADER_RE = re.compile(
+    r"^([|>])([+-]?[1-9]?|[1-9]?[+-]?)(?:\s+#.*)?$"
+)
+
+
+def _has_aux_scope_text(text: str) -> bool:
+    lower = text.lower()
+    return "active system2 workflow" in lower or "explicitly requested" in lower
+
+
+def _append_aux_scope_suffix(text: str) -> str:
+    base = text.rstrip()
+    if not base:
+        return _AUX_SCOPE_SUFFIX
+    if not base.endswith((".", "!", "?")):
+        base += "."
+    return f"{base} {_AUX_SCOPE_SUFFIX}"
+
+
+def _fold_yaml_plain_lines(lines: List[str]) -> str:
+    """Fold plain YAML scalar lines into their logical string value."""
+    out: List[str] = []
+    blank_run = 0
+    for raw in lines:
+        cleaned = re.sub(r"(?:^|\s)#.*$", "", raw).strip()
+        if not cleaned:
+            if out:
+                blank_run += 1
+            continue
+        if out:
+            if blank_run > 0:
+                out.append("\n" * blank_run)
+                blank_run = 0
+            else:
+                out.append(" ")
+        out.append(cleaned)
+    return "".join(out)
+
+
+def _parse_single_quoted_yaml(raw_val: str, cont_lines: List[str]) -> Optional[str]:
+    """Decode a YAML single-quoted scalar spanning one or more lines."""
+    combined = "\n".join([raw_val, *cont_lines])
+    if not combined.startswith("'"):
+        return None
+    out: List[str] = []
+    i = 1
+    n = len(combined)
+    while i < n:
+        ch = combined[i]
+        if ch == "'":
+            if i + 1 < n and combined[i + 1] == "'":
+                out.append("'")
+                i += 2
+                continue
+            rest = combined[i + 1 :].strip()
+            if rest and not rest.startswith("#"):
+                return None
+            return "".join(out)
+        if ch == "\n":
+            while out and out[-1] in (" ", "\t"):
+                out.pop()
+            newlines = 0
+            while i < n and combined[i] in (" ", "\t", "\n"):
+                if combined[i] == "\n":
+                    newlines += 1
+                i += 1
+            out.append(" " if newlines == 1 else "\n" * (newlines - 1))
+            continue
+        out.append(ch)
+        i += 1
+    return None
+
+
+def _parse_double_quoted_yaml(raw_val: str, cont_lines: List[str]) -> Optional[str]:
+    """Decode a YAML double-quoted scalar spanning one or more lines."""
+    combined = "\n".join([raw_val, *cont_lines])
+    if not combined.startswith('"'):
+        return None
+    escapes = {
+        '"': '"',
+        "\\": "\\",
+        "/": "/",
+        "b": "\b",
+        "f": "\f",
+        "n": "\n",
+        "r": "\r",
+        "t": "\t",
+        "0": "\0",
+        " ": " ",
+    }
+    out: List[str] = []
+    i = 1
+    n = len(combined)
+    while i < n:
+        ch = combined[i]
+        if ch == '"':
+            rest = combined[i + 1 :].strip()
+            if rest and not rest.startswith("#"):
+                return None
+            return "".join(out)
+        if ch == "\\":
+            if i + 1 >= n:
+                return None
+            nxt = combined[i + 1]
+            if nxt == "\n":
+                i += 2
+                while i < n and combined[i] in (" ", "\t"):
+                    i += 1
+                continue
+            if nxt in escapes:
+                out.append(escapes[nxt])
+                i += 2
+                continue
+            if nxt == "u" and i + 6 <= n:
+                hex_part = combined[i + 2 : i + 6]
+                try:
+                    out.append(chr(int(hex_part, 16)))
+                    i += 6
+                    continue
+                except ValueError:
+                    return None
+            return None
+        if ch == "\n":
+            while out and out[-1] in (" ", "\t"):
+                out.pop()
+            newlines = 0
+            while i < n and combined[i] in (" ", "\t", "\n"):
+                if combined[i] == "\n":
+                    newlines += 1
+                i += 1
+            out.append(" " if newlines == 1 else "\n" * (newlines - 1))
+            continue
+        out.append(ch)
+        i += 1
+    return None
+
+
+def _scope_description_lines(fm_lines: List[str]) -> List[str]:
+    """Append System2 scope guidance to the top-level ``description`` YAML field."""
+    updated = list(fm_lines)
+    for idx, line in enumerate(updated):
+        if not line.startswith("description:"):
+            continue
+        block_end = idx + 1
+        while block_end < len(updated) and (
+            updated[block_end].strip() == "" or updated[block_end][:1] in (" ", "\t")
+        ):
+            block_end += 1
+
+        content_end = block_end
+        while content_end > idx + 1 and updated[content_end - 1].strip() == "":
+            content_end -= 1
+
+        raw_val = line.split(":", 1)[1].strip()
+        cont_lines = updated[idx + 1 : content_end]
+
+        block_match = _BLOCK_SCALAR_HEADER_RE.match(raw_val)
+        if block_match:
+            style = block_match.group(1)
+            indicators = block_match.group(2)
+            digit_chars = [c for c in indicators if c.isdigit()]
+            explicit_indent = int(digit_chars[0]) if digit_chars else None
+
+            decoded_block = "\n".join(ln.strip() for ln in cont_lines)
+            if _has_aux_scope_text(decoded_block):
+                break
+
+            first_non_blank = next((ln for ln in cont_lines if ln.strip()), None)
+            if explicit_indent is not None:
+                indent_str = " " * explicit_indent
+            elif first_non_blank is not None:
+                indent_str = " " * (len(first_non_blank) - len(first_non_blank.lstrip(" ")))
+            else:
+                indent_str = "  "
+
+            new_cont = list(cont_lines)
+            if new_cont:
+                last_nb = len(new_cont) - 1
+                while last_nb >= 0 and not new_cont[last_nb].strip():
+                    last_nb -= 1
+                if last_nb >= 0:
+                    if style == ">" and not new_cont[last_nb].rstrip().endswith((".", "!", "?")):
+                        new_cont[last_nb] = new_cont[last_nb].rstrip() + "."
+                    new_cont.insert(last_nb + 1, f"{indent_str}{_AUX_SCOPE_SUFFIX}")
+                else:
+                    new_cont = [f"{indent_str}{_AUX_SCOPE_SUFFIX}"]
+            else:
+                new_cont = [f"{indent_str}{_AUX_SCOPE_SUFFIX}"]
+
+            updated[idx:content_end] = [line, *new_cont]
+            break
+
+        if raw_val.startswith('"'):
+            parsed = _parse_double_quoted_yaml(raw_val, cont_lines)
+            if parsed is not None:
+                if _has_aux_scope_text(parsed):
+                    break
+                scoped = _append_aux_scope_suffix(parsed)
+                updated[idx:content_end] = [f"description: {json.dumps(scoped)}"]
+                break
+
+        if raw_val.startswith("'"):
+            parsed = _parse_single_quoted_yaml(raw_val, cont_lines)
+            if parsed is not None:
+                if _has_aux_scope_text(parsed):
+                    break
+                scoped = _append_aux_scope_suffix(parsed)
+                serialized = json.dumps(scoped) if "\n" in scoped else _yaml._dump_scalar(scoped)
+                updated[idx:content_end] = [f"description: {serialized}"]
+                break
+
+        plain_lines = ([raw_val] if raw_val else []) + cont_lines
+        plain_text = _fold_yaml_plain_lines(plain_lines)
+        if _has_aux_scope_text(plain_text):
+            break
+        scoped = _append_aux_scope_suffix(plain_text)
+        if "\n" in scoped:
+            block_out: List[str] = [f"description: {_yaml._block_header(scoped, 2)}"]
+            _yaml._block_literal(scoped, 1, 2, block_out)
+            updated[idx:content_end] = block_out
+        else:
+            updated[idx:content_end] = [f"description: {_yaml._dump_scalar(scoped)}"]
+        break
+    return updated
+
+
 def _scope_auxiliary_agent_markdown(text: str) -> str:
     """Ensure an emitted Claude auxiliary agent is scoped to System2 or explicit requests."""
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
-        if "active System2 workflow" in text or "explicitly requested" in text:
+        if _has_aux_scope_text(text):
             return text
         return _AUX_BODY_SCOPE_LINE + "\n\n" + text
 
@@ -708,32 +934,17 @@ def _scope_auxiliary_agent_markdown(text: str) -> str:
     if end_idx is None:
         return text
 
-    fm_lines = list(lines[1:end_idx])
-    for idx, line in enumerate(fm_lines):
-        if not line.startswith("description:"):
-            continue
-        raw_val = line.split(":", 1)[1].strip()
-        if "active system2 workflow" in raw_val.lower() or "explicitly requested" in raw_val.lower():
-            break
-        unquoted = raw_val
-        if len(unquoted) >= 2 and unquoted[0] == unquoted[-1] and unquoted[0] in ("'", '"'):
-            unquoted = unquoted[1:-1]
-        base_desc = unquoted.rstrip()
-        if base_desc and not base_desc.endswith((".", "!", "?")):
-            base_desc += "."
-        scoped = f"{base_desc} {_AUX_SCOPE_SUFFIX}".strip() if base_desc else _AUX_SCOPE_SUFFIX
-        if ": " in scoped or scoped.endswith(":") or scoped.startswith(("'", '"')):
-            fm_lines[idx] = f"description: {json.dumps(scoped)}"
-        else:
-            fm_lines[idx] = f"description: {scoped}"
-        break
+    fm_lines = _scope_description_lines(lines[1:end_idx])
 
-    body = "\n".join(lines[end_idx + 1:])
-    if "active system2 workflow" not in body.lower() and "explicitly requested" not in body.lower():
-        stripped_body = body.lstrip("\n")
-        body = "\n" + _AUX_BODY_SCOPE_LINE + ("\n\n" + stripped_body if stripped_body else "")
+    body_lines = lines[end_idx + 1:]
+    raw_body = "\n".join(body_lines)
+    if _has_aux_scope_text(raw_body):
+        body_out = ("\n" + raw_body) if body_lines else ""
+    else:
+        stripped_body = raw_body.lstrip("\n")
+        body_out = "\n" + _AUX_BODY_SCOPE_LINE + ("\n\n" + stripped_body if stripped_body else "")
 
-    result = "\n".join(["---", *fm_lines, "---"]) + body
+    result = "\n".join(["---", *fm_lines, "---"]) + body_out
     if text.endswith("\n") and not result.endswith("\n"):
         result += "\n"
     return result
@@ -1407,6 +1618,91 @@ def _drift_check(base_path: str, project_path: str) -> dict:
     }
 
 
+def _prepare_emit(
+    ir: System2Graph, project_path: str, *, dry_run: bool = False
+) -> dict:
+    """Prepare composed Claude orchestrator, lock, and overlay copy metadata from IR."""
+    overlay_info_for_lock: List[dict] = []
+    pending_content_copies: List[Tuple[str, str, dict]] = []
+    overlay_local_paths: Dict[str, str] = {}
+
+    for oi in ir.overlay_inputs:
+        manifest = oi.manifest
+        name = manifest.get("name", "<unknown>")
+        version = manifest.get("version", "")
+        source_path = oi.source_path
+
+        manifest_file = os.path.join(source_path, "system2.overlay.json")
+        with open(manifest_file, "rb") as fh:
+            manifest_bytes = fh.read()
+            manifest_hash = f"sha256:{hashlib.sha256(manifest_bytes).hexdigest()}"
+
+        pending_content_copies.append((source_path, name, manifest))
+        if dry_run:
+            local_path = source_path
+        else:
+            local_path = os.path.join(
+                project_path, ".system2", "overlays", name
+            )
+        overlay_local_paths[name] = local_path
+
+        overlay_info_for_lock.append({
+            "name": name,
+            "version": version,
+            "source_path": source_path,
+            "local_path": f".system2/overlays/{name}/",
+            "manifest_hash": manifest_hash,
+            "content_hash": "",
+        })
+
+    content_fingerprint, timestamp = _compute_idempotency(
+        ir, overlay_info_for_lock, project_path
+    )
+    ordered = _ordered_from_ir(ir)
+    contributions_applied = _contributions_applied_from_ir(ir)
+    overlay_info = [
+        (
+            oi.manifest.get("name", ""),
+            oi.manifest.get("version", ""),
+            overlay_local_paths.get(oi.manifest.get("name", ""), ""),
+        )
+        for oi in ir.overlay_inputs
+    ]
+
+    composed_orchestrator, _deferred = _generate_claude_md(
+        ir.base_template.text, ordered, overlay_info, timestamp=timestamp,
+    )
+    lock = _generate_lock(
+        overlay_info_for_lock,
+        contributions_applied,
+        list(ir.warnings.semantic_tensions),
+        ir.system2_version,
+        timestamp=timestamp,
+        content_fingerprint=content_fingerprint,
+        degradation_report=_build_degradation_report(ir),
+    )
+
+    auxiliary_agents: List[dict] = []
+    for oi in ir.overlay_inputs:
+        source_path = oi.source_path
+        for aux in oi.manifest.get("contributions", {}).get("auxiliary_agents", []):
+            agent_file = aux.get("agent_file", "")
+            auxiliary_agents.append({
+                "name": aux.get("name", ""),
+                "source_file": os.path.join(source_path, agent_file),
+            })
+
+    return {
+        "composed_orchestrator": composed_orchestrator,
+        "lock": lock,
+        "auxiliary_agents": auxiliary_agents,
+        "overlay_content_dirs": overlay_local_paths,
+        "pending_content_copies": pending_content_copies,
+        "overlay_info_for_lock": overlay_info_for_lock,
+        "valid_anchors_by_agent": ir.anchors.anchors_by_agent(),
+    }
+
+
 class ClaudeCodeBackend:
     """Project a ``System2Graph`` onto Claude Code artifacts (the only backend)."""
 
@@ -1442,87 +1738,13 @@ class ClaudeCodeBackend:
                     f"{oi.source_path!r}; refusing to write into an overlay tree"
                 )
 
-        # Prepare per-overlay lock metadata in front-end order.
-        overlay_info_for_lock: List[dict] = []
-        pending_content_copies: List[Tuple[str, str, dict]] = []
-        overlay_local_paths: Dict[str, str] = {}
         dry_run = dry_run or bool(getattr(ir, "dry_run", False))
-
-        for oi in ir.overlay_inputs:
-            manifest = oi.manifest
-            name = manifest.get("name", "<unknown>")
-            version = manifest.get("version", "")
-            source_path = oi.source_path
-
-            manifest_file = os.path.join(source_path, "system2.overlay.json")
-            with open(manifest_file, "rb") as fh:
-                manifest_bytes = fh.read()
-                manifest_hash = f"sha256:{hashlib.sha256(manifest_bytes).hexdigest()}"
-
-            pending_content_copies.append((source_path, name, manifest))
-            if dry_run:
-                local_path = source_path
-            else:
-                local_path = os.path.join(
-                    project_path, ".system2", "overlays", name
-                )
-            overlay_local_paths[name] = local_path
-
-            overlay_info_for_lock.append({
-                "name": name,
-                "version": version,
-                "source_path": source_path,
-                "local_path": f".system2/overlays/{name}/",
-                "manifest_hash": manifest_hash,
-                "content_hash": "",
-            })
-
-        # Reuse composed_at when the content fingerprint is unchanged.
-        content_fingerprint, timestamp = _compute_idempotency(
-            ir, overlay_info_for_lock, project_path
-        )
-
-        # Read ordered contributions and their applied identifiers.
-        ordered = _ordered_from_ir(ir)
-        contributions_applied = _contributions_applied_from_ir(ir)
-
-        overlay_info = [
-            (
-                oi.manifest.get("name", ""),
-                oi.manifest.get("version", ""),
-                overlay_local_paths.get(oi.manifest.get("name", ""), ""),
-            )
-            for oi in ir.overlay_inputs
-        ]
-
-        # Render CLAUDE.md.
-        composed_claude_md, _deferred = _generate_claude_md(
-            ir.base_template.text, ordered, overlay_info, timestamp=timestamp,
-        )
-
-        # Append degradation_report without affecting the content fingerprint.
-        warnings_for_lock = list(ir.warnings.semantic_tensions)
-        lock = _generate_lock(
-            overlay_info_for_lock,
-            contributions_applied,
-            warnings_for_lock,
-            ir.system2_version,
-            timestamp=timestamp,
-            content_fingerprint=content_fingerprint,
-            degradation_report=_build_degradation_report(ir),
-        )
-
-        # Collect auxiliary agents.
-        auxiliary_agents: List[dict] = []
-        for oi in ir.overlay_inputs:
-            name = oi.manifest.get("name", "<unknown>")
-            source_path = oi.source_path
-            for aux in oi.manifest.get("contributions", {}).get("auxiliary_agents", []):
-                agent_file = aux.get("agent_file", "")
-                auxiliary_agents.append({
-                    "name": aux.get("name", ""),
-                    "source_file": os.path.join(source_path, agent_file),
-                })
+        prepared = _prepare_emit(ir, project_path, dry_run=dry_run)
+        composed_claude_md = prepared["composed_orchestrator"]
+        lock = prepared["lock"]
+        auxiliary_agents = prepared["auxiliary_agents"]
+        pending_content_copies = prepared["pending_content_copies"]
+        overlay_info_for_lock = prepared["overlay_info_for_lock"]
 
         if dry_run:
             files_to_write = [

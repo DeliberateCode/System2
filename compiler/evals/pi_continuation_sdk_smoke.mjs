@@ -344,11 +344,17 @@ async function createTestSession(options = {}) {
   const contexts2 = [];
   try {
     session2.agent.streamFunction = makeScriptedStream(
-      [{ stopReason: "stop", content: [{ type: "text", text: "Current status: stalled on TASK-010." }] }],
+      [
+        { stopReason: "stop", content: [{ type: "text", text: "Current status: stalled on TASK-010." }] },
+        { stopReason: "stop", content: [{ type: "text", text: "To resume, send an explicit resume directive." }] },
+        { stopReason: "stop", content: [{ type: "text", text: "Okay, keeping the workflow stalled until tomorrow." }] },
+      ],
       contexts2,
     );
     await session2.prompt("What's the current status?");
-    assert.equal(contexts2.length, 1, "Status query on stalled workflow must not auto-continue");
+    await session2.prompt("Explain how to resume the workflow.");
+    await session2.prompt("Continue with the plan tomorrow.");
+    assert.equal(contexts2.length, 3, "Status and non-directive resume messages must not auto-continue");
     const diag = (await callTool(session2, "system2_runtime_diagnostics", {})).result;
     assert.equal(diag.details.workflow.status, "stalled");
     assert.equal(diag.details.workflow.budget.noProgressCount, 2);
@@ -696,6 +702,17 @@ async function createTestSession(options = {}) {
     })).result;
     assert.equal(rejected.details.rejected, true);
     assert.match(rejected.content[0].text, /not found on the active session branch/);
+
+    // Completion requests ("Please finish the workflow.") must NOT deactivate the active workflow.
+    const finishContexts = [];
+    session.agent.streamFunction = makeScriptedStream(
+      [{ stopReason: "stop", content: [{ type: "text", text: "Continuing toward completion." }] }],
+      finishContexts,
+    );
+    await session.prompt("Please finish the workflow.");
+    const finishDiag = (await callTool(session, "system2_runtime_diagnostics", {})).result;
+    assert.equal(finishDiag.details.workflow.active, true);
+    assert.notEqual(finishDiag.details.workflow.status, "inactive");
 
     // Explicit exit stops workflow obligations and suppresses post-compaction reminders.
     const exitContexts = [];

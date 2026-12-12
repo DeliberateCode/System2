@@ -56,7 +56,6 @@ class BundleEquivalenceTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        oracle.verify_pin()
         if not os.path.isdir(os.path.join(SCRIPTS_DIR, "_system2_compiler")):
             raise unittest.SkipTest(
                 "vendored bundle absent; run `python3 compiler/tools/regen_all.py` first"

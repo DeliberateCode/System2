@@ -44,35 +44,41 @@ _STORE_DEFAULT_FNS = (
 )
 
 
-def _store_default_index(fn):
+def _store_default_index(fn, default_store_path):
     """Index within fn.__defaults__ that currently equals DEFAULT_STORE_PATH."""
     defaults = fn.__defaults__ or ()
     for i, value in enumerate(defaults):
-        if value == profiles.DEFAULT_STORE_PATH:
+        if value == default_store_path:
             return i
     raise AssertionError(
-        f"{fn.__name__} has no store_path default equal to DEFAULT_STORE_PATH"
+        f"{fn.__name__} has no store_path default equal to {default_store_path!r}"
     )
 
 
 @contextlib.contextmanager
 def _temp_store_defaults(store_path):
-    """Redirect profile operations to a temporary store."""
-    saved = {}
-    for fn_name in _STORE_DEFAULT_FNS:
-        fn = getattr(profiles, fn_name)
-        defaults = fn.__defaults__
-        saved[fn_name] = defaults
-        idx = _store_default_index(fn)
-        new_defaults = (
-            defaults[:idx] + (store_path,) + defaults[idx + 1:]
-        )
-        fn.__defaults__ = new_defaults
+    """Redirect profile operations in both ``profiles`` and the vendored compiler."""
+    target_modules = [profiles]
+    compiler_profiles = getattr(getattr(composer, "_ir", None), "profiles", None)
+    if compiler_profiles is not None and compiler_profiles is not profiles:
+        target_modules.append(compiler_profiles)
+
+    saved = []
+    for mod in target_modules:
+        default_store_path = mod.DEFAULT_STORE_PATH
+        for fn_name in _STORE_DEFAULT_FNS:
+            fn = getattr(mod, fn_name)
+            defaults = fn.__defaults__
+            saved.append((fn, defaults))
+            idx = _store_default_index(fn, default_store_path)
+            fn.__defaults__ = (
+                defaults[:idx] + (store_path,) + defaults[idx + 1:]
+            )
     try:
         yield
     finally:
-        for fn_name, defaults in saved.items():
-            getattr(profiles, fn_name).__defaults__ = defaults
+        for fn, defaults in saved:
+            fn.__defaults__ = defaults
 
 
 # Overlay / project fixtures

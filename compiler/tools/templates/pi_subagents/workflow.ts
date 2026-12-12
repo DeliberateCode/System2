@@ -913,7 +913,7 @@ export function classifyUserInput(rawText: string): UserInputClassification {
     !activatesSystem2 &&
     !isQuestion &&
     !negatedExit &&
-    (/^(?:please\s+)?(?:exit|leave|quit|end|finish|terminate|close|deactivate|cancel|abort)\s+(?:the\s+)?(?:system2(?:\s+workflow)?|workflow)(?:\s*(?:$|now\b|here\b|[.!?,]))/.test(
+    (/^(?:please\s+)?(?:exit|leave|quit|end|terminate|close|deactivate|cancel|abort)\s+(?:the\s+)?(?:system2(?:\s+workflow)?|workflow)(?:\s*(?:$|now\b|here\b|[.!?,]))/.test(
       lower,
     ) ||
       /^(?:please\s+)?(?:exit|leave|quit)\s+system2(?:\s*(?:$|now\b|[.!?,]))/.test(lower));
@@ -934,15 +934,12 @@ export function classifyUserInput(rawText: string): UserInputClassification {
   const isExplicitExit = explicitExitDirective;
   const isExplicitStopOrPause = !isExplicitExit && !negatedStop && (leadingStopDirective || explicitStopClause);
 
-  const negatedResume =
-    /\b(?:don't|do not|never|not|without)\s+(?:resume|continue|proceed|keep\s+going|unpause)\b/.test(lower);
-  const leadingResumeDirective =
-    /^(?:please\s+)?(?:ok(?:ay)?[,\s]+)?(?:resume|continue|proceed|keep\s+going|unpause)(?:\s+(?:now|here|please|(?:with\s+)?(?:the\s+)?(?:system2\s+)?(?:workflow|run|plan|tasks?|remaining\s+tasks?|authorized\s+(?:tasks?|work)|execution|work)|through\s+(?:the\s+)?(?:remaining\s+)?(?:tasks?|plan|work)|without\s+stopping)|[.!]?\s*$)/.test(
+  const negatedOrDeferredResume =
+    /\b(?:don't|do not|can't|cannot|couldn't|won't|wouldn't|shouldn't|mustn't|never|not|yet|later|tomorrow|tonight|eventually|unless|until|only\s+after|after\s+(?:i|we|you|approval|review|checking)|before\s+(?:i|we|you))\b/.test(
       lower,
-    );
-  const explicitResumeClause =
-    /\b(?:resume|unpause)\s+(?:the\s+)?(?:system2\s+)?(?:workflow|run|plan|execution|tasks?)\b/.test(lower) ||
-    /\b(?:continue|proceed\s+with)\s+(?:the\s+)?(?:system2\s+)?(?:workflow|plan|remaining\s+tasks?|authorized\s+(?:tasks?|work)|execution)\b/.test(
+    ) || /(?:^|\s)["'`]/.test(text);
+  const immediateResumeDirective =
+    /^(?:(?:please|ok(?:ay)?|yes|go\s+ahead(?:\s+and)?)[,\s]+)*(?:resume|unpause|continue|proceed|keep\s+going)(?:\s+without\s+stopping)?(?:\s+(?:(?:with\s+)?(?:the\s+)?(?:system2\s+)?(?:workflow|run|plan|tasks?|remaining\s+tasks?|authorized\s+(?:tasks?|work)|execution|work)|through\s+(?:the\s+)?(?:remaining\s+)?(?:tasks?|plan|work)))?(?:\s+(?:now|here|from\s+here|please|without\s+stopping))*[.!]*$/.test(
       lower,
     );
   const isExplicitResume =
@@ -950,8 +947,8 @@ export function classifyUserInput(rawText: string): UserInputClassification {
     !isExplicitExit &&
     !isExplicitStopOrPause &&
     !isQuestion &&
-    !negatedResume &&
-    (leadingResumeDirective || explicitResumeClause);
+    !negatedOrDeferredResume &&
+    immediateResumeDirective;
 
   const isStatusRequest =
     !activatesSystem2 &&
@@ -974,6 +971,47 @@ export function classifyUserInput(rawText: string): UserInputClassification {
         ? "user_requested_pause"
         : undefined,
   };
+}
+
+export function applyUserInputTransition(
+  state: WorkflowState,
+  rawText: string,
+  nowIso: string,
+): WorkflowState | null {
+  const classified = classifyUserInput(rawText);
+
+  if (state.active && classified.isExplicitExit) {
+    const exited = cloneWorkflowState(state);
+    exited.active = false;
+    exited.status = "inactive";
+    exited.pauseReason = "user_exited_workflow";
+    exited.updatedAt = nowIso;
+    return exited;
+  }
+
+  if (state.active && state.status === "executing" && classified.isExplicitStopOrPause) {
+    const paused = cloneWorkflowState(state);
+    paused.status = "paused";
+    paused.pauseReason = classified.stopReason ?? "user_requested_pause";
+    paused.updatedAt = nowIso;
+    return paused;
+  }
+
+  if (state.active && (state.status === "paused" || state.status === "stalled") && classified.isExplicitResume) {
+    if (state.authorization) {
+      const resumed = cloneWorkflowState(state);
+      resumed.status = "executing";
+      resumed.pauseReason = undefined;
+      resumed.stallReason = undefined;
+      resumed.budget.noProgressCount = 0;
+      resumed.budget.totalInterventions = 0;
+      resumed.budget.lastProgressFingerprint = "";
+      resumed.updatedAt = nowIso;
+      return resumed;
+    }
+  }
+
+  return null;
 }
 
 function buildContinuationPrompt(

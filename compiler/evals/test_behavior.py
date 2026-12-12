@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -245,6 +246,162 @@ class AtomicWriteRestoreTest(unittest.TestCase):
             )
         finally:
             shutil.rmtree(proj, ignore_errors=True)
+
+
+def _parse_emitted_frontmatter(text: str) -> tuple:
+    """Split emitted Markdown into (parsed_yaml_dict, body_str) using a real YAML parser when available."""
+    lines = text.splitlines()
+    assert lines and lines[0] == "---", f"Missing opening YAML delimiter: {text!r}"
+    end_idx = None
+    for idx in range(1, len(lines)):
+        if lines[idx] == "---":
+            end_idx = idx
+            break
+    assert end_idx is not None, f"Missing closing YAML delimiter: {text!r}"
+    fm_text = "\n".join(lines[1:end_idx]) + "\n"
+    body = "\n".join(lines[end_idx + 1 :])
+
+    # Prefer PyYAML or Ruby's Psych (libyaml) for full YAML 1.2 validation.
+    parsed = None
+    try:
+        import yaml  # type: ignore
+
+        parsed = yaml.safe_load(fm_text)
+    except ImportError:
+        ruby = shutil.which("ruby")
+        if ruby:
+            proc = subprocess.run(
+                [ruby, "-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(STDIN.read))"],
+                input=fm_text,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode != 0:
+                raise AssertionError(
+                    f"Emitted frontmatter is invalid YAML:\n{fm_text}\nRuby error: {proc.stderr}"
+                )
+            parsed = json.loads(proc.stdout)
+
+    if parsed is None:
+        # Strict stdlib fallback: ensure no corrupted block-scalar header and decode description.
+        for ln in lines[1:end_idx]:
+            if ln.startswith("description:"):
+                val = ln.split(":", 1)[1].strip()
+                if val.startswith((">", "|")):
+                    assert "Use only during" not in val, f"Corrupted block scalar header: {ln!r}"
+        parsed = {"raw": fm_text}
+
+    return parsed, body
+
+
+class AuxiliaryAgentFrontmatterScopingTest(unittest.TestCase):
+    """Composing and emitting auxiliary agents preserves valid YAML across scalar forms."""
+
+    _CASES = (
+        (
+            "folded-strip-multiline",
+            "description: >-\n  Review repository changes.\n",
+            "Review repository changes.",
+            "Inspect diffs carefully.\n",
+        ),
+        (
+            "literal-multiline",
+            "description: |\n  Review repository changes.\n  Focus on security boundaries.\n",
+            "Focus on security boundaries.",
+            "Inspect diffs carefully.\n",
+        ),
+        (
+            "single-quoted-colon",
+            "description: 'Review repo: check ''main'' branch.'\n",
+            "Review repo: check 'main' branch.",
+            "Inspect diffs carefully.\n",
+        ),
+        (
+            "double-quoted-colon",
+            'description: "Review repo: check boundaries."\n',
+            "Review repo: check boundaries.",
+            "Inspect diffs carefully.\n",
+        ),
+        (
+            "plain-multiline",
+            "description: Review repository\n  changes carefully\n",
+            "Review repository changes carefully",
+            "Inspect diffs carefully.\n",
+        ),
+        (
+            "already-scoped-no-dup",
+            "description: >-\n  Review repository changes.\n  Use only during an active System2 workflow or when explicitly requested.\n",
+            "Review repository changes.",
+            "Use this specialist only during an active System2 workflow.\n\nInspect diffs carefully.\n",
+        ),
+    )
+
+    def test_compose_emit_preserves_valid_yaml_and_scope_across_scalar_forms(self):
+        scope_suffix = "Use only during an active System2 workflow or when explicitly requested."
+        for label, desc_yaml, expected_orig, body_text in self._CASES:
+            with self.subTest(case=label), tempfile.TemporaryDirectory(prefix="aux-yaml-") as tmp:
+                overlay = os.path.join(tmp, "yaml-overlay")
+                project = os.path.join(tmp, "project")
+                os.makedirs(os.path.join(overlay, "agents"), exist_ok=True)
+                os.makedirs(project, exist_ok=True)
+
+                agent_src = (
+                    "---\n"
+                    "name: yaml-scout\n"
+                    f"{desc_yaml}"
+                    "tools:\n"
+                    "  - Read\n"
+                    "  - Grep\n"
+                    "---\n"
+                    f"{body_text}"
+                )
+                with open(os.path.join(overlay, "agents", "yaml-scout.md"), "w", encoding="utf-8") as fh:
+                    fh.write(agent_src)
+                manifest = {
+                    "schema_version": "1.0.0",
+                    "name": "yaml-overlay",
+                    "version": "1.0.0",
+                    "description": "Auxiliary agent YAML scoping regression fixture",
+                    "contributions": {
+                        "auxiliary_agents": [
+                            {
+                                "name": "yaml-scout",
+                                "role": "Review repository changes",
+                                "pipeline": False,
+                                "delegation_policy": "orchestrator_optional",
+                                "agent_file": "agents/yaml-scout.md",
+                            }
+                        ]
+                    },
+                }
+                with open(os.path.join(overlay, "system2.overlay.json"), "w", encoding="utf-8") as fh:
+                    json.dump(manifest, fh, indent=2)
+
+                result = ir.compose(_BASE, [overlay], project)
+                self.assertIsNotNone(result.graph, result.errors)
+                backend = ClaudeCodeBackend(base_path=_BASE, compose_fn=ir.compose)
+                backend.emit(result.graph, project)
+
+                emitted_path = os.path.join(project, ".claude", "agents", "yaml-scout.md")
+                with open(emitted_path, "r", encoding="utf-8") as fh:
+                    emitted = fh.read()
+
+                parsed, body = _parse_emitted_frontmatter(emitted)
+                if "description" in parsed:
+                    self.assertEqual(parsed["name"], "yaml-scout")
+                    self.assertEqual(parsed["tools"], ["Read", "Grep"])
+                    desc = parsed["description"]
+                    self.assertIn(expected_orig, desc)
+                    self.assertEqual(desc.count(scope_suffix), 1, desc)
+                self.assertIn("Inspect diffs carefully.", body)
+                self.assertEqual(
+                    body.lower().count("active system2 workflow"),
+                    1,
+                    f"Duplicate or missing body scope in {label}: {body!r}",
+                )
+                self.assertFalse(os.path.exists(os.path.join(project, "CLAUDE.md")))
+                self.assertEqual(backend.doctor(project).status, "current")
 
 
 if __name__ == "__main__":

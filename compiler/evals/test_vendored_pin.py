@@ -13,8 +13,7 @@ _PLUGIN_SCRIPTS = os.path.abspath(os.path.join(_PKG_ROOT, "..", "plugin", "scrip
 
 DRIFT_MESSAGE = "vendored copy drifted / re-vendor required"
 
-# (active_compiler_copy, plugin_mirror) pairs to pin. Frozen oracle sources are
-# independently SHA-pinned by oracle.lock.json and must not be added here.
+# (active_compiler_copy, plugin_mirror) pairs to pin.
 _PINS = (
     (
         os.path.join(_PKG_ROOT, "system2_compiler", "ir", "_hook_security.py"),

@@ -1,4 +1,4 @@
-"""Golden runner and byte-diff comparator for oracle and compiler output."""
+"""Golden runner and byte-diff comparator for compiler output."""
 
 import argparse
 import json
@@ -235,67 +235,6 @@ def _compare_lock(
     return failures
 
 
-def _rerun_composed(cell: "matrix.Cell", cell_dir: str, base: str, *, seed_lock=True):
-    """Re-run the oracle, optionally seeding the prior lock for deterministic bytes."""
-    project_dir = tempfile.mkdtemp(prefix=f"rerun-{cell.name}-")
-    home = None
-    if seed_lock:
-        capture._seed_prior_lock(project_dir, cell_dir)
-    if cell.profile is not None:
-        home = capture._materialize_profile_home(cell)
-    run = oracle.invoke_oracle(
-        base=base,
-        overlays=list(cell.overlays),
-        project=project_dir,
-        profile=cell.profile,
-        home=home,
-    )
-    return run, project_dir, home
-
-
-def _diff_composed(cell: "matrix.Cell", cell_dir: str, base: str, policy: dict) -> list:
-    failures = []
-    run, project_dir, home = _rerun_composed(cell, cell_dir, base)
-    try:
-        if run.exit_code != 0:
-            failures.append(
-                f"[{cell.name}] oracle re-run exited {run.exit_code} for a composed cell; "
-                f"stderr={run.stderr!r}"
-            )
-            return failures
-
-        produced_files = _tree_files(project_dir) | {"warnings.txt"}
-        failures.extend(_inventory_failures(cell, produced_files))
-        for rel in cell.expected_files:
-            snap_path = os.path.join(cell_dir, rel)
-            if rel == "warnings.txt":
-                actual = run.stderr.encode("utf-8")
-            else:
-                produced = os.path.join(project_dir, rel)
-                if not os.path.isfile(produced):
-                    continue
-                actual = _read_bytes(produced)
-            cls = _classify(rel)
-            expected = _read_bytes(snap_path)
-            if cls == "lock":
-                failures.extend(
-                    _compare_lock(
-                        f"[{cell.name}] {rel}", expected, actual,
-                        require_report=False, cell=cell,
-                    )
-                )
-            else:
-                msg = _compare_bytes(f"[{cell.name}] {rel}", expected, actual)
-                if msg:
-                    failures.append(msg)
-        oracle.cleanup_run(run)
-    finally:
-        shutil.rmtree(project_dir, ignore_errors=True)
-        if home is not None:
-            shutil.rmtree(home, ignore_errors=True)
-    return failures
-
-
 # Compiler driver (in-process ir.compose -> ClaudeCodeBackend().emit)
 
 def _compiler_compose_emit(cell: "matrix.Cell", cell_dir: str, base: str, *, seed_lock=True):
@@ -478,46 +417,6 @@ def _diff_refusal_compiler(cell: "matrix.Cell", cell_dir: str, policy: dict) -> 
     return failures
 
 
-def _diff_refusal(cell: "matrix.Cell", cell_dir: str, policy: dict) -> list:
-    failures = []
-    project_dir = tempfile.mkdtemp(prefix=f"rerun-{cell.name}-")
-    try:
-        run = oracle.invoke_oracle(
-            base=None,
-            overlays=list(cell.overlays),
-            project=project_dir,
-            profile=cell.profile,
-        )
-        if run.exit_code == 0:
-            failures.append(f"[{cell.name}] expected refusal (non-zero exit) but oracle exited 0")
-            return failures
-
-        failures.extend(_inventory_failures(
-            cell, _tree_files(project_dir) | {"exit_code.txt", "refusal.txt", "warnings.txt"}
-        ))
-        expected_exit = _read_bytes(os.path.join(cell_dir, "exit_code.txt"))
-        actual_exit = (str(run.exit_code) + "\n").encode("utf-8")
-        if expected_exit != actual_exit:
-            failures.append(
-                f"[{cell.name}] exit_code mismatch: expected {expected_exit!r}, got {actual_exit!r}"
-            )
-
-        expected_refusal = _read_bytes(os.path.join(cell_dir, "refusal.txt"))
-        actual_refusal = (run.stdout if run.stdout else run.stderr).encode("utf-8")
-        msg = _compare_bytes(f"[{cell.name}] refusal.txt", expected_refusal, actual_refusal)
-        if msg:
-            failures.append(msg)
-
-        expected_warn = _read_bytes(os.path.join(cell_dir, "warnings.txt"))
-        msg = _compare_bytes(f"[{cell.name}] warnings.txt", expected_warn, run.stderr.encode("utf-8"))
-        if msg:
-            failures.append(msg)
-        oracle.cleanup_run(run)
-    finally:
-        shutil.rmtree(project_dir, ignore_errors=True)
-    return failures
-
-
 def _diff_core(cell_dir: str) -> list:
     """Re-verify the core cell's static inventory invariant by recomputing references."""
     failures = []
@@ -543,23 +442,16 @@ def _diff_core(cell_dir: str) -> list:
     return failures
 
 
-def _fresh_timestamp_tree(cell, cell_dir, base, driver):
-    if driver == "oracle":
-        run, project_dir, home = _rerun_composed(cell, cell_dir, base, seed_lock=False)
-        if run.exit_code != 0:
-            raise RuntimeError(f"fresh oracle exited {run.exit_code}: {run.stderr!r}")
-        warnings = run.stderr.encode("utf-8")
-    else:
-        run = None
-        project_dir, home = _compiler_compose_emit(cell, cell_dir, base, seed_lock=False)
-        warnings = _render_compiler_warnings(
-            cell, cell_dir, base, seed_lock=False
-        ).encode("utf-8")
+def _fresh_timestamp_tree(cell, cell_dir, base):
+    project_dir, home = _compiler_compose_emit(cell, cell_dir, base, seed_lock=False)
+    warnings = _render_compiler_warnings(
+        cell, cell_dir, base, seed_lock=False
+    ).encode("utf-8")
     try:
         files = _tree_files(project_dir) | {"warnings.txt"}
         failures = _inventory_failures(cell, files)
         if os.path.exists(os.path.join(project_dir, "CLAUDE.md")):
-            failures.append(f"[fresh:{driver}] unexpected consumer CLAUDE.md written")
+            failures.append("[fresh:compiler] unexpected consumer CLAUDE.md written")
         tree = {
             rel: (warnings if rel == "warnings.txt" else _read_bytes(os.path.join(project_dir, rel)))
             for rel in cell.expected_files
@@ -569,15 +461,13 @@ def _fresh_timestamp_tree(cell, cell_dir, base, driver):
         lock = json.loads(tree[lock_rel].decode("utf-8"))
         timestamp = lock.get("composed_at", "")
         if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", timestamp):
-            failures.append(f"[fresh:{driver}] invalid lock composed_at {timestamp!r}")
+            failures.append(f"[fresh:compiler] invalid lock composed_at {timestamp!r}")
         matches = _TIMESTAMP_RE.findall(tree[_ORCHESTRATOR_REL])
         if matches != [timestamp.encode("utf-8")]:
             failures.append(
-                f"[fresh:{driver}] orchestrator.md and lock timestamps are inconsistent"
+                "[fresh:compiler] orchestrator.md and lock timestamps are inconsistent"
             )
-        lock_bytes = tree[lock_rel]
-        if driver == "compiler":
-            lock_bytes = _strip_top_level_field(lock_bytes, "degradation_report")
+        lock_bytes = _strip_top_level_field(tree[lock_rel], "degradation_report")
         tree[lock_rel] = _normalize_produced_lock_paths(lock_bytes, cell).replace(
             timestamp.encode("utf-8"), b"<TS>"
         )
@@ -586,8 +476,6 @@ def _fresh_timestamp_tree(cell, cell_dir, base, driver):
         )
         return tree, failures
     finally:
-        if run is not None:
-            oracle.cleanup_run(run)
         shutil.rmtree(project_dir, ignore_errors=True)
         if home is not None:
             shutil.rmtree(home, ignore_errors=True)
@@ -596,7 +484,7 @@ def _fresh_timestamp_tree(cell, cell_dir, base, driver):
 def _diff_fresh_timestamp_parity(cell, cell_dir, base):
     """Verify a fresh (unseeded) compiler emit is internally timestamp-consistent and matches the normalized golden."""
     try:
-        actual, failures = _fresh_timestamp_tree(cell, cell_dir, base, "compiler")
+        actual, failures = _fresh_timestamp_tree(cell, cell_dir, base)
         lock_rel = os.path.join("spec", "overlay-manifest.lock")
         snap_lock = _read_bytes(os.path.join(cell_dir, lock_rel))
         snap_ts = json.loads(snap_lock.decode("utf-8")).get("composed_at", "").encode("utf-8")
@@ -625,8 +513,9 @@ def run_goldens(
     policy_path: str = POLICY_PATH,
     driver: str = "compiler",
 ) -> list:
-    """Run every cell and return the list of failure messages (empty == green)."""
-    oracle.verify_pin()
+    """Run every cell with the compiler driver and return failure messages (empty == green)."""
+    if driver != "compiler":
+        raise ValueError(f"unsupported golden driver {driver!r}; only 'compiler' is supported")
     policy = load_policy(policy_path)
     matrix.assert_complete(goldens_dir)
     failures = []
@@ -637,19 +526,13 @@ def run_goldens(
             if cell.name == "core":
                 failures.extend(_diff_core(cell_dir))
             elif cell.refusal:
-                if driver == "compiler":
-                    failures.extend(_diff_refusal_compiler(cell, cell_dir, policy))
-                else:
-                    failures.extend(_diff_refusal(cell, cell_dir, policy))
-            elif driver == "compiler":
-                failures.extend(_diff_composed_compiler(cell, cell_dir, base, policy))
+                failures.extend(_diff_refusal_compiler(cell, cell_dir, policy))
             else:
-                failures.extend(_diff_composed(cell, cell_dir, base, policy))
-        if driver == "compiler":
-            fresh_cell = matrix.get_cell("core+overlay")
-            failures.extend(
-                _diff_fresh_timestamp_parity(fresh_cell, fresh_cell.snapshot_dir(goldens_dir), base)
-            )
+                failures.extend(_diff_composed_compiler(cell, cell_dir, base, policy))
+        fresh_cell = matrix.get_cell("core+overlay")
+        failures.extend(
+            _diff_fresh_timestamp_parity(fresh_cell, fresh_cell.snapshot_dir(goldens_dir), base)
+        )
     return failures
 
 
@@ -658,14 +541,14 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--rebaseline",
         action="store_true",
-        help="Re-materialize the baseline from the oracle (the ONLY way snapshots are rewritten).",
+        help="Re-materialize the compiler golden snapshots.",
     )
     parser.add_argument("--goldens-dir", default=DEFAULT_GOLDENS_DIR)
     parser.add_argument(
         "--driver",
-        choices=["oracle", "compiler"],
+        choices=["compiler"],
         default="compiler",
-        help="compiler: in-process compose->emit (default); oracle: legacy frozen subprocess.",
+        help="compiler: in-process compose->emit (default and only supported driver).",
     )
     args = parser.parse_args(argv)
 

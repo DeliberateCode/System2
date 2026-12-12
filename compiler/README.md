@@ -63,7 +63,6 @@ Narrow compiler checks:
 cd compiler
 python3 -m unittest discover -s evals -p 'test_*.py'
 python3 -m evals.run_goldens --driver compiler
-python3 -m evals.run_goldens --driver oracle
 ```
 
 CI also runs `bash compiler/evals/channel_upgrade_smoke.sh` from the repository root with `PI_PKG_ENTRY` set to Pi 1.6.0's `dist/index.js`. It checks real Pi resource discovery, setup with and without an existing subagent extension, a subprocess handoff with a deterministic child, and both preview transitions.

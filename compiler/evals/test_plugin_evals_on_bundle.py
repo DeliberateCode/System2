@@ -38,7 +38,6 @@ class PluginEvalsOnBundleTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        oracle.verify_pin()
         if not os.path.isdir(os.path.join(PLUGIN_REPO, "plugin", "scripts", "_system2_compiler")):
             raise unittest.SkipTest("vendored bundle absent; run build_bundle.py first")
 

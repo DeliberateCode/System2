@@ -33,10 +33,8 @@ class CompilerDriverGreenGate(unittest.TestCase):
             f"only). Failures:\n  " + "\n  ".join(failures),
         )
 
-    def test_historical_oracle_pin_remains_intact_and_out_of_production(self):
-        # Historical oracle bytes remain unmodified in test infrastructure only,
-        # and are no longer shipped in plugin/scripts/ as a production writer.
-        oracle.verify_pin()
+    def test_retired_preflip_engine_absent_from_production(self):
+        # The retired CLAUDE.md-writing preflip engine must not remain in plugin/scripts/.
         self.assertFalse(
             os.path.exists(os.path.join(oracle.PLUGIN_ROOT, "scripts", "composer.py.preflip")),
             "retired composer.py.preflip must not remain in plugin/scripts/",

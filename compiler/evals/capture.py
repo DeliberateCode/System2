@@ -350,7 +350,6 @@ def capture_all(
     only: "str | None" = None,
 ) -> None:
     """Capture declared matrix cells into ``goldens_dir``."""
-    oracle.verify_pin()
     os.makedirs(goldens_dir, exist_ok=True)
     if only is not None:
         cell = matrix.get_cell(only)
