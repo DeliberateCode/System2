@@ -1,69 +1,30 @@
 # Specification Auditing (`spec-audit`)
 
-System2 includes specification auditing as an explicit operating mode of the read-only `code-reviewer` role, paired with focused consistency checks inside `requirements-engineer`, `design-architect`, and `task-planner`.
+System2 provides specification auditing as an explicit, read-only operating mode of `code-reviewer`, paired with focused consistency checks in `requirements-engineer`, `design-architect`, and `task-planner`.
 
-Its purpose is to answer:
+Its purpose is to answer whether declared requirements, design, task plan, and applicable governance/tool contracts can be satisfied together within their stated scope and assumptions—catching contradictions before implementation and tests reproduce them.
 
-> Can the declared requirements, design, task plan, and applicable governance/tool contracts be satisfied together, within their stated scope and assumptions?
+## Invoking `spec-audit`
 
-Catching contradictions, impossible timing or authority budgets, missing declared failure paths, and cross-artifact drift before implementation prevents code and tests from faithfully reproducing specification errors.
+- **Automatic in full planning flows:** After `task-planner` drafts `spec/tasks.md` and before Gate 4 approval, the orchestrator delegates one full independent `mode: spec-audit` to `code-reviewer` covering the planning chain and applicable referenced contracts.
+- **Direct folder audits:** Request a specification audit directly (for example, `Use code-reviewer in spec-audit mode to audit spec/`). No implementation diff or prior gate approval is required.
+- **Early or targeted re-audits:** Optional before Gates 2–3 when a cross-artifact concern warrants it, and required on affected scope after material specification changes (not routine status updates).
+- **Mode separation:** Normal code review remains the default; a normal review that includes Markdown changes never silently switches to `spec-audit`. Simplification mode retains its existing behavior.
 
-## Modes of `code-reviewer`
+## Interpreting results and routing fixes
 
-`code-reviewer` supports three explicit, non-overlapping modes:
+`code-reviewer` runs sequentially through Inventory → Pass A (static logic, completeness, precedence; `A01`–`A12`) → Pass B (temporal, stateful, authority, observability, tool contracts; `B01`–`B09`) → Pass C (cross-artifact drift, equivocation, invariants, references; `C01`–`C04`) → reconciliation, using the full 25-class taxonomy defined in [`plugin/agents/code-reviewer.md`](../plugin/agents/code-reviewer.md).
 
-| Mode | Purpose | When used |
-|------|---------|-----------|
-| **Normal review** (default) | Review an implementation diff against specs and engineering expectations | Post-execution final review or direct diff review |
-| **Simplification** | Identify behavior-preserving removable code | Post-execution simplification step or direct request |
-| **`spec-audit`** | Audit a bounded set of specification/governance artifacts for witnessed inconsistencies or unfulfillable obligations | Before Gate 4 in full planning flows, on direct request, or on targeted re-audit |
+- **Witnessed defects** require exact source citations, a violated declared constraint, and an admissible witness.
+- **Quarantined ambiguities** flag material underspecification without inventing contradictions; a decision-blocking ambiguity can return `status: blockers`.
+- **Nonblocking observations** (such as harmless `A12` redundancy or intentional stacking) do not block, whereas repeated non-idempotent actions in execute-all semantics that violate a declared invariant are reported as witnessed defects.
+- **Incomplete or truncated audits** (critical missing inputs, truncated output, or skipped required passes) never return clean `status: success`.
 
-`spec-audit` is always explicitly selected (for example, `mode: spec-audit` in a parent handoff or a direct user request to audit a spec folder). Normal code reviews that happen to include Markdown changes never silently switch into `spec-audit`.
+Corrections route back to the artifact owner—`spec-coordinator` (`spec/context.md`), `requirements-engineer` (`spec/requirements.md`), `design-architect` (`spec/design.md`, `spec/interfaces.json`, `spec/module-boundaries.json`), `task-planner` (`spec/tasks.md`), `executor` (only for code violating an already resolved contract), `test-engineer`, or the existing governance/security/MCP owner. Preimplementation draft contradictions use ordinary artifact revision rather than `spec/regression-ledger.md`, and share the 3-cycle repair cap per blocked scope while independent authorized work continues.
 
-## When specification audits run
+## Evidence limits and delivery
 
-- **Requirements drafting (before Gate 2):** `requirements-engineer` performs focused static/domain/obligation checks during drafting. An independent `spec-audit` is optional on request or for material cross-artifact concerns.
-- **Design drafting (before Gate 3):** `design-architect` performs focused state, timing, authority, observability, tool-contract, and requirements-refinement checks. An independent `spec-audit` is optional on request.
-- **Tasks drafted (before Gate 4):** In System2's full planning flow, the parent orchestrator delegates one full independent `spec-audit` to `code-reviewer` covering the planning chain and applicable referenced contracts, then inspects the report and its coverage before requesting Gate 4 approval.
-- **Direct folder or bundle audit:** You can ask directly to audit any bounded specification folder (for example, `Audit spec/ in spec-audit mode`). No implementation diff or prior gate approval is required merely to run the audit.
-- **Material specification revisions:** When requirements, domains, precedence, tool contracts, or dependent artifacts change materially, re-audit the changed clauses and dependent artifacts (or the bounded bundle) before relying on them for approval or implementation. Routine task-status and evidence updates do not trigger a full re-audit or reopen approval of unchanged scope.
-- **Abbreviated workflows:** For a user-authorized abbreviated workflow, audit only the artifacts that exist and obligations due at that stage.
-
-## Audit procedure and taxonomy
-
-Full audits run sequentially across four stages:
-
-1. **Step 0 — Inventory and boundary:** Record examined files, maturity, source identities, expected later artifacts, exclusions, unavailable sources, and declared domains/invariants/precedence.
-2. **Pass A (`A01`–`A12`):** Static logic, domain coverage, failure paths, negative boundaries, and precedence (conflicts, dead triggers, parameter/unit mismatches, conservation limits, coverage gaps, missing failure handlers, boundary bypasses, priority cycles, co-fire ambiguity, shadowing, redundancy).
-3. **Pass B (`B01`–`B09`):** Temporal ordering cycles, SLA/timing infeasibility, livelock/progress violations, non-confluence, deadlocks/orphans, conflicting normative directives, authority/separation-of-duties contradictions, information availability failures, and tool/interface contract mismatches.
-4. **Pass C (`C01`–`C04`):** Cross-artifact vertical refinement drift, vocabulary equivocation, global invariant/monotonicity violations, and dangling references or incompatible versions.
-5. **Reconcile and report:** Validate exact citations and witness admissibility, remove conflicts resolved by scope or precedence, deduplicate overlapping discoveries, assign consequence-based severity and blocking impact, and route correction ownership.
-
-## Findings, correction ownership, and workflow impact
-
-- **Witnessed defects** require exact source citations, a taxonomy class, a violated declared obligation/invariant, an admissible witness, and concrete consequence.
-- **Quarantined ambiguities** capture material underspecification or unresolvable assumptions without fabricating a contradiction. A material unresolved ambiguity can block a decision (`status: blockers`) until the owner chooses among alternatives.
-- **Informational observations** (including typical `A12` redundancy findings) do not block unless a declared uniqueness or behavioral constraint is violated.
-- **Incomplete or truncated audits** (`partial` coverage on required scope, missing critical inputs, or interrupted output) never count as clean `status: success`.
-
-Corrections return to the artifact owner rather than defaulting to `executor`:
-
-| Finding concerns | Owner |
-|------------------|-------|
-| Scope, glossary, context invariants | `spec-coordinator` (`spec/context.md`) |
-| Required behavior or requirement conflicts | `requirements-engineer` (`spec/requirements.md`) |
-| Architecture, interfaces, state model, boundary JSON | `design-architect` (`spec/design.md`, `spec/interfaces.json`, `spec/module-boundaries.json`) |
-| Task dependencies, role coverage, verification planning | `task-planner` (`spec/tasks.md`) |
-| Implementation inconsistent with an already resolved contract | `executor` |
-| Tests encoding wrong behavior | `test-engineer` |
-| Governance, security, or MCP/tool specs | Existing owning role (or surfaced ownership gap) |
-
-Preimplementation draft contradictions are resolved through ordinary artifact revision, not by creating `spec/regression-ledger.md` entries or invoking software-regression corrective mode. Unresolved audit defects share System2's three-cycle repair cap (each cycle is an author fix plus re-review; the initial audit does not count) before escalating for that blocked scope while preserving independent authorized work.
-
-## Evidence limits and harness delivery
-
-- **Evidence, not approval:** A clean `spec-audit` informs Gate 4 (or a direct review) but never grants human approval, completes implementation tasks, marks verification passed, or replaces the post-execution `code-reviewer` final review.
-- **Not formal verification:** Zero witnessed defects means no contradiction was witnessed within the examined scope; it is not a proof of formal consistency, completeness, or implementation correctness. Specification auditing complements, and does not alter, the executable `system2 quality` CLI checks.
-- **Read-only persistence:** `code-reviewer` remains strictly read-only across Claude Code, Codex, and Pi and returns its report through the existing specialist completion channel. No mandatory `spec/audit.md` file is required.
-- **Cross-harness delivery:** The canonical procedure lives in `plugin/agents/code-reviewer.md`, and canonical routing lives in `plugin/skills/init/SKILL.md`. `python3 compiler/tools/regen_all.py` projects both into the Claude Code plugin/bundle, Codex plugin (`$system2:system2` and `$system2:system2-role-code-reviewer`), and Pi package (`/system2` and `system2-role-code-reviewer`).
-- **Evaluation corpus:** The semantic evaluation corpus contains 50 taxonomy cases—25 positive/negative pairs covering all 25 taxonomy classes—and 17 cross-cutting scenarios, for 67 cases in total, in [`evals/audit/`](../evals/audit/README.md).
+- **Evidence, not approval:** A clean `spec-audit` informs Gate 4 (or a direct review) without granting human approval, completing tasks, marking verification passed, or replacing post-execution verification and final code review.
+- **Not formal verification:** Zero witnessed defects means no contradiction was witnessed within the examined scope; it complements rather than alters `system2 quality`.
+- **Cross-harness delivery:** Canonical instructions in `plugin/agents/code-reviewer.md` and `plugin/skills/init/SKILL.md` project across Claude Code, Codex, and Pi via `python3 compiler/tools/regen_all.py`, keeping `code-reviewer` strictly read-only with no mandatory `spec/audit.md`.
+- **Evaluation corpus:** Focused semantic fixtures live in [`evals/audit/`](../evals/audit/README.md).

@@ -52,6 +52,8 @@ _ROLE_EXCERPTS = {
     "code-reviewer": (
         "Surface-area delta:",
         "Future-change probe:",
+        "Specification audit mode (spec-audit):",
+        "Repeated non-idempotent actions in execute-all semantics are not harmless redundancy",
     ),
 }
 
@@ -103,6 +105,8 @@ _ORCHESTRATOR_EXCERPTS = (
     "## Shared Quality Policy",
     ".system2/quality.json",
     "heuristic structural rules are advisory by default",
+    "## Specification Audit",
+    "before requesting Gate 4 approval",
 )
 
 _FORBIDDEN_NEUTRAL_MECHANICS = (

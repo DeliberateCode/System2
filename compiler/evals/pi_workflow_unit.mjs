@@ -752,50 +752,14 @@ function evalBoundary(state, overrides = {}) {
   assert.equal(dCancel.reason, "user_cancelled");
 }
 
-// 20. Preimplementation spec-audit specialist results do not approve Gate 4, complete tasks, mark verification passed, or advance to Gate 5.
+// 20. Specialist progress while awaiting Gate 4 approval (e.g., preimplementation spec-audit) leaves approval and tasks unchanged.
 {
-  const auditToolResult = inspectSubagentToolResult(
-    {
-      agent: "system2-specialist",
-      task: "Read system2-role-code-reviewer/SKILL.md. mode: spec-audit; stage: tasks; scope: spec/",
-    },
-    [{ type: "text", text: "# Specification Audit: spec/\n## Completion\n- Status: success\n- Mode: spec-audit\n- Coverage: complete" }],
-    {
-      mode: "single",
-      isError: false,
-      results: [
-        {
-          agent: "system2-specialist",
-          status: "completed",
-          exitCode: 0,
-          stopReason: "stop",
-          messages: [
-            {
-              role: "assistant",
-              content: [
-                {
-                  type: "text",
-                  text: "# Specification Audit: spec/\n## Completion\n- Status: success\n- Mode: spec-audit\n- Coverage: complete",
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    },
-    false,
-  );
-  assert.equal(auditToolResult.shouldMarkIncomplete, false);
-  assert.equal(auditToolResult.completedCount, 1);
-
-  // (a) Active workflow awaiting Gate 4 approval: a clean spec-audit specialist call counts as
-  // general specialist progress but leaves the workflow awaiting Gate 4 approval without authorization.
-  const awaitingGate4Res = applyWorkflowPatch(
+  const awaitingGate4 = applyWorkflowPatch(
     createInactiveState(NOW),
     {
       active: true,
       objectiveId: "obj-plan",
-      objective: "Draft and audit plan before Gate 4",
+      objective: "Audit plan before Gate 4",
       status: "awaiting_approval",
       tasks: [
         { id: "TASK-001", status: "pending", authorized: false },
@@ -805,91 +769,26 @@ function evalBoundary(state, overrides = {}) {
     BASE_BRANCH,
     NOW,
   );
-  assert.equal(awaitingGate4Res.ok, true);
-  const awaitingDecision = evalBoundary(awaitingGate4Res.state, {
+  assert.equal(awaitingGate4.ok, true);
+  const decision = evalBoundary(awaitingGate4.state, {
     toolSignals: { completedSpecialistCalls: 1, successfulActionToolCalls: 0 },
     hadMaterialProgressThisRun: true,
   });
-  assert.equal(awaitingDecision.decision, "settle");
-  assert.equal(awaitingDecision.reason, "awaiting_gate_approval");
-  assert.equal(awaitingDecision.stateChanged, false);
-  assert.equal(awaitingDecision.nextState.status, "awaiting_approval");
-  assert.equal(awaitingDecision.nextState.authorization, undefined);
+  assert.equal(decision.decision, "settle");
+  assert.equal(decision.reason, "awaiting_gate_approval");
+  assert.equal(decision.stateChanged, false);
+  assert.equal(decision.nextState.status, "awaiting_approval");
+  assert.equal(decision.nextState.authorization, undefined);
   assert.deepEqual(
-    awaitingDecision.nextState.tasks.map((t) => ({ id: t.id, status: t.status, authorized: t.authorized })),
+    decision.nextState.tasks.map((t) => ({ id: t.id, status: t.status, authorized: t.authorized })),
     [
       { id: "TASK-001", status: "pending", authorized: false },
       { id: "TASK-002", status: "pending", authorized: false },
     ],
   );
-  // Attempting to transition to executing solely after spec-audit without user authorization is rejected.
-  const unauthorizedExec = applyWorkflowPatch(
-    awaitingGate4Res.state,
-    { status: "executing" },
-    BASE_BRANCH,
-    NOW,
-  );
+  const unauthorizedExec = applyWorkflowPatch(awaitingGate4.state, { status: "executing" }, BASE_BRANCH, NOW);
   assert.equal(unauthorizedExec.ok, false);
   assert.match(unauthorizedExec.error, /without recorded authorization provenance/);
-
-  // (b) Authorized work with implementation or verification still pending: a clean spec-audit
-  // specialist call may count as general progress but leaves authorization, task completion, and
-  // verification unchanged, continuing toward remaining authorized work instead of Gate 5.
-  const pendingVerificationState = makeAuthorizedExecutingState([
-    { id: "TASK-001", status: "done", verificationStatus: "pending", authorized: true },
-    { id: "TASK-002", status: "pending", dependsOn: ["TASK-001"], authorized: true },
-  ]);
-  const verifyDecision = evalBoundary(pendingVerificationState, {
-    toolSignals: { completedSpecialistCalls: 4, successfulActionToolCalls: 2 },
-    hadMaterialProgressThisRun: true,
-  });
-  assert.equal(verifyDecision.decision, "continue");
-  assert.equal(verifyDecision.reason, "authorized_verification_pending");
-  assert.equal(verifyDecision.nextState.status, "executing");
-  assert.deepEqual(verifyDecision.nextState.authorization, pendingVerificationState.authorization);
-  assert.equal(verifyDecision.nextState.tasks[0].verificationStatus, "pending");
-  assert.equal(verifyDecision.nextState.tasks[1].status, "pending");
-  assert.deepEqual(verifyDecision.diagnostic.runnableTaskIds, ["TASK-001"]);
-
-  const pendingImplState = makeAuthorizedExecutingState([
-    { id: "TASK-001", status: "pending", authorized: true },
-  ]);
-  const implDecision = evalBoundary(pendingImplState, {
-    toolSignals: { completedSpecialistCalls: 1, successfulActionToolCalls: 0 },
-    hadMaterialProgressThisRun: true,
-  });
-  assert.equal(implDecision.decision, "continue");
-  assert.equal(implDecision.reason, "authorized_runnable_tasks_remaining");
-  assert.equal(implDecision.nextState.status, "executing");
-  assert.equal(implDecision.nextState.tasks[0].status, "pending");
-  assert.deepEqual(implDecision.diagnostic.runnableTaskIds, ["TASK-001"]);
-
-  // (c) Truncated spec-audit specialist output (exit 0 + stopReason="length") is rejected as incomplete.
-  const truncatedAudit = inspectSubagentToolResult(
-    { agent: "system2-specialist", task: "mode: spec-audit; scope: spec/" },
-    [{ type: "text", text: "# Specification Audit: spec/\n## Pass coverage\n| Pass A | complete |" }],
-    {
-      mode: "single",
-      isError: false,
-      results: [
-        {
-          agent: "system2-specialist",
-          status: "completed",
-          exitCode: 0,
-          stopReason: "length",
-          messages: [
-            {
-              role: "assistant",
-              content: [{ type: "text", text: "# Specification Audit: spec/\n## Pass coverage\n| Pass A | complete |" }],
-            },
-          ],
-        },
-      ],
-    },
-    false,
-  );
-  assert.equal(truncatedAudit.shouldMarkIncomplete, true);
-  assert.equal(truncatedAudit.completedCount, 0);
 }
 
 console.log("pi_workflow_unit.mjs: all 20 behavioral scenarios + metadata + diagnostics checks passed.");

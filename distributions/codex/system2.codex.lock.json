@@ -48,7 +48,7 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "010b64f2125ba46e661c84478251ca227ef2398d36cabfc7ca1bbb1a6ce0c164"
+        "sha256": "3a2eab5a2d57ca380b7249f3630b385e7998acfb3b0e4ebff7d7c8c137a3762c"
       },
       {
         "path": ".codex-plugin/plugin.json",
@@ -108,7 +108,7 @@
       },
       {
         "path": "skills/system2-role-code-reviewer/SKILL.md",
-        "sha256": "b1d98372c7d59d021488f03b335f45936796287aef54c394f20517b5644f4678"
+        "sha256": "605a3949b26008fc2f56d8e76d60ba0f9b6203a613e22cb7a7cb320ee0b03d71"
       },
       {
         "path": "skills/system2-role-postmortem-scribe/SKILL.md",

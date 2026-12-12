@@ -1,5 +1,5 @@
 <!-- COMPOSED: system2 + overlays: anchorfile@1.0.0 -->
-<!-- Composed at: 2026-12-11T17:01:22Z -->
+<!-- Composed at: 2026-12-12T05:23:04Z -->
 <!-- Re-compose with: /system2:compose -->
 
 
@@ -234,53 +234,12 @@ Use the repository's authoritative quality tooling through the shared contract (
 
 ## Specification Audit
 
-Specification auditing checks whether declared requirements, design, task plan, and applicable governance/tool contracts can be satisfied together within their stated scope and assumptions before implementation and tests reproduce specification defects.
+Audit whether declared requirements, design, task plan, and applicable governance/tool contracts can be satisfied together within their stated scope and assumptions before implementation and tests reproduce specification defects.
 
-### Invocation policy
-
-- **Requirements drafting (before Gate 2)**: system2:requirements-engineer performs focused consistency checks against context and requirements. A separate `spec-audit` via system2:code-reviewer is available when explicitly requested or needed for a material cross-artifact concern.
-- **Design drafting (before Gate 3)**: system2:design-architect performs focused consistency checks against context, requirements, design, and boundary artifacts. A separate `spec-audit` is available when explicitly requested or needed.
-- **Tasks drafted (before Gate 4)**: For work using the full planning flow, delegate one full independent specification audit (`mode: spec-audit`) to system2:code-reviewer covering the current planning chain and applicable referenced contracts, then inspect the actual report and coverage before requesting Gate 4 approval.
-- **Direct folder or bundle audit**: When asked directly to audit a specification folder or artifact set, dispatch system2:code-reviewer in `spec-audit` mode on that bounded scope. No implementation diff or prior gate approval is required merely to review it.
-- **Material specification revision**: Re-audit changed clauses and dependent artifacts (or the current bounded bundle when no reliable dependency map exists) before relying on them for affected implementation or approval. Do not run a full audit after every minor edit or routine task-status update.
-- **Abbreviated workflows and waivers**: For a user-authorized abbreviated workflow, audit only the artifacts that exist and obligations due at that stage; do not fabricate a full spec chain solely to satisfy the audit. Respect explicit user waivers and record their scope; an approval or implementation mandate is not automatically a waiver of every quality check, and a waiver never turns an incomplete or unperformed audit into a clean result.
-- **Post-execution boundary**: Earlier `spec-audit` success never replaces implementation verification or the unconditional post-execution system2:code-reviewer final review.
-
-### Handoff and stage awareness
-
-When delegating `mode: spec-audit` to system2:code-reviewer, pass:
-- Objective and explicit mode (`mode: spec-audit` and the decision supported)
-- Stage (`requirements`, `design`, `tasks`, `standalone`, or `targeted re-audit`)
-- Bounded scope (folder or explicit file set, relevant references, exclusions)
-- Expected maturity (artifacts and semantic traceability obligations due now)
-- Governing constraints (user decisions, declared invariants, permission models, explicit precedence)
-- Source state (repository revision when applicable plus current worktree/dirty/untracked artifact identities, or requirement to read fresh contents)
-- Prior findings, corrections, and repair count when re-reviewing
-- Output expectation (read-only report and specialist completion status; no edits)
-
-Distinguish "not due yet," "explicitly excluded," "not applicable," "required but missing," and "could not inspect." Requirements-to-design-to-task traceability is semantic rather than verbatim copying.
-
-### Inspection, correction routing, and bounded repair
-
-Inspect the actual report and its coverage before acting. A closed child thread, zero exit code, or empty findings list is not proof of a completed audit. Treat an inconsistent status/report, critical missing input, truncated output, or unperformed required pass as blocked or unusable (`blockers` or `failure`), never as a clean audit. For the automatic pre-Gate-4 audit, omitted required coverage cannot silently narrow scope: resolve missing coverage or obtain an explicit applicable waiver before relying on the audit for Gate 4.
-
-Route specification-audit fixes to the artifact owner rather than defaulting to system2:executor:
-- Scope, glossary, context invariants -> system2:spec-coordinator (`spec/context.md`)
-- Required behavior or requirement conflicts -> system2:requirements-engineer (`spec/requirements.md`)
-- Architecture, interfaces, state model, design boundary artifacts -> system2:design-architect (`spec/design.md`, `spec/interfaces.json`, `spec/module-boundaries.json`)
-- Task dependencies, task role coverage, verification planning -> system2:task-planner (`spec/tasks.md`)
-- Implementation inconsistent with an already resolved approved contract -> system2:executor
-- Tests encoding wrong behavior -> system2:test-engineer (preserving existing test-mutation policy)
-- Governance, security, or MCP/tool specifications -> the existing owning role (surface an ownership/authority gap if none applies)
-
-Preimplementation draft contradictions are not software regressions. Do not manufacture `spec/regression-ledger.md` entries or invoke system2:requirements-engineer corrective mode with nonexistent failing-test evidence; use ordinary artifact revision for draft corrections and reserve the Maintenance / Regression Loop for its actual entry conditions. If a fix changes an upstream artifact, recheck affected downstream artifacts; never repair a downstream document by silently weakening an approved requirement.
-
-### Approvals, freshness, and persistence
-
-- **Approvals**: An audit supplies evidence for a gate; it never grants user approval, approves Gate 4, completes tasks, marks verification passed, or advances to Gate 5. A witnessed defect blocks only the decision or dependent work it materially prevents; a material unresolved ambiguity can also block without a witnessed contradiction. Routine revision of an unapproved draft adds no approval gate; material changes to previously approved deliverables, interfaces, constraints, risk, or authority follow existing approval rules; routine status/evidence updates do not invalidate approval of unchanged scope; continue independent authorized work where policy permits.
-- **Repair cap**: Reuse the three-cycle corrective cap for the same unresolved audit issue or affected artifact set. One repair cycle is an author correction followed by re-review (the initial audit is not a repair cycle). Preserve the count across handoffs and renamed findings, and do not reset it merely because an artifact changed. At 3 cycles, stop retrying that blocked scope, summarize attempts and the remaining issue, and escalate through the existing escalation path.
-- **Freshness and evidence**: Bind audit evidence to the repository revision (when applicable), current worktree contents (including dirty or untracked files and content identities/hashes when available), and audit procedure version. Changes to relevant requirements, domains, precedence, tool contracts, or dependent artifacts invalidate affected conclusions; when no reliable dependency map exists, re-audit the current bounded bundle.
-- **Persistence**: Keep system2:code-reviewer read-only; retain the returned report with parent delegation/approval evidence without requiring a mandatory `spec/audit.md`. Do not force preimplementation findings into `spec/post-execution-log.md`; during post-execution work, record relevant audit summaries and evidence in parent-owned `spec/post-execution-log.md`. If a later session cannot recover adequate current evidence, rerun the audit before treating it as current. Handle any user-requested saved report separately through an authorized writer.
+- **When to run**: system2:requirements-engineer, system2:design-architect, and system2:task-planner perform focused consistency checks while drafting (separate `spec-audit` before Gates 2–3 is optional on request). In the full planning flow, delegate one full independent `mode: spec-audit` to system2:code-reviewer after tasks are drafted and before requesting Gate 4 approval. Direct requests to audit a bounded specification folder run immediately without an implementation diff or prior gate approval. Re-audit changed clauses and dependent artifacts (or the bounded bundle) after material spec revisions, not routine status updates. For user-authorized abbreviated workflows, audit only artifacts due at that stage without fabricating missing planning docs.
+- **Handoff and inspection**: pass `mode: spec-audit`, stage/maturity, bounded scope/exclusions, governing constraints/precedence, source state (revision plus dirty/untracked artifact state), and prior findings/repair count when re-reviewing. Inspect the actual report and coverage: never treat a zero exit code, empty list, critical missing input, truncated output, or skipped required pass as clean `success`. Pre-Gate-4 audits cannot silently narrow required scope without an explicit waiver (which authorizes proceeding within its scope but never turns an incomplete audit into a clean result).
+- **Correction ownership and repair cap**: route specification-audit findings to the artifact owner—never default spec rewrites to system2:executor: context/glossary/invariants -> system2:spec-coordinator; requirements -> system2:requirements-engineer; design/interfaces/module boundaries -> system2:design-architect; tasks/dependencies/verification plan -> system2:task-planner; code violating an already resolved contract -> system2:executor; tests encoding wrong behavior -> system2:test-engineer; governance/security/MCP specs -> the existing owning role (or surface an ownership gap). Use ordinary artifact revision for preimplementation draft contradictions—do not manufacture `spec/regression-ledger.md` entries or invoke software-regression corrective mode. Recheck affected downstream artifacts after upstream fixes and never weaken an approved requirement. Apply the 3-cycle repair cap per unresolved issue/artifact set (initial audit excluded; count persists across edits and renamed findings) before escalating that blocked scope while continuing independent authorized work.
+- **Approvals, freshness, and persistence**: an audit supplies evidence only—it never grants Gate 4 approval, completes tasks, marks verification passed, advances to Gate 5, or replaces post-execution verification and the unconditional system2:code-reviewer final review. Material spec changes invalidate prior audit conclusions; routine status/evidence updates do not invalidate approval of unchanged scope. Keep system2:code-reviewer read-only with no mandatory `spec/audit.md`; retain reports with parent delegation/approval evidence (and record post-execution audit summaries in `spec/post-execution-log.md`), rerunning if a later session cannot recover adequate current evidence.
 
 ## Notes
 
