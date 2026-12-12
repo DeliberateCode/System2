@@ -533,6 +533,29 @@ function evalBoundary(state, overrides = {}) {
   assert.equal(deferredUnauthorized.ok, false);
   assert.match(deferredUnauthorized.error, /Cannot mark authorized task 'TASK-010' as 'deferred'/);
 
+  // Freshly activated workflow with auto-assigned s2-* placeholder ID may adopt
+  // an explicit objectiveId on its first update before authorization/tasks exist.
+  const freshAuto = createActivatedState("Initial objective", NOW);
+  assert.ok(freshAuto.objectiveId.startsWith("s2-"));
+  const adopted = applyWorkflowPatch(
+    freshAuto,
+    { objectiveId: "obj-explicit", objective: "Initial objective" },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(adopted.ok, true);
+  assert.equal(adopted.state.objectiveId, "obj-explicit");
+
+  // Once an explicit objectiveId is established, switching it mid-workflow is rejected.
+  const switchedEarly = applyWorkflowPatch(
+    adopted.state,
+    { objectiveId: "obj-other" },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(switchedEarly.ok, false);
+  assert.match(switchedEarly.error, /Cannot switch objectiveId/);
+
   // Reject switching objectiveId inside an active workflow (only /system2 starts a new objective).
   const switched = applyWorkflowPatch(
     state,

@@ -648,7 +648,18 @@ export function applyWorkflowPatch(
 
   if (patch.objectiveId !== undefined) {
     const newId = patch.objectiveId.trim();
-    if (newId && next.active && next.objectiveId && newId !== next.objectiveId) {
+    const isInitialAutoAssignedId =
+      next.status === "awaiting_approval" &&
+      !next.authorization &&
+      next.tasks.length === 0 &&
+      next.objectiveId.startsWith("s2-");
+    if (
+      newId &&
+      next.active &&
+      next.objectiveId &&
+      newId !== next.objectiveId &&
+      !isInitialAutoAssignedId
+    ) {
       return {
         ok: false,
         error: `Cannot switch objectiveId from '${next.objectiveId}' to '${newId}' inside an active workflow; start a new workflow with /system2.`,

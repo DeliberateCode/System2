@@ -365,6 +365,15 @@ async function createTestSession(options = {}) {
   const session = await createTestSession();
   const contexts = [];
   try {
+    // Seed an ordinary pre-System2 root entry so branching back to branch[0]
+    // cleanly abandons the later /system2 workflow branch.
+    const seedContexts = [];
+    session.agent.streamFunction = makeScriptedStream(
+      [{ stopReason: "stop", content: [{ type: "text", text: "Neutral root reply." }] }],
+      seedContexts,
+    );
+    await session.prompt("Initial ordinary message.");
+
     session.agent.streamFunction = makeScriptedStream(
       [
         {
