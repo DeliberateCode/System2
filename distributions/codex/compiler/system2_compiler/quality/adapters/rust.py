@@ -61,7 +61,9 @@ def _find_cargo_manifests(project_root: str) -> List[str]:
     return manifests
 
 
-def _query_cargo_metadata(cargo_bin: str, manifest_path: str) -> Optional[Dict[str, Any]]:
+def _query_cargo_metadata(
+    cargo_bin: str, manifest_path: str
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """Query Cargo for authoritative workspace/package boundaries without creating a lockfile."""
     try:
         proc = subprocess.run(
@@ -79,15 +81,19 @@ def _query_cargo_metadata(cargo_bin: str, manifest_path: str) -> Optional[Dict[s
             text=True,
             timeout=15,
         )
-    except (OSError, subprocess.SubprocessError):
-        return None
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, str(exc)
     if proc.returncode != 0 or not proc.stdout.strip():
-        return None
+        err_lines = [ln.strip() for ln in (proc.stderr or proc.stdout).splitlines() if ln.strip()]
+        msg = err_lines[0][:240] if err_lines else f"cargo metadata exited with code {proc.returncode}"
+        return None, msg
     try:
         data = json.loads(proc.stdout)
-    except json.JSONDecodeError:
-        return None
-    return data if isinstance(data, dict) else None
+    except json.JSONDecodeError as exc:
+        return None, f"Malformed cargo metadata JSON: {exc}"
+    if not isinstance(data, dict):
+        return None, "Malformed cargo metadata JSON: expected an object"
+    return data, None
 
 
 def _probe_cargo_subcommand(cargo_bin: str, subcmd: str, cwd: str) -> Tuple[bool, Optional[str]]:
@@ -132,11 +138,19 @@ def _has_clippy_selection(unit_root: str, project_root: str, member_manifests: S
             os.path.join(base, ".clippy.toml")
         ):
             return True
-    manifests = [
-        m if os.path.isabs(m) else os.path.join(project_root, m)
-        for m in member_manifests
-    ] or [os.path.join(unit_root, "Cargo.toml")]
-    for mpath in manifests:
+    # Always inspect the workspace-root Cargo.toml (including virtual workspaces)
+    # together with any discovered member manifests, deduplicated by real path.
+    candidates: List[str] = [os.path.join(unit_root, "Cargo.toml")]
+    for m in member_manifests:
+        candidates.append(m if os.path.isabs(m) else os.path.join(project_root, m))
+    seen = set()
+    for mpath in candidates:
+        if not os.path.isfile(mpath):
+            continue
+        real = os.path.realpath(mpath)
+        if real in seen:
+            continue
+        seen.add(real)
         if _CLIPPY_LINT_SECTION_RE.search(_read_text_safe(mpath)):
             return True
     return False
@@ -156,7 +170,8 @@ class RustAdapter(LanguageAdapter):
         cargo_bin = resolve_executable("cargo")
         units: List[WorkspaceUnit] = []
         covered_manifests = set()
-        seen_roots: List[str] = []
+        resolved_roots = set()
+        offline_roots: List[str] = []
 
         for manifest_abs in manifests:
             manifest_real = os.path.realpath(manifest_abs)
@@ -164,7 +179,9 @@ class RustAdapter(LanguageAdapter):
             if manifest_real in covered_manifests:
                 continue
 
-            meta = _query_cargo_metadata(cargo_bin, manifest_abs) if cargo_bin else None
+            meta, meta_err = (
+                _query_cargo_metadata(cargo_bin, manifest_abs) if cargo_bin else (None, None)
+            )
             if meta is not None:
                 ws_root_raw = str(meta.get("workspace_root") or manifest_dir)
                 ws_root_abs = os.path.abspath(ws_root_raw)
@@ -185,10 +202,13 @@ class RustAdapter(LanguageAdapter):
                         rel_pm = os.path.relpath(os.path.abspath(pm), root_abs).replace(os.sep, "/")
                         member_manifests.append(rel_pm)
                 covered_manifests.add(manifest_real)
+                ws_manifest = os.path.join(ws_root_abs, "Cargo.toml")
+                if os.path.isfile(ws_manifest):
+                    covered_manifests.add(os.path.realpath(ws_manifest))
 
-                if ws_root_real in seen_roots:
+                if ws_root_real in resolved_roots:
                     continue
-                seen_roots.append(ws_root_real)
+                resolved_roots.add(ws_root_real)
 
                 rel_scope = os.path.relpath(ws_root_abs, root_abs).replace(os.sep, "/")
                 if rel_scope == "":
@@ -210,14 +230,14 @@ class RustAdapter(LanguageAdapter):
                         },
                     )
                 )
-            else:
-                # Cargo unavailable or metadata failed: still identify the Rust project,
-                # avoiding duplicate member units nested inside an already-discovered root.
-                if any(_is_within(manifest_dir, prev_root) for prev_root in seen_roots):
+            elif not cargo_bin:
+                # Cargo is unavailable: still identify the top-level Rust project(s) without
+                # duplicating nested member manifests beneath an unresolved offline root.
+                if any(_is_within(manifest_dir, prev_root) for prev_root in offline_roots):
                     covered_manifests.add(manifest_real)
                     continue
                 ws_root_real = os.path.realpath(manifest_dir)
-                seen_roots.append(ws_root_real)
+                offline_roots.append(ws_root_real)
                 covered_manifests.add(manifest_real)
 
                 rel_scope = os.path.relpath(manifest_dir, root_abs).replace(os.sep, "/")
@@ -232,7 +252,33 @@ class RustAdapter(LanguageAdapter):
                         config_files=_unit_configs(manifest_dir, rel_scope),
                         metadata={
                             "metadata_resolved": False,
-                            "cargo_available": bool(cargo_bin),
+                            "cargo_available": False,
+                            "has_lockfile": os.path.isfile(os.path.join(manifest_dir, "Cargo.lock")),
+                            "member_manifests": [
+                                os.path.relpath(manifest_abs, root_abs).replace(os.sep, "/")
+                            ],
+                        },
+                    )
+                )
+            else:
+                # Cargo IS available and this manifest was NOT covered by any parent workspace's
+                # authoritative metadata, yet cargo metadata failed for it. Retain it as an
+                # unresolved Rust unit rather than silently dropping it by ancestry.
+                covered_manifests.add(manifest_real)
+                rel_scope = os.path.relpath(manifest_dir, root_abs).replace(os.sep, "/")
+                if rel_scope == "":
+                    rel_scope = "."
+                units.append(
+                    WorkspaceUnit(
+                        language="rust",
+                        scope=rel_scope,
+                        root_abs=manifest_dir,
+                        package_manager="cargo",
+                        config_files=_unit_configs(manifest_dir, rel_scope),
+                        metadata={
+                            "metadata_resolved": False,
+                            "cargo_available": True,
+                            "metadata_error": meta_err or "cargo metadata failed",
                             "has_lockfile": os.path.isfile(os.path.join(manifest_dir, "Cargo.lock")),
                             "member_manifests": [
                                 os.path.relpath(manifest_abs, root_abs).replace(os.sep, "/")
@@ -268,6 +314,45 @@ class RustAdapter(LanguageAdapter):
         cargo_bin = resolve_executable("cargo")
         cargo_exe = cargo_bin or "cargo"
 
+        unit_rel_configs = [
+            rel.replace(os.sep, "/")
+            for rel in _RUST_CONFIG_FILES
+            if os.path.isfile(os.path.join(unit_root, rel))
+        ]
+
+        meta_error = unit.metadata.get("metadata_error")
+        if meta_error:
+            reason = (
+                f"Cargo metadata failed for uncovered manifest '{unit.scope}/Cargo.toml': {meta_error}. "
+                f"Fix the manifest or configure an explicit '{prefix}:check' check in .system2/quality.json."
+            )
+            result.warnings.append(reason)
+            result.checks.append(
+                CheckDefinition(
+                    id=f"{prefix}:check",
+                    purpose="check",
+                    language="rust",
+                    package_scope=unit.scope,
+                    command=[cargo_exe, "check", "--locked", "--message-format=json"],
+                    working_dir=unit.scope,
+                    config_files=unit_rel_configs,
+                    tool=ToolIdentity(
+                        name="cargo",
+                        version_command=[cargo_exe, "--version"],
+                        executable=cargo_bin,
+                    ),
+                    enforcement="required",
+                    tier="fast",
+                    parser="cargo-json",
+                    timeout_seconds=180,
+                    metadata={
+                        "unresolved_status": "errored",
+                        "unresolved_reason": reason,
+                    },
+                )
+            )
+            return
+
         has_rustfmt_cfg = any(
             os.path.isfile(os.path.join(base, fn))
             for base in (unit_root, project_root)
@@ -282,12 +367,6 @@ class RustAdapter(LanguageAdapter):
         clippy_available, clippy_ver = (
             _probe_cargo_subcommand(cargo_bin, "clippy", unit_root) if cargo_bin else (False, None)
         )
-
-        unit_rel_configs = [
-            rel.replace(os.sep, "/")
-            for rel in _RUST_CONFIG_FILES
-            if os.path.isfile(os.path.join(unit_root, rel))
-        ]
 
         if not unit.metadata.get("has_lockfile"):
             result.warnings.append(

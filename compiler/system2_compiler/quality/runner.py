@@ -485,27 +485,44 @@ def _parse_cargo_json(
 
     findings: List[Finding] = []
     default_rule = "clippy" if "clippy" in check.command else "rustc"
+    valid_cargo_records = 0
+    unparsed_brace_error: Optional[str] = None
+
     for raw_line in stdout.splitlines():
         line = raw_line.strip()
-        if not line:
+        if not line or not line.startswith("{"):
+            # Cargo --message-format=json may be interspersed with unrelated text
+            # (for example, procedural-macro stdout); preserve it in stdout_excerpt.
             continue
         try:
             rec = json.loads(line)
         except json.JSONDecodeError as exc:
-            raise ValueError(f"Malformed Cargo JSON output: {exc}") from exc
+            if '"reason"' in line:
+                raise ValueError(f"Malformed Cargo JSON record: {exc}") from exc
+            if unparsed_brace_error is None:
+                unparsed_brace_error = str(exc)
+            continue
         if not isinstance(rec, dict):
-            raise ValueError("Malformed Cargo JSON record: expected an object")
+            continue
+        rec_reason = rec.get("reason")
+        if not isinstance(rec_reason, str):
+            # Do not assume arbitrary JSON objects from build/macro output originated from Cargo.
+            continue
+        valid_cargo_records += 1
         # Ignore valid non-diagnostic Cargo build records (compiler-artifact, build-finished, etc.).
-        if rec.get("reason") != "compiler-message":
+        if rec_reason != "compiler-message":
             continue
         msg_obj = rec.get("message")
         if not isinstance(msg_obj, dict):
-            continue
+            raise ValueError("Malformed Cargo compiler-message record: expected 'message' object")
+        raw_spans = msg_obj.get("spans")
+        if raw_spans is not None and not isinstance(raw_spans, list):
+            raise ValueError("Malformed Cargo compiler-message record: expected 'spans' list")
         level = str(msg_obj.get("level") or "").strip().lower()
         if level not in ("error", "warning", "error: internal compiler error"):
             continue
         msg_text = str(msg_obj.get("message") or "").strip()
-        spans = msg_obj.get("spans") or []
+        spans = raw_spans or []
         code_obj = msg_obj.get("code")
         rule_code = (
             str(code_obj.get("code"))
@@ -522,13 +539,12 @@ def _parse_cargo_json(
             continue
 
         primary_span = None
-        if isinstance(spans, list):
-            for sp in spans:
-                if isinstance(sp, dict) and sp.get("is_primary"):
-                    primary_span = sp
-                    break
-            if primary_span is None and spans and isinstance(spans[0], dict):
-                primary_span = spans[0]
+        for sp in spans:
+            if isinstance(sp, dict) and sp.get("is_primary"):
+                primary_span = sp
+                break
+        if primary_span is None and spans and isinstance(spans[0], dict):
+            primary_span = spans[0]
 
         file_path = ""
         line_no: Optional[int] = None
@@ -563,6 +579,9 @@ def _parse_cargo_json(
             )
         )
 
+    if valid_cargo_records == 0 and unparsed_brace_error is not None:
+        raise ValueError(f"Malformed Cargo JSON output: {unparsed_brace_error}")
+
     if exit_code == 0:
         reason = (
             f"Cargo completed with {len(findings)} compiler warning(s) (non-fatal under repository warning settings)"
@@ -571,23 +590,23 @@ def _parse_cargo_json(
         )
         return "passed", findings, reason
 
-    if findings:
+    # Structured error diagnostics (including denied warnings promoted to level="error")
+    # explain the nonzero exit; warnings alone cannot account for a failing command.
+    if any(f.severity == "error" for f in findings):
         return "failed", findings, ""
 
     lock_err = _detect_cargo_lockfile_error(check.command, stderr)
     if lock_err:
-        return (
-            "failed",
-            [_opaque_command_finding(check, lock_err, rule_id="cargo-lockfile-prerequisite")],
-            lock_err,
-        )
+        findings.append(_opaque_command_finding(check, lock_err, rule_id="cargo-lockfile-prerequisite"))
+        return "failed", findings, lock_err
 
-    excerpt_lines = (stderr or stdout).strip().splitlines()
+    excerpt_lines = [ln.strip() for ln in (stderr or stdout).splitlines() if ln.strip()]
     first_line = excerpt_lines[0][:240] if excerpt_lines else f"Cargo exited with code {exit_code}"
+    findings.append(_opaque_command_finding(check, first_line, rule_id="cargo-command-failed"))
     return (
         "failed",
-        [_opaque_command_finding(check, first_line, rule_id="cargo-command-failed")],
-        "Cargo command failed without structured compiler diagnostics",
+        findings,
+        "Cargo exited non-zero without structured error diagnostics",
     )
 
 
@@ -626,22 +645,25 @@ def _parse_clang_tidy(
             )
         return "passed", [], ""
 
-    if findings:
+    # Native errors and WarningsAsErrors diagnostics are emitted with severity="error";
+    # non-fatal warnings alone do not account for a nonzero exit code.
+    if any(f.severity == "error" for f in findings):
         return "failed", findings, ""
 
     lower_err = (stderr or stdout).lower()
     if "error while trying to load a compilation database" in lower_err or "compilation database" in lower_err:
         return (
             "errored",
-            [],
+            findings,
             f"clang-tidy could not load compilation database: {(stderr or stdout).strip()[:240]}",
         )
-    excerpt_lines = (stderr or stdout).strip().splitlines()
+    excerpt_lines = [ln.strip() for ln in (stderr or stdout).splitlines() if ln.strip()]
     first_line = excerpt_lines[0][:240] if excerpt_lines else f"clang-tidy exited with code {exit_code}"
+    findings.append(_opaque_command_finding(check, first_line, rule_id="clang-tidy-command-failed"))
     return (
         "failed",
-        [_opaque_command_finding(check, first_line, rule_id="clang-tidy-command-failed")],
-        "clang-tidy failed without parseable diagnostics",
+        findings,
+        "clang-tidy exited non-zero without structured error diagnostics",
     )
 
 

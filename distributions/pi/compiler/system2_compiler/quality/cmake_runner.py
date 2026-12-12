@@ -20,6 +20,7 @@ def run_cmake_sequence(
     config: Optional[str] = None,
     test_preset: Optional[str] = None,
     run_tests: bool = False,
+    steps: Optional[Sequence[str]] = None,
     timeout_seconds: int = 300,
     cwd: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -27,39 +28,82 @@ def run_cmake_sequence(
     work_dir = os.path.abspath(cwd or os.getcwd())
     stages: List[Tuple[str, List[str]]] = []
 
-    if configure_preset:
-        stages.append(("configure", [cmake_bin, "--preset", configure_preset]))
+    if steps:
+        for raw_step in steps:
+            if ":" not in raw_step:
+                return {
+                    "status": "errored",
+                    "failed_stage": None,
+                    "skipped_stages": [],
+                    "exit_code": None,
+                    "reason": f"Invalid CMake step specification (expected '<type>:<preset>'): {raw_step!r}",
+                    "stages": [],
+                    "stdout_excerpt": "",
+                    "stderr_excerpt": "",
+                }
+            step_type, preset_name = raw_step.split(":", 1)
+            if not preset_name:
+                return {
+                    "status": "errored",
+                    "failed_stage": None,
+                    "skipped_stages": [],
+                    "exit_code": None,
+                    "reason": f"CMake step missing preset name: {raw_step!r}",
+                    "stages": [],
+                    "stdout_excerpt": "",
+                    "stderr_excerpt": "",
+                }
+            if step_type == "configure":
+                stages.append((f"configure:{preset_name}", [cmake_bin, "--preset", preset_name]))
+            elif step_type == "build":
+                stages.append((f"build:{preset_name}", [cmake_bin, "--build", "--preset", preset_name]))
+            elif step_type == "test":
+                stages.append((
+                    f"test:{preset_name}",
+                    [ctest_bin, "--preset", preset_name, "--output-on-failure", "--no-tests=error"],
+                ))
+            else:
+                return {
+                    "status": "errored",
+                    "failed_stage": None,
+                    "skipped_stages": [],
+                    "exit_code": None,
+                    "reason": f"Unsupported CMake workflow step type: {step_type!r}",
+                    "stages": [],
+                    "stdout_excerpt": "",
+                    "stderr_excerpt": "",
+                }
+    else:
+        if configure_preset:
+            stages.append(("configure", [cmake_bin, "--preset", configure_preset]))
 
-    if build_preset:
-        cmd = [cmake_bin, "--build", "--preset", build_preset]
-        if config:
-            cmd.extend(["--config", config])
-        stages.append(("build", cmd))
-    elif build_dir:
-        cmd = [cmake_bin, "--build", build_dir]
-        if config:
-            cmd.extend(["--config", config])
-        stages.append(("build", cmd))
-
-    if run_tests:
-        if test_preset:
-            cmd = [ctest_bin, "--preset", test_preset, "--output-on-failure", "--no-tests=error"]
+        if build_preset:
+            stages.append(("build", [cmake_bin, "--build", "--preset", build_preset]))
         elif build_dir:
-            cmd = [ctest_bin, "--test-dir", build_dir, "--output-on-failure", "--no-tests=error"]
-        else:
-            return {
-                "status": "errored",
-                "failed_stage": "test",
-                "skipped_stages": [],
-                "exit_code": None,
-                "reason": "CMake test stage requires either --test-preset or --build-dir",
-                "stages": [],
-                "stdout_excerpt": "",
-                "stderr_excerpt": "",
-            }
-        if config:
-            cmd.extend(["-C", config])
-        stages.append(("test", cmd))
+            cmd = [cmake_bin, "--build", build_dir]
+            if config:
+                cmd.extend(["--config", config])
+            stages.append(("build", cmd))
+
+        if run_tests:
+            if test_preset:
+                cmd = [ctest_bin, "--preset", test_preset, "--output-on-failure", "--no-tests=error"]
+            elif build_dir:
+                cmd = [ctest_bin, "--test-dir", build_dir, "--output-on-failure", "--no-tests=error"]
+            else:
+                return {
+                    "status": "errored",
+                    "failed_stage": "test",
+                    "skipped_stages": [],
+                    "exit_code": None,
+                    "reason": "CMake test stage requires either --test-preset or --build-dir",
+                    "stages": [],
+                    "stdout_excerpt": "",
+                    "stderr_excerpt": "",
+                }
+            if config:
+                cmd.extend(["-C", config])
+            stages.append(("test", cmd))
 
     if not stages:
         return {
@@ -234,6 +278,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--config", default=None)
     parser.add_argument("--test-preset", default=None)
     parser.add_argument("--run-tests", action="store_true")
+    parser.add_argument(
+        "--step",
+        dest="steps",
+        action="append",
+        default=[],
+        help="Ordered CMake workflow step '<configure|build|test>:<preset>'; repeatable.",
+    )
     parser.add_argument("--timeout", type=int, default=300)
     args = parser.parse_args(argv)
 
@@ -246,6 +297,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         config=args.config,
         test_preset=args.test_preset,
         run_tests=args.run_tests,
+        steps=args.steps or None,
         timeout_seconds=args.timeout,
     )
     sys.stdout.write(json.dumps(payload, indent=2) + "\n")

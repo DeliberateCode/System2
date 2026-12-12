@@ -941,6 +941,198 @@ sys.exit(0)
             self.assertEqual(bad["results"][0]["status"], "errored")
             self.assertEqual(bad["overall_status"], "errored")
 
+    def test_cargo_mixed_stdout_preserves_diagnostics_and_validates_malformed_records(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="s2-cargo-mixed-") as tmp:
+            root = Path(tmp)
+            _write(
+                root / "emit_mixed.py",
+                """import json, sys
+print("proc-macro: generated 3 bindings")
+print(json.dumps({"macro_event": "done", "count": 3}))
+print(json.dumps({"reason": "compiler-artifact", "target": {"name": "demo"}}))
+print(json.dumps({
+    "reason": "compiler-message",
+    "message": {
+        "level": "warning",
+        "code": {"code": "dead_code"},
+        "message": "function `unused` is never used",
+        "spans": [{"file_name": "src/lib.rs", "line_start": 9, "column_start": 1, "is_primary": True, "text": [{"text": "fn unused() {}"}]}]
+    }
+}))
+print(json.dumps({"reason": "build-finished", "success": True}))
+sys.exit(0)
+""",
+            )
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": False,
+                    "checks": [
+                        {
+                            "id": "rust:check",
+                            "purpose": "check",
+                            "language": "rust",
+                            "command": [sys.executable, "emit_mixed.py"],
+                            "enforcement": "required",
+                            "tier": "fast",
+                            "parser": "cargo-json",
+                        }
+                    ],
+                }),
+            )
+            policy = load_quality_policy(str(root))
+            report = execute_quality_policy(policy, mode="check", tier="fast")
+            self.assertEqual(report["overall_status"], "passed", report)
+            self.assertEqual(report["acceptance_status"], "passed_with_advisories", report)
+            res = report["results"][0]
+            self.assertIn("proc-macro: generated 3 bindings", res["stdout_excerpt"])
+            self.assertEqual(len(res["findings"]), 1)
+            self.assertEqual(res["findings"][0]["rule_id"], "dead_code")
+            self.assertEqual(res["findings"][0]["severity"], "warning")
+            self.assertEqual(res["findings"][0]["line"], 9)
+
+            # Truncated/corrupt Cargo diagnostic record after valid output MUST still error.
+            _write(
+                root / "emit_mixed.py",
+                'import json\nprint(json.dumps({"reason": "compiler-artifact"}))\n'
+                'print(\'{"reason": "compiler-message", "message": {broken\')\n',
+            )
+            bad_trunc = execute_quality_policy(policy, mode="check", tier="fast")
+            self.assertEqual(bad_trunc["results"][0]["status"], "errored")
+
+            # Valid JSON with malformed compiler-message payload MUST error.
+            _write(
+                root / "emit_mixed.py",
+                'import json\nprint(json.dumps({"reason": "compiler-message", "message": "not-a-dict"}))\n',
+            )
+            bad_shape = execute_quality_policy(policy, mode="check", tier="fast")
+            self.assertEqual(bad_shape["results"][0]["status"], "errored")
+
+    def test_preexisting_warnings_cannot_mask_new_opaque_cargo_or_clang_tidy_failure(self) -> None:
+        from system2_compiler.quality.cli import run_quality_cli
+
+        with tempfile.TemporaryDirectory(prefix="s2-warn-opaque-") as tmp:
+            root = Path(tmp)
+            _write(
+                root / "cargo_sim.py",
+                """import json, sys
+mode = open("mode.txt").read().strip()
+print("proc-macro: ok")
+print(json.dumps({
+    "reason": "compiler-message",
+    "message": {
+        "level": "warning",
+        "code": {"code": "dead_code"},
+        "message": "function `old_helper` is never used",
+        "spans": [{"file_name": "src/lib.rs", "line_start": 3, "column_start": 1, "is_primary": True, "text": [{"text": "fn old_helper() {}"}]}]
+    }
+}))
+if mode == "fail_opaque":
+    sys.stderr.write("error: failed to run custom build command for `demo v0.1.0`\\n")
+    sys.exit(101)
+sys.exit(0)
+""",
+            )
+            _write(
+                root / "tidy_sim.py",
+                """import sys
+mode = open("mode.txt").read().strip()
+print("src/app.cpp:4:5: warning: use nullptr [modernize-use-nullptr]")
+if mode == "fail_opaque":
+    sys.stderr.write("clang-tidy: fatal internal error processing file\\n")
+    sys.exit(1)
+if mode == "fail_werror":
+    print("src/app.cpp:4:5: error: use nullptr [modernize-use-nullptr,-warnings-as-errors]")
+    sys.exit(1)
+sys.exit(0)
+""",
+            )
+            _write(root / "mode.txt", "warn_only")
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": False,
+                    "allow_preexisting_baseline": True,
+                    "baseline_path": ".system2/baseline.json",
+                    "checks": [
+                        {
+                            "id": "rust:check",
+                            "purpose": "check",
+                            "language": "rust",
+                            "command": [sys.executable, "cargo_sim.py"],
+                            "enforcement": "required",
+                            "tier": "fast",
+                            "parser": "cargo-json",
+                        },
+                        {
+                            "id": "cpp:clang-tidy",
+                            "purpose": "lint",
+                            "language": "cpp",
+                            "command": [sys.executable, "tidy_sim.py"],
+                            "enforcement": "required",
+                            "tier": "fast",
+                            "parser": "clang-tidy",
+                        },
+                    ],
+                }),
+            )
+
+            # 1. Capture baseline from passing warning-only run (before baseline file exists).
+            policy_no_base = load_quality_policy(str(root))
+            policy_no_base.baseline_path = None
+            warn_pass = execute_quality_policy(policy_no_base, mode="check", tier="fast")
+            self.assertEqual(warn_pass["overall_status"], "passed", warn_pass)
+            self.assertEqual(warn_pass["acceptance_status"], "passed_with_advisories")
+            self.assertEqual(exit_code_for_report(warn_pass), 0)
+            _write(root / ".system2" / "baseline.json", json.dumps(build_baseline_snapshot(warn_pass), indent=2))
+
+            policy = load_quality_policy(str(root))
+
+            # 2. Same warning + new opaque failure (exit 101 / exit 1) MUST NOT be accepted as baseline debt.
+            _write(root / "mode.txt", "fail_opaque")
+            fail_rep = execute_quality_policy(policy, mode="check", tier="fast")
+            by_id = {r["check_id"]: r for r in fail_rep["results"]}
+            self.assertEqual(by_id["rust:check"]["status"], "failed")
+            self.assertEqual(by_id["rust:check"]["baseline_classification"], "opaque_command_failure")
+            self.assertEqual(by_id["cpp:clang-tidy"]["status"], "failed")
+            self.assertEqual(by_id["cpp:clang-tidy"]["baseline_classification"], "opaque_command_failure")
+            self.assertEqual(fail_rep["overall_status"], "failed")
+            self.assertEqual(fail_rep["acceptance_status"], "failed")
+            self.assertEqual(exit_code_for_report(fail_rep), 1)
+
+            # Public CLI must also return nonzero exit code (1) with --allow-preexisting.
+            import contextlib
+            import io
+
+            cli_buf = io.StringIO()
+            with contextlib.redirect_stdout(cli_buf):
+                cli_rc = run_quality_cli([
+                    "check",
+                    "--project",
+                    str(root),
+                    "--tier",
+                    "fast",
+                    "--baseline",
+                    ".system2/baseline.json",
+                    "--allow-preexisting",
+                    "--format",
+                    "json",
+                ])
+            self.assertEqual(cli_rc, 1)
+            cli_payload = json.loads(cli_buf.getvalue())
+            self.assertEqual(cli_payload["acceptance_status"], "failed")
+
+            # 3. Native WarningsAsErrors (severity='error') remains eligible for structured per-finding baseline.
+            _write(root / "mode.txt", "fail_werror")
+            werror_first = execute_quality_policy(policy, mode="check", tier="fast", check_ids=["cpp:clang-tidy"])
+            _write(root / ".system2" / "baseline.json", json.dumps(build_baseline_snapshot(werror_first), indent=2))
+            werror_second = execute_quality_policy(policy, mode="check", tier="fast", check_ids=["cpp:clang-tidy"])
+            tidy_w = next(r for r in werror_second["results"] if r["check_id"] == "cpp:clang-tidy")
+            self.assertEqual(tidy_w["baseline_classification"], "pre_existing_only")
+            self.assertEqual(werror_second["acceptance_status"], "accepted_with_baseline_debt")
+
     def test_opaque_command_failure_cannot_pass_as_preexisting_baseline_debt(self) -> None:
         with tempfile.TemporaryDirectory(prefix="s2-opaque-base-") as tmp:
             root = Path(tmp)
@@ -1168,6 +1360,56 @@ sys.exit(1)
             )
             self.assertEqual(res_missing["status"], "unavailable")
             self.assertEqual(res_missing["failed_stage"], "build")
+
+            # Ordered workflow steps execute ALL steps (including a second test step that fails)
+            # and stop on prerequisite failure without skipping later test steps when earlier ones pass.
+            step_log = root / "steps_ran.txt"
+            fake_ctest_steps = root / "fake_ctest_steps.py"
+            _write(
+                fake_ctest_steps,
+                f"#!{sys.executable}\nimport sys\n"
+                f"open({str(step_log)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+                "if 'integration' in sys.argv:\n"
+                "    sys.stderr.write('integration test failed\\n')\n"
+                "    sys.exit(1)\n"
+                "print('unit ok')\n",
+            )
+            fake_ctest_steps.chmod(0o755)
+            wf_res = run_cmake_sequence(
+                cmake_bin=str(fake_cmake),
+                ctest_bin=str(fake_ctest_steps),
+                steps=["configure:ci", "build:ci", "test:unit", "test:integration"],
+                cwd=str(root),
+            )
+            self.assertEqual(wf_res["status"], "failed")
+            self.assertEqual(wf_res["failed_stage"], "test:integration")
+            ran_lines = step_log.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(ran_lines), 2, ran_lines)
+            self.assertIn("unit", ran_lines[0])
+            self.assertIn("--no-tests=error", ran_lines[0])
+            self.assertIn("integration", ran_lines[1])
+            self.assertIn("--no-tests=error", ran_lines[1])
+
+            # Prerequisite failure in workflow steps skips all dependent test steps.
+            step_log.unlink()
+            old_env = os.environ.get("FAIL_BUILD")
+            try:
+                os.environ["FAIL_BUILD"] = "1"
+                wf_pre = run_cmake_sequence(
+                    cmake_bin=str(fake_cmake),
+                    ctest_bin=str(fake_ctest_steps),
+                    steps=["configure:ci", "build:ci", "test:unit", "test:integration"],
+                    cwd=str(root),
+                )
+            finally:
+                if old_env is None:
+                    os.environ.pop("FAIL_BUILD", None)
+                else:
+                    os.environ["FAIL_BUILD"] = old_env
+            self.assertEqual(wf_pre["status"], "failed")
+            self.assertEqual(wf_pre["failed_stage"], "configure:ci")
+            self.assertEqual(wf_pre["skipped_stages"], ["build:ci", "test:unit", "test:integration"])
+            self.assertFalse(step_log.exists())
 
 
 if __name__ == "__main__":

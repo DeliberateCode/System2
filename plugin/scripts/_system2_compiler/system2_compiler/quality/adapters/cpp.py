@@ -636,20 +636,45 @@ class CppAdapter(LanguageAdapter):
         if len(vis_wf) == 1:
             wf = vis_wf[0]
             wf_name = wf["name"]
-            steps = wf.get("steps") if isinstance(wf.get("steps"), list) else []
-            cfg_name = next((s.get("name") for s in steps if isinstance(s, dict) and s.get("type") == "configure"), None)
-            bld_name = next((s.get("name") for s in steps if isinstance(s, dict) and s.get("type") == "build"), None)
-            tst_name = next((s.get("name") for s in steps if isinstance(s, dict) and s.get("type") == "test"), None)
+            raw_steps = wf.get("steps")
+            if not isinstance(raw_steps, list) or not raw_steps:
+                return _unresolved(
+                    f"CMake workflow preset '{wf_name}' has no valid steps; "
+                    f"configure an explicit '{prefix}:verify' check in .system2/quality.json."
+                )
 
+            steps: List[Tuple[str, str]] = []
+            for item in raw_steps:
+                if (
+                    not isinstance(item, dict)
+                    or not isinstance(item.get("type"), str)
+                    or not item["type"].strip()
+                    or not isinstance(item.get("name"), str)
+                    or not item["name"].strip()
+                ):
+                    return _unresolved(
+                        f"CMake workflow preset '{wf_name}' contains a malformed step entry; "
+                        f"configure an explicit '{prefix}:verify' check in .system2/quality.json."
+                    )
+                steps.append((item["type"].strip(), item["name"].strip()))
+
+            cfg_name = next((name for stype, name in steps if stype == "configure"), None)
             selected_bdir = (
                 _expand_preset_binary_dir(unit_root, all_cfg[cfg_name], all_cfg)
-                if isinstance(cfg_name, str) and cfg_name in all_cfg
+                if cfg_name and cfg_name in all_cfg
                 else None
             )
 
-            # Use native `cmake --workflow --preset <name>` directly when no test step exists
-            # or the workflow's test preset natively enforces noTestsAction: "error".
-            if not tst_name or (isinstance(tst_name, str) and _test_preset_enforces_no_tests_error(tst_name, all_tst)):
+            test_step_names = [name for stype, name in steps if stype == "test"]
+            tests_missing_error = [
+                name
+                for name in test_step_names
+                if not _test_preset_enforces_no_tests_error(name, all_tst)
+            ]
+
+            # Prefer executing the native workflow intact whenever there are no test steps
+            # or every test step natively enforces execution.noTestsAction: "error".
+            if not tests_missing_error:
                 result.checks.append(
                     CheckDefinition(
                         id=f"{prefix}:verify",
@@ -673,8 +698,21 @@ class CppAdapter(LanguageAdapter):
                 )
                 return selected_bdir
 
-            # Workflow includes tests without noTestsAction=error: run presets sequentially via
-            # cmake_runner so --no-tests=error is enforced while preserving preset configuration.
+            # One or more test steps lack noTestsAction: "error". Preserve every step in
+            # original order through cmake_runner if all step types are supported; otherwise
+            # report unresolved rather than silently running a shortened workflow.
+            unsupported_types = sorted({
+                stype for stype, _ in steps if stype not in ("configure", "build", "test")
+            })
+            if unsupported_types:
+                return _unresolved(
+                    f"CMake workflow preset '{wf_name}' includes step type(s) ({', '.join(unsupported_types)}) "
+                    f"alongside test preset(s) without execution.noTestsAction='error' ({', '.join(tests_missing_error)}). "
+                    "Set execution.noTestsAction to 'error' on those test preset(s) so the native workflow runs intact, "
+                    f"or configure an explicit '{prefix}:verify' check in .system2/quality.json.",
+                    binary_dir=selected_bdir,
+                )
+
             cmd = [
                 sys.executable,
                 "-m",
@@ -684,13 +722,8 @@ class CppAdapter(LanguageAdapter):
                 "--ctest-bin",
                 ctest_exe,
             ]
-            if isinstance(cfg_name, str):
-                cmd.extend(["--configure-preset", cfg_name])
-            if isinstance(bld_name, str):
-                cmd.extend(["--build-preset", bld_name])
-            elif selected_bdir:
-                cmd.extend(["--build-dir", selected_bdir])
-            cmd.extend(["--test-preset", str(tst_name), "--run-tests"])
+            for stype, sname in steps:
+                cmd.extend(["--step", f"{stype}:{sname}"])
             result.checks.append(
                 CheckDefinition(
                     id=f"{prefix}:verify",
@@ -708,6 +741,7 @@ class CppAdapter(LanguageAdapter):
                     metadata={
                         "diagnostic_granularity": "command",
                         "workflow_preset": wf_name,
+                        "workflow_steps": [f"{stype}:{sname}" for stype, sname in steps],
                         "build_dir": selected_bdir,
                     },
                 )
@@ -757,14 +791,19 @@ class CppAdapter(LanguageAdapter):
         tst_preset = matching_tst[0] if matching_tst else None
 
         generator = _resolve_preset_field(cfg, all_cfg, "generator")
-        if _is_multi_config_generator(generator):
-            bld_config = _resolve_preset_field(bld_preset, all_bld, "configuration") if bld_preset else None
-            if not bld_config:
-                return _unresolved(
-                    f"Configure preset '{cfg_name}' uses multi-config generator '{generator}' without a "
-                    f"selected build configuration; configure an explicit '{prefix}:verify' check in .system2/quality.json.",
-                    binary_dir=selected_bdir,
-                )
+        is_multi_config = _is_multi_config_generator(generator)
+        bld_config: Optional[str] = (
+            _resolve_preset_field(bld_preset, all_bld, "configuration") if bld_preset else None
+        )
+        tst_config: Optional[str] = (
+            _resolve_preset_field(tst_preset, all_tst, "configuration") if tst_preset else None
+        )
+        if is_multi_config and not bld_config:
+            return _unresolved(
+                f"Configure preset '{cfg_name}' uses multi-config generator '{generator}' without a "
+                f"selected build configuration; configure an explicit '{prefix}:verify' check in .system2/quality.json.",
+                binary_dir=selected_bdir,
+            )
 
         if not bld_preset and not selected_bdir:
             return _unresolved(
@@ -801,6 +840,10 @@ class CppAdapter(LanguageAdapter):
                     f"resolvable binaryDir was found; configure an explicit '{prefix}:verify' check in .system2/quality.json.",
                     binary_dir=selected_bdir,
                 )
+            # Carry the resolved multi-config build configuration to CTest without
+            # overwriting an explicit configuration set on a testPreset.
+            if is_multi_config and bld_config and not tst_config:
+                cmd.extend(["--config", bld_config])
             cmd.append("--run-tests")
         else:
             result.skipped_capabilities.append({
@@ -831,6 +874,7 @@ class CppAdapter(LanguageAdapter):
                     "configure_preset": cfg_name,
                     "build_preset": bld_preset["name"] if bld_preset else None,
                     "test_preset": tst_preset["name"] if tst_preset else None,
+                    "configuration": bld_config if is_multi_config else None,
                     "build_dir": selected_bdir,
                     "tests_applicable": tests_applicable,
                 },

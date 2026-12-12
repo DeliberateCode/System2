@@ -651,6 +651,45 @@ class RustConsumerIntegrationTest(unittest.TestCase):
                 self.assertFalse(lock_path.exists(), "Check mode must not silently create Cargo.lock")
                 nolock_res = next(r for r in nolock_rep["results"] if r["check_id"] == "rust:clippy")
                 self.assertIn("Cargo.lock", nolock_res["reason"])
+
+            # 8. Virtual workspace root [workspace.lints.clippy] selects rust:clippy even when
+            #    members only inherit [lints] workspace = true; uncovered broken nested manifest
+            #    whose cargo metadata fails remains visible as unresolved/nonpassing.
+            with tempfile.TemporaryDirectory(prefix="s2-rust-vws-") as tmp:
+                root = Path(tmp)
+                (root / "Cargo.toml").write_text(
+                    '[workspace]\nmembers = ["crates/a"]\nexclude = ["tools/broken"]\nresolver = "2"\n\n'
+                    '[workspace.lints.clippy]\nneedless_return = "warn"\n',
+                    encoding="utf-8",
+                )
+                crate_a = root / "crates" / "a"
+                (crate_a / "src").mkdir(parents=True)
+                (crate_a / "Cargo.toml").write_text(
+                    '[package]\nname = "a"\nversion = "0.1.0"\nedition = "2021"\n\n[lints]\nworkspace = true\n',
+                    encoding="utf-8",
+                )
+                (crate_a / "src" / "lib.rs").write_text("pub fn v() -> i32 { 1 }\n", encoding="utf-8")
+
+                vws_policy = load_quality_policy(str(root))
+                vws_ids = [c.id for c in vws_policy.checks]
+                self.assertEqual([w["scope"] for w in vws_policy.workspaces if w["language"] == "rust"], ["."])
+                self.assertIn("rust:clippy", vws_ids)
+                self.assertNotIn("rust:check", vws_ids)
+
+                # Add an uncovered nested Cargo.toml whose metadata lookup fails.
+                broken = root / "tools" / "broken"
+                broken.mkdir(parents=True)
+                (broken / "Cargo.toml").write_text("[package\ninvalid toml\n", encoding="utf-8")
+
+                broken_policy = load_quality_policy(str(root))
+                broken_scopes = [w["scope"] for w in broken_policy.workspaces if w["language"] == "rust"]
+                self.assertEqual(broken_scopes, [".", "tools/broken"])
+                broken_chk = next(c for c in broken_policy.checks if c.id == "rust:tools-broken:check")
+                self.assertEqual(broken_chk.metadata.get("unresolved_status"), "errored")
+                broken_rep = execute_quality_policy(
+                    broken_policy, mode="check", tier="fast", check_ids=["rust:tools-broken:check"]
+                )
+                self.assertEqual(broken_rep["overall_status"], "errored")
         finally:
             _restore_path(old_path)
 
@@ -746,6 +785,106 @@ class JavaConsumerIntegrationTest(unittest.TestCase):
             )
             resolved = execute_quality_policy(load_quality_policy(str(root)), mode="check", tier="task")
             self.assertEqual(resolved["overall_status"], "passed")
+
+        # 4. Independent nested Java projects are preserved while declared modules remain deduplicated:
+        #    - Passing Maven root + failing independent nested Gradle project -> overall failed.
+        #    - Nested Maven project outside parent <modules> remains visible.
+        with tempfile.TemporaryDirectory(prefix="s2-java-nested-") as tmp:
+            root = Path(tmp)
+            (root / "pom.xml").write_text(
+                "<project><modelVersion>4.0.0</modelVersion>"
+                "<modules><module>included-mod</module></modules></project>\n",
+                encoding="utf-8",
+            )
+            mvnw = root / "mvnw"
+            mvnw.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            mvnw.chmod(0o755)
+            (root / "included-mod").mkdir()
+            (root / "included-mod" / "pom.xml").write_text(
+                "<project><modelVersion>4.0.0</modelVersion></project>\n",
+                encoding="utf-8",
+            )
+            (root / "standalone-mvn").mkdir()
+            (root / "standalone-mvn" / "pom.xml").write_text(
+                "<project><modelVersion>4.0.0</modelVersion></project>\n",
+                encoding="utf-8",
+            )
+            smvnw = root / "standalone-mvn" / "mvnw"
+            smvnw.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            smvnw.chmod(0o755)
+
+            tools_gradle = root / "tools"
+            tools_gradle.mkdir()
+            (tools_gradle / "settings.gradle").write_text("rootProject.name = 'tools'\n", encoding="utf-8")
+            (tools_gradle / "build.gradle").write_text("plugins { id 'java' }\n", encoding="utf-8")
+            gradlew = tools_gradle / "gradlew"
+            gradlew.write_text("#!/bin/sh\necho 'tools gradle failed' >&2\nexit 1\n", encoding="utf-8")
+            gradlew.chmod(0o755)
+
+            pol = load_quality_policy(str(root))
+            scopes = [w["scope"] for w in pol.workspaces if w["language"] == "java"]
+            self.assertEqual(scopes, [".", "standalone-mvn", "tools"])
+            ids = [c.id for c in pol.checks]
+            self.assertIn("java:verify", ids)
+            self.assertIn("java:standalone-mvn:verify", ids)
+            self.assertIn("java:tools:check", ids)
+            self.assertNotIn("java:included-mod:verify", ids)
+
+            nested_rep = execute_quality_policy(pol, mode="check", tier="task")
+            self.assertEqual(nested_rep["overall_status"], "failed")
+            self.assertEqual(nested_rep["acceptance_status"], "failed")
+
+        # 5. Inactive Spotless declarations (commented Gradle text, apply false, inactive Maven profile,
+        #    and Maven pluginManagement) MUST NOT generate phantom required formatting commands.
+        with tempfile.TemporaryDirectory(prefix="s2-java-spotless-inactive-") as tmp:
+            root = Path(tmp)
+            # Commented Gradle plugin ID
+            g1 = root / "g_comment"
+            g1.mkdir()
+            (g1 / "settings.gradle.kts").write_text('rootProject.name = "g1"\n', encoding="utf-8")
+            (g1 / "build.gradle.kts").write_text(
+                '// id("com.diffplug.spotless") version "6.25.0"\n'
+                '/* id("com.diffplug.spotless") */\n'
+                'plugins { java }\n',
+                encoding="utf-8",
+            )
+            self.assertNotIn("java:format", [c.id for c in load_quality_policy(str(g1)).checks])
+            self.assertIn("java:check", [c.id for c in load_quality_policy(str(g1)).checks])
+
+            # Gradle apply false without actual application (single-line and multiline)
+            g2 = root / "g_apply_false"
+            g2.mkdir()
+            (g2 / "settings.gradle.kts").write_text('rootProject.name = "g2"\n', encoding="utf-8")
+            (g2 / "build.gradle.kts").write_text(
+                'plugins {\n'
+                '  id("com.diffplug.spotless") version "6.25.0" apply false\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            self.assertNotIn("java:format", [c.id for c in load_quality_policy(str(g2)).checks])
+            (g2 / "build.gradle.kts").write_text(
+                'plugins {\n'
+                '  id("com.diffplug.spotless")\n'
+                '    .version("6.25.0")\n'
+                '    .apply(false)\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            self.assertNotIn("java:format", [c.id for c in load_quality_policy(str(g2)).checks])
+
+            # Maven inactive profile and pluginManagement
+            m1 = root / "m_profile"
+            m1.mkdir()
+            (m1 / "pom.xml").write_text(
+                "<project><modelVersion>4.0.0</modelVersion>"
+                "<build><pluginManagement><plugins><plugin><artifactId>spotless-maven-plugin</artifactId></plugin></plugins></pluginManagement></build>"
+                "<profiles><profile><id>fmt</id><build><plugins><plugin><artifactId>spotless-maven-plugin</artifactId></plugin></plugins></build></profile></profiles>"
+                "</project>\n",
+                encoding="utf-8",
+            )
+            m1_ids = [c.id for c in load_quality_policy(str(m1)).checks]
+            self.assertNotIn("java:format", m1_ids)
+            self.assertIn("java:verify", m1_ids)
 
     def test_java_maven_consumer_live_verify(self) -> None:
         if not (shutil.which("mvn") and _has_working_java()):
@@ -879,6 +1018,104 @@ class CppConsumerIntegrationTest(unittest.TestCase):
             v_wf = next(c for c in pol_wf.checks if c.id == "cpp:verify")
             self.assertNotIn("unresolved_status", v_wf.metadata)
             self.assertEqual(v_wf.command[1:], ["--workflow", "--preset", "ci"])
+
+            # Workflow with TWO test steps where second lacks noTestsAction: "error" preserves ALL steps in order.
+            (root / "CMakePresets.json").write_text(
+                json.dumps({
+                    "version": 6,
+                    "configurePresets": [{"name": "ci", "binaryDir": "${sourceDir}/build"}],
+                    "buildPresets": [{"name": "ci", "configurePreset": "ci"}],
+                    "testPresets": [
+                        {"name": "unit", "configurePreset": "ci", "execution": {"noTestsAction": "error"}},
+                        {"name": "integration", "configurePreset": "ci"},
+                    ],
+                    "workflowPresets": [
+                        {
+                            "name": "ci",
+                            "steps": [
+                                {"type": "configure", "name": "ci"},
+                                {"type": "build", "name": "ci"},
+                                {"type": "test", "name": "unit"},
+                                {"type": "test", "name": "integration"},
+                            ],
+                        }
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            pol_wf2 = load_quality_policy(str(root))
+            v_wf2 = next(c for c in pol_wf2.checks if c.id == "cpp:verify")
+            self.assertEqual(v_wf2.parser, "cmake-runner")
+            self.assertEqual(
+                v_wf2.metadata.get("workflow_steps"),
+                ["configure:ci", "build:ci", "test:unit", "test:integration"],
+            )
+
+            # Workflow with unsupported 'package' step + test preset lacking noTestsAction: "error"
+            # reports unresolved instead of dropping the package step.
+            (root / "CMakePresets.json").write_text(
+                json.dumps({
+                    "version": 6,
+                    "configurePresets": [{"name": "ci", "binaryDir": "${sourceDir}/build"}],
+                    "buildPresets": [{"name": "ci", "configurePreset": "ci"}],
+                    "testPresets": [{"name": "unit", "configurePreset": "ci"}],
+                    "workflowPresets": [
+                        {
+                            "name": "ci",
+                            "steps": [
+                                {"type": "configure", "name": "ci"},
+                                {"type": "build", "name": "ci"},
+                                {"type": "test", "name": "unit"},
+                                {"type": "package", "name": "ci"},
+                            ],
+                        }
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            pol_pkg = load_quality_policy(str(root))
+            v_pkg = next(c for c in pol_pkg.checks if c.id == "cpp:verify")
+            self.assertEqual(v_pkg.metadata.get("unresolved_status"), "unavailable")
+            self.assertIn("package", v_pkg.metadata.get("unresolved_reason", ""))
+
+            # Multi-config configure preset + Release build preset + no testPreset forwards --config Release.
+            (root / "CMakePresets.json").write_text(
+                json.dumps({
+                    "version": 6,
+                    "configurePresets": [
+                        {"name": "mc", "generator": "Ninja Multi-Config", "binaryDir": "${sourceDir}/build-mc"}
+                    ],
+                    "buildPresets": [
+                        {"name": "mc-rel", "configurePreset": "mc", "configuration": "Release"}
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            pol_mc = load_quality_policy(str(root))
+            v_mc = next(c for c in pol_mc.checks if c.id == "cpp:verify")
+            self.assertNotIn("unresolved_status", v_mc.metadata)
+            self.assertIn("--config", v_mc.command)
+            self.assertEqual(v_mc.command[v_mc.command.index("--config") + 1], "Release")
+
+            # Explicit testPreset configuration is NOT overwritten by buildPreset configuration.
+            (root / "CMakePresets.json").write_text(
+                json.dumps({
+                    "version": 6,
+                    "configurePresets": [
+                        {"name": "mc", "generator": "Ninja Multi-Config", "binaryDir": "${sourceDir}/build-mc"}
+                    ],
+                    "buildPresets": [
+                        {"name": "mc-rel", "configurePreset": "mc", "configuration": "Release"}
+                    ],
+                    "testPresets": [
+                        {"name": "mc-tst", "configurePreset": "mc", "configuration": "RelWithDebInfo"}
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            pol_mc_tst = load_quality_policy(str(root))
+            v_mc_tst = next(c for c in pol_mc_tst.checks if c.id == "cpp:verify")
+            self.assertNotIn("--config", v_mc_tst.command)
 
         # 4. CMake project WITHOUT enable_testing() distinguishes no-test project (cpp:build + not_applicable test).
         with tempfile.TemporaryDirectory(prefix="s2-cpp-notest-") as tmp:
@@ -1038,6 +1275,97 @@ class CppConsumerIntegrationTest(unittest.TestCase):
                     any("modernize-use-nullptr" in f["rule_id"] for f in tidy_res["findings"]),
                     tidy_res["findings"],
                 )
+
+            # 6. Live native workflow preset with two test steps (first passes, second fails,
+            #    first lacks noTestsAction='error') MUST run the second test step and fail.
+            with tempfile.TemporaryDirectory(prefix="s2-cpp-wf2-") as wf_tmp:
+                wf_proj = Path(wf_tmp) / "wf_app"
+                wf_proj.mkdir()
+                (wf_proj / "CMakeLists.txt").write_text(
+                    "cmake_minimum_required(VERSION 3.25)\n"
+                    "project(wf_app LANGUAGES CXX)\n"
+                    "enable_testing()\n"
+                    "add_executable(ok_test ok.cpp)\n"
+                    "add_executable(fail_test fail.cpp)\n"
+                    "add_test(NAME unit_ok COMMAND ok_test)\n"
+                    "add_test(NAME integration_fail COMMAND fail_test)\n",
+                    encoding="utf-8",
+                )
+                (wf_proj / "ok.cpp").write_text("int main() { return 0; }\n", encoding="utf-8")
+                (wf_proj / "fail.cpp").write_text("int main() { return 1; }\n", encoding="utf-8")
+                (wf_proj / "CMakePresets.json").write_text(
+                    json.dumps({
+                        "version": 6,
+                        "configurePresets": [{"name": "ci", "binaryDir": "${sourceDir}/build"}],
+                        "buildPresets": [{"name": "ci", "configurePreset": "ci"}],
+                        "testPresets": [
+                            {"name": "unit", "configurePreset": "ci", "filter": {"include": {"name": "^unit_"}}},
+                            {"name": "integration", "configurePreset": "ci", "filter": {"include": {"name": "^integration_"}}},
+                        ],
+                        "workflowPresets": [
+                            {
+                                "name": "ci",
+                                "steps": [
+                                    {"type": "configure", "name": "ci"},
+                                    {"type": "build", "name": "ci"},
+                                    {"type": "test", "name": "unit"},
+                                    {"type": "test", "name": "integration"},
+                                ],
+                            }
+                        ],
+                    }),
+                    encoding="utf-8",
+                )
+                wf_policy = load_quality_policy(str(wf_proj))
+                wf_rep = execute_quality_policy(
+                    wf_policy, mode="check", tier="task", check_ids=["cpp:verify"]
+                )
+                self.assertEqual(wf_rep["overall_status"], "failed", wf_rep)
+                wf_res = next(r for r in wf_rep["results"] if r["check_id"] == "cpp:verify")
+                self.assertIn("test:integration", wf_res["reason"])
+
+            # 7. Live native multi-config generator (Ninja Multi-Config) + Release buildPreset
+            #    + enabled tests + no testPreset passes -C Release to CTest.
+            if shutil.which("ninja"):
+                with tempfile.TemporaryDirectory(prefix="s2-cpp-mc-") as mc_tmp:
+                    mc_proj = Path(mc_tmp) / "mc_app"
+                    mc_proj.mkdir()
+                    (mc_proj / "CMakeLists.txt").write_text(
+                        "cmake_minimum_required(VERSION 3.21)\n"
+                        "project(mc_app LANGUAGES CXX)\n"
+                        "enable_testing()\n"
+                        "add_executable(test_mc main.cpp)\n"
+                        "target_compile_definitions(test_mc PRIVATE IS_RELEASE=$<CONFIG:Release>)\n"
+                        "add_test(NAME check_release COMMAND test_mc)\n",
+                        encoding="utf-8",
+                    )
+                    (mc_proj / "main.cpp").write_text(
+                        "int main() { return IS_RELEASE ? 0 : 1; }\n", encoding="utf-8"
+                    )
+                    (mc_proj / "CMakePresets.json").write_text(
+                        json.dumps({
+                            "version": 6,
+                            "configurePresets": [
+                                {"name": "mc", "generator": "Ninja Multi-Config", "binaryDir": "${sourceDir}/build-mc"}
+                            ],
+                            "buildPresets": [
+                                {"name": "mc-rel", "configurePreset": "mc", "configuration": "Release"}
+                            ],
+                        }),
+                        encoding="utf-8",
+                    )
+                    mc_policy = load_quality_policy(str(mc_proj))
+                    mc_pass = execute_quality_policy(
+                        mc_policy, mode="check", tier="task", check_ids=["cpp:verify"]
+                    )
+                    self.assertEqual(mc_pass["overall_status"], "passed", mc_pass)
+
+                    # Failing Release test must surface accurately.
+                    (mc_proj / "main.cpp").write_text("int main() { return 1; }\n", encoding="utf-8")
+                    mc_fail = execute_quality_policy(
+                        mc_policy, mode="check", tier="task", check_ids=["cpp:verify"]
+                    )
+                    self.assertEqual(mc_fail["overall_status"], "failed", mc_fail)
 
 
 if __name__ == "__main__":
