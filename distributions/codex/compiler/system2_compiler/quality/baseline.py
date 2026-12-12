@@ -9,15 +9,29 @@ from typing import Any, Dict, List, Optional, Sequence
 from .models import BASELINE_SCHEMA_VERSION, CheckResult
 
 
+def _is_opaque_finding_dict(entry: Dict[str, Any]) -> bool:
+    detail = entry.get("detail")
+    return isinstance(detail, dict) and detail.get("baseline_eligible") is False
+
+
+def _is_opaque_finding(finding: Any) -> bool:
+    detail = getattr(finding, "detail", None)
+    return isinstance(detail, dict) and detail.get("baseline_eligible") is False
+
+
 def build_baseline_snapshot(report: Dict[str, Any]) -> Dict[str, Any]:
     """Capture current findings (by stable fingerprint, not just counts) as a baseline."""
     entries: List[Dict[str, Any]] = []
     failing_checks: List[str] = []
     for result in report.get("results", []):
         check_id = result.get("check_id", "")
-        if result.get("status") == "failed":
+        result_findings = result.get("findings", [])
+        has_opaque = any(_is_opaque_finding_dict(f) for f in result_findings)
+        if result.get("status") == "failed" and not has_opaque:
             failing_checks.append(check_id)
-        for finding in result.get("findings", []):
+        for finding in result_findings:
+            if _is_opaque_finding_dict(finding):
+                continue
             entries.append({
                 "check_id": finding.get("check_id", check_id),
                 "rule_id": finding.get("rule_id", ""),
@@ -89,6 +103,7 @@ def apply_baseline_comparison(
     introduced_count = 0
     resolved_count = 0
     env_flaky_count = 0
+    opaque_failure_count = 0
     introduced_list: List[Dict[str, Any]] = []
     resolved_list: List[Dict[str, Any]] = []
 
@@ -110,8 +125,14 @@ def apply_baseline_comparison(
         remaining = Counter(by_check_counts.get(cid, Counter()))
         check_pre = 0
         check_intro = 0
+        check_opaque = 0
 
         for f in res.findings:
+            if _is_opaque_finding(f):
+                f.baseline_state = "unclassified"
+                check_opaque += 1
+                opaque_failure_count += 1
+                continue
             if remaining.get(f.fingerprint, 0) > 0:
                 remaining[f.fingerprint] -= 1
                 f.baseline_state = "pre_existing"
@@ -150,10 +171,19 @@ def apply_baseline_comparison(
                 })
 
         if res.status == "passed":
-            res.baseline_classification = "clean"
+            if check_intro > 0:
+                res.baseline_classification = "introduced_warnings"
+            elif check_pre > 0:
+                res.baseline_classification = "pre_existing_only"
+            else:
+                res.baseline_classification = "clean"
         elif res.status == "failed":
             if check_intro > 0:
                 res.baseline_classification = "introduced_regression"
+            elif check_opaque > 0:
+                # Opaque command-level failures lack stable finding identity and
+                # cannot qualify as pre-existing baseline debt.
+                res.baseline_classification = "opaque_command_failure"
             elif check_pre > 0 or (not res.findings and cid in baseline_failing_checks):
                 res.baseline_classification = "pre_existing_only"
             else:
@@ -171,7 +201,7 @@ def apply_baseline_comparison(
                     "enforcement": res.enforcement,
                 })
 
-    return {
+    summary: Dict[str, Any] = {
         "baseline_used": True,
         "pre_existing_count": pre_existing_count,
         "introduced_count": introduced_count,
@@ -180,3 +210,6 @@ def apply_baseline_comparison(
         "introduced_findings": introduced_list,
         "resolved_findings": resolved_list,
     }
+    if opaque_failure_count > 0:
+        summary["opaque_failure_count"] = opaque_failure_count
+    return summary

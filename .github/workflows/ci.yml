@@ -42,6 +42,19 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Ensure Clang quality tools (for live C++ quality evals)
+        run: |
+          if ! command -v clang-format >/dev/null 2>&1 || ! command -v clang-tidy >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends clang-format clang-tidy
+          fi
+          cargo --version
+          mvn --version
+          gradle --version
+          cmake --version
+          clang-format --version
+          clang-tidy --version
+
       - name: Run compiler eval suite
         working-directory: compiler
         run: python -m unittest discover -s evals -p 'test_*.py'

@@ -1,0 +1,13 @@
+plugins {
+    id 'java'
+}
+
+tasks.register('verifyPricing', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'demo.PricingCheck'
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('verifyPricing')
+}

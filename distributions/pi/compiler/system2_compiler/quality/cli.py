@@ -8,7 +8,7 @@ import sys
 from typing import List, Optional, Sequence
 
 from .baseline import build_baseline_snapshot
-from .evidence import verify_report_freshness
+from .evidence import collect_policy_config_files, verify_report_freshness
 from .policy import PolicyValidationError, load_quality_policy
 from .runner import execute_quality_policy, exit_code_for_report, format_human_summary
 
@@ -191,11 +191,7 @@ def run_quality_cli(argv: Optional[Sequence[str]] = None) -> int:
                 recorded = json.load(fh)
         except (OSError, json.JSONDecodeError) as exc:
             return _emit_error(f"Cannot read report {args.report}: {exc}", fmt)
-        all_configs: List[str] = []
-        for chk in policy.checks:
-            all_configs.extend(chk.config_files)
-        if policy.policy_path:
-            all_configs.append(policy.policy_path)
+        all_configs = collect_policy_config_files(policy)
         verdict = verify_report_freshness(
             recorded,
             policy.project_root,

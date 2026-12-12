@@ -1,6 +1,6 @@
 {
-  "source_sha256": "0ebe8822235c85e069b847e0be3bf60bc3797fdd0ca017d6db1793d6d49282d1",
-  "artifact_sha256": "7fb702f5d2e5ed67f138d85d9db33988fed10812fa16c7bd85110e9805256445",
+  "source_sha256": "b0cde0dac1c00ee624b93317ad1e3ca781ff92405c4e2df1a522b828a0ee4845",
+  "artifact_sha256": "72efd32d6f4a178f9ec93fc1581c4e71ab6dc232173647f4c127d1f712bdc388",
   "artifact_inventory": [
     "LICENSE",
     "README.md",
@@ -65,10 +65,14 @@
     "compiler/system2_compiler/quality/__init__.py",
     "compiler/system2_compiler/quality/adapters/__init__.py",
     "compiler/system2_compiler/quality/adapters/base.py",
+    "compiler/system2_compiler/quality/adapters/cpp.py",
+    "compiler/system2_compiler/quality/adapters/java.py",
     "compiler/system2_compiler/quality/adapters/python.py",
+    "compiler/system2_compiler/quality/adapters/rust.py",
     "compiler/system2_compiler/quality/adapters/typescript.py",
     "compiler/system2_compiler/quality/baseline.py",
     "compiler/system2_compiler/quality/cli.py",
+    "compiler/system2_compiler/quality/cmake_runner.py",
     "compiler/system2_compiler/quality/coverage_runner.py",
     "compiler/system2_compiler/quality/evidence.py",
     "compiler/system2_compiler/quality/models.py",
@@ -110,9 +114,9 @@
     "subagents/upstream/index.ts",
     "subagents/workflow.ts"
   ],
-  "generated_from": "System2@7b3ae27",
+  "generated_from": "System2@acdfb67",
   "generator": "compiler/tools/regen_all.py",
   "channel_version": "1.4.0",
   "compiler_version": "0.1.0",
-  "generated_at": "2026-12-12T16:46:25.539161+00:00"
+  "generated_at": "2026-12-12T17:46:19.251426+00:00"
 }

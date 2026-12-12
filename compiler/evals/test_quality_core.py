@@ -795,5 +795,380 @@ class MutationAndAdapterExtensibilityTest(unittest.TestCase):
             self.assertNotIn(str(ts_file), args)
 
 
+class MultiLanguageSharedBehaviorTest(unittest.TestCase):
+    """Shared structural gating, Cargo/clang-tidy diagnostics, opaque baselines, freshness, and CMake staging."""
+
+    def test_structural_rules_gated_by_applicable_languages(self) -> None:
+        # Pure Rust, Java, and C++ repos report structural:ast-grep as not_applicable instead of running it.
+        for label, files in (
+            ("rust", {"Cargo.toml": '[package]\nname = "r"\nversion = "0.1.0"\nedition = "2021"\n', "src/lib.rs": "pub fn f() {}\n"}),
+            ("java", {"pom.xml": "<project><modelVersion>4.0.0</modelVersion></project>\n"}),
+            ("cpp", {"CMakeLists.txt": "cmake_minimum_required(VERSION 3.16)\nproject(c LANGUAGES CXX)\n"}),
+        ):
+            with self.subTest(lang=label), tempfile.TemporaryDirectory(prefix=f"s2-sg-{label}-") as tmp:
+                root = Path(tmp)
+                for rel, content in files.items():
+                    _write(root / rel, content)
+                policy = load_quality_policy(str(root))
+                self.assertNotIn("structural:ast-grep", [c.id for c in policy.checks])
+                self.assertTrue(
+                    any(
+                        s.get("capability") == "structural:ast-grep" and s.get("status") == "not_applicable"
+                        for s in policy.skipped_capabilities
+                    ),
+                    policy.skipped_capabilities,
+                )
+
+        # Mixed-language repository (Rust + Python) preserves structural:ast-grep.
+        with tempfile.TemporaryDirectory(prefix="s2-sg-mixed-") as tmp:
+            root = Path(tmp)
+            _write(root / "Cargo.toml", '[package]\nname = "r"\nversion = "0.1.0"\nedition = "2021"\n')
+            _write(root / "src" / "lib.rs", "pub fn f() {}\n")
+            _write(root / "scripts" / "tool.py", "def ok() -> int:\n    return 1\n")
+            policy = load_quality_policy(str(root))
+            self.assertIn("structural:ast-grep", [c.id for c in policy.checks])
+
+        # Explicit structural check in .system2/quality.json is preserved for a pure Rust repo.
+        with tempfile.TemporaryDirectory(prefix="s2-sg-explicit-") as tmp:
+            root = Path(tmp)
+            _write(root / "Cargo.toml", '[package]\nname = "r"\nversion = "0.1.0"\nedition = "2021"\n')
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": True,
+                    "checks": [
+                        {
+                            "id": "structural:ast-grep",
+                            "purpose": "structural",
+                            "language": "rust",
+                            "command": [sys.executable, "-c", "print('[]')"],
+                            "enforcement": "advisory",
+                            "tier": "fast",
+                            "profile": "structural",
+                            "parser": "ast-grep",
+                        }
+                    ],
+                }),
+            )
+            policy = load_quality_policy(str(root))
+            self.assertIn("structural:ast-grep", [c.id for c in policy.checks])
+            self.assertFalse(
+                any(s.get("capability") == "structural:ast-grep" for s in policy.skipped_capabilities)
+            )
+
+    def test_cargo_json_and_clang_tidy_parsers_preserve_native_severity_and_warnings(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="s2-parsers-") as tmp:
+            root = Path(tmp)
+            # 1. Cargo JSON with build records + warning on exit 0 -> passed_with_advisories, findings retained.
+            _write(
+                root / "emit_cargo.py",
+                """import json, sys
+print(json.dumps({"reason": "compiler-artifact", "target": {"name": "demo"}}))
+print(json.dumps({
+    "reason": "compiler-message",
+    "message": {
+        "level": "warning",
+        "code": {"code": "dead_code"},
+        "message": "function `unused` is never used",
+        "spans": [{"file_name": "src/lib.rs", "line_start": 4, "column_start": 4, "is_primary": True, "text": [{"text": "fn unused() {}"}]}]
+    }
+}))
+print(json.dumps({"reason": "build-finished", "success": True}))
+sys.exit(0)
+""",
+            )
+            # 2. clang-tidy exiting 0 with warning -> warnings retained, never silent passed.
+            _write(
+                root / "emit_tidy.py",
+                """import sys
+print("src/app.cpp:12:10: warning: use nullptr [modernize-use-nullptr]")
+print("src/app.cpp:12:10: note: expanded from macro")
+sys.exit(0)
+""",
+            )
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": False,
+                    "checks": [
+                        {
+                            "id": "rust:check",
+                            "purpose": "check",
+                            "language": "rust",
+                            "command": [sys.executable, "emit_cargo.py"],
+                            "enforcement": "required",
+                            "tier": "fast",
+                            "parser": "cargo-json",
+                        },
+                        {
+                            "id": "cpp:clang-tidy",
+                            "purpose": "lint",
+                            "language": "cpp",
+                            "command": [sys.executable, "emit_tidy.py"],
+                            "enforcement": "required",
+                            "tier": "fast",
+                            "parser": "clang-tidy",
+                        },
+                    ],
+                }),
+            )
+            policy = load_quality_policy(str(root))
+            report = execute_quality_policy(policy, mode="check", tier="fast")
+            self.assertEqual(report["overall_status"], "passed")
+            self.assertEqual(report["acceptance_status"], "passed_with_advisories")
+            by_id = {r["check_id"]: r for r in report["results"]}
+
+            rust_f = by_id["rust:check"]["findings"]
+            self.assertEqual(len(rust_f), 1)
+            self.assertEqual(rust_f[0]["rule_id"], "dead_code")
+            self.assertEqual(rust_f[0]["severity"], "warning")
+            self.assertEqual(rust_f[0]["file"], "src/lib.rs")
+            self.assertEqual(rust_f[0]["line"], 4)
+
+            tidy_f = by_id["cpp:clang-tidy"]["findings"]
+            self.assertEqual(len(tidy_f), 1)
+            self.assertEqual(tidy_f[0]["rule_id"], "modernize-use-nullptr")
+            self.assertEqual(tidy_f[0]["severity"], "warning")
+            self.assertEqual(tidy_f[0]["file"], "src/app.cpp")
+            self.assertEqual(tidy_f[0]["line"], 12)
+            self.assertIn("warning", by_id["cpp:clang-tidy"]["reason"].lower())
+
+            # Malformed Cargo JSON must become errored (never passed).
+            _write(root / "emit_cargo.py", "print('{not json')\n")
+            bad = execute_quality_policy(policy, mode="check", tier="fast", check_ids=["rust:check"])
+            self.assertEqual(bad["results"][0]["status"], "errored")
+            self.assertEqual(bad["overall_status"], "errored")
+
+    def test_opaque_command_failure_cannot_pass_as_preexisting_baseline_debt(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="s2-opaque-base-") as tmp:
+            root = Path(tmp)
+            # Two different failures sharing the same generic header line (e.g. Maven log banner).
+            _write(
+                root / "run_cmd.py",
+                """import sys
+detail = open("failure.txt").read().strip()
+print("[INFO] Scanning for projects...")
+print(detail)
+sys.exit(1)
+""",
+            )
+            _write(root / "failure.txt", "Old failure in AlphaTest")
+            _write(
+                root / "emit_tidy_err.py",
+                """import sys
+print("src/app.cpp:7:3: error: use nullptr [modernize-use-nullptr]")
+sys.exit(1)
+""",
+            )
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": False,
+                    "allow_preexisting_baseline": True,
+                    "baseline_path": ".system2/baseline.json",
+                    "checks": [
+                        {
+                            "id": "java:verify",
+                            "purpose": "verify",
+                            "language": "java",
+                            "command": [sys.executable, "run_cmd.py"],
+                            "enforcement": "required",
+                            "tier": "task",
+                            "parser": "command",
+                        },
+                        {
+                            "id": "cpp:clang-tidy",
+                            "purpose": "lint",
+                            "language": "cpp",
+                            "command": [sys.executable, "emit_tidy_err.py"],
+                            "enforcement": "required",
+                            "tier": "fast",
+                            "parser": "clang-tidy",
+                        },
+                    ],
+                }),
+            )
+            policy = load_quality_policy(str(root))
+            first = execute_quality_policy(policy, mode="check", tier="task")
+            baseline = build_baseline_snapshot(first)
+            _write(root / ".system2" / "baseline.json", json.dumps(baseline, indent=2))
+
+            # Structured clang-tidy finding remains eligible for baseline acceptance.
+            tidy_only = execute_quality_policy(
+                policy, mode="check", tier="fast", check_ids=["cpp:clang-tidy"]
+            )
+            tidy_res = next(r for r in tidy_only["results"] if r["check_id"] == "cpp:clang-tidy")
+            self.assertEqual(tidy_res["baseline_classification"], "pre_existing_only")
+            self.assertEqual(tidy_only["acceptance_status"], "accepted_with_baseline_debt")
+
+            # Opaque command-level failure with a different underlying error sharing the same header
+            # MUST NOT be accepted as pre-existing baseline debt.
+            _write(root / "failure.txt", "Brand new failure in BetaTest")
+            java_rerun = execute_quality_policy(
+                policy, mode="check", tier="task", check_ids=["java:verify"]
+            )
+            java_res = next(r for r in java_rerun["results"] if r["check_id"] == "java:verify")
+            self.assertEqual(java_res["status"], "failed")
+            self.assertEqual(java_res["baseline_classification"], "opaque_command_failure")
+            self.assertEqual(java_rerun["acceptance_status"], "failed")
+            self.assertEqual(exit_code_for_report(java_rerun), 1)
+
+    def test_freshness_and_fix_snapshots_cover_new_languages_exclude_outputs_and_hash_explicit_inputs(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="s2-multi-fresh-") as tmp:
+            root = Path(tmp)
+            _write(root / "Cargo.toml", '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n')
+            _write(root / "src" / "lib.rs", "pub fn f() -> i32 { 1 }\n")
+            _write(root / "src" / "target" / "helper.rs", "pub fn h() -> i32 { 2 }\n")
+            _write(root / "src" / "App.java", "class App {}\n")
+            _write(root / "include" / "math.hpp", "int add(int a, int b);\n")
+            _write(root / "build" / "compile_commands.json", '[{"directory": ".", "command": "c++ -c a.cpp", "file": "a.cpp"}]\n')
+            _write(root / "cmake-build-debug" / "CMakeCache.txt", "CMAKE_HOME_DIRECTORY:INTERNAL=.\n")
+            _write(
+                root / ".system2" / "quality.json",
+                json.dumps({
+                    "schema_version": "system2-quality-policy/1.0.0",
+                    "discover": False,
+                    "checks": [
+                        {
+                            "id": "cpp:custom",
+                            "purpose": "lint",
+                            "language": "cpp",
+                            "command": [sys.executable, "-c", "print('ok')"],
+                            "fix_command": [sys.executable, "-c", "open('target/ignored.bin', 'w').write('x'); open('src/lib.rs', 'a').write('\\n')"],
+                            "config_files": ["build/compile_commands.json"],
+                            "enforcement": "required",
+                            "tier": "fast",
+                        }
+                    ],
+                }),
+            )
+            (root / "target").mkdir(exist_ok=True)
+            (root / "target" / "artifact.rlib").write_bytes(b"initial")
+            (root / ".gradle").mkdir(exist_ok=True)
+            (root / ".gradle" / "cache.bin").write_bytes(b"gradle-cache")
+
+            # Non-Git freshness check
+            policy = load_quality_policy(str(root))
+            report = execute_quality_policy(policy, mode="check", tier="fast")
+            self.assertFalse(report["code_state"]["git_repo"])
+            cfgs = ["build/compile_commands.json", ".system2/quality.json"]
+            self.assertTrue(verify_report_freshness(report, str(root), policy.policy_sha256, cfgs)["fresh"])
+
+            # Mutating generated output trees must NOT invalidate freshness.
+            (root / "target" / "artifact.rlib").write_bytes(b"rebuilt-binary")
+            (root / "build" / "obj.o").write_bytes(b"compiled-object")
+            (root / ".gradle" / "cache.bin").write_bytes(b"updated-cache")
+            (root / "cmake-build-debug" / "out.o").write_bytes(b"cmake-obj")
+            self.assertTrue(verify_report_freshness(report, str(root), policy.policy_sha256, cfgs)["fresh"])
+
+            # Editing legitimate source inside src/target/ MUST invalidate freshness.
+            _write(root / "src" / "target" / "helper.rs", "pub fn h() -> i32 { 3 }\n")
+            self.assertFalse(verify_report_freshness(report, str(root), policy.policy_sha256, cfgs)["fresh"])
+            _write(root / "src" / "target" / "helper.rs", "pub fn h() -> i32 { 2 }\n")
+            self.assertTrue(verify_report_freshness(report, str(root), policy.policy_sha256, cfgs)["fresh"])
+
+            # Editing Java or C++ header in non-Git tree MUST invalidate freshness.
+            _write(root / "include" / "math.hpp", "int add(int a, int b, int c);\n")
+            self.assertFalse(verify_report_freshness(report, str(root), policy.policy_sha256, cfgs)["fresh"])
+            _write(root / "include" / "math.hpp", "int add(int a, int b);\n")
+            _write(root / "src" / "App.java", "class App { int x; }\n")
+            self.assertFalse(verify_report_freshness(report, str(root), policy.policy_sha256, cfgs)["fresh"])
+            _write(root / "src" / "App.java", "class App {}\n")
+            self.assertTrue(verify_report_freshness(report, str(root), policy.policy_sha256, cfgs)["fresh"])
+
+            # Editing explicitly declared build/compile_commands.json inside excluded build/ MUST invalidate freshness.
+            _write(
+                root / "build" / "compile_commands.json",
+                '[{"directory": ".", "command": "c++ -DFOO=1 -c a.cpp", "file": "a.cpp"}]\n',
+            )
+            v_cdb = verify_report_freshness(report, str(root), policy.policy_sha256, cfgs)
+            self.assertFalse(v_cdb["fresh"])
+            self.assertIn("watched_files_changed", v_cdb["reasons"])
+
+            # Fix-mode snapshot excludes Cargo target/ writes while still capturing src/lib.rs changes.
+            fix_report = execute_quality_policy(policy, mode="fix", tier="fast")
+            self.assertIn("src/lib.rs", fix_report["fix_changes"]["files_modified"])
+            self.assertNotIn("target/ignored.bin", fix_report["fix_changes"]["files_modified"])
+
+    def test_cmake_runner_stops_on_build_failure_and_enforces_no_tests_error(self) -> None:
+        from system2_compiler.quality.cmake_runner import run_cmake_sequence
+
+        with tempfile.TemporaryDirectory(prefix="s2-cmake-seq-") as tmp:
+            root = Path(tmp)
+            marker = root / "ctest_ran.txt"
+            args_log = root / "ctest_args.json"
+            fake_cmake = root / "fake_cmake.py"
+            fake_ctest = root / "fake_ctest.py"
+            _write(
+                fake_cmake,
+                f"#!{sys.executable}\nimport os, sys\n"
+                "if os.environ.get('FAIL_BUILD') == '1':\n"
+                "    sys.stderr.write('compile error in math.cpp\\n')\n"
+                "    sys.exit(1)\n"
+                "print('build ok')\n",
+            )
+            _write(
+                fake_ctest,
+                f"#!{sys.executable}\nimport json, sys\n"
+                f"open({str(marker)!r}, 'w').write('ran')\n"
+                f"open({str(args_log)!r}, 'w').write(json.dumps(sys.argv[1:]))\n"
+                "if '--no-tests=error' in sys.argv and 'ZERO_TESTS' in sys.argv:\n"
+                "    sys.exit(8)\n"
+                "print('1/1 Test passed')\n",
+            )
+            fake_cmake.chmod(0o755)
+            fake_ctest.chmod(0o755)
+
+            # Build failure MUST stop execution and NOT invoke dependent CTest stage.
+            old_env = os.environ.get("FAIL_BUILD")
+            try:
+                os.environ["FAIL_BUILD"] = "1"
+                res_fail = run_cmake_sequence(
+                    cmake_bin=str(fake_cmake),
+                    ctest_bin=str(fake_ctest),
+                    build_dir="build",
+                    run_tests=True,
+                    cwd=str(root),
+                )
+            finally:
+                if old_env is None:
+                    os.environ.pop("FAIL_BUILD", None)
+                else:
+                    os.environ["FAIL_BUILD"] = old_env
+
+            self.assertEqual(res_fail["status"], "failed")
+            self.assertEqual(res_fail["failed_stage"], "build")
+            self.assertEqual(res_fail["skipped_stages"], ["test"])
+            self.assertFalse(marker.exists(), "CTest must not run when CMake build fails")
+
+            # Passing build proceeds to CTest with --no-tests=error.
+            res_ok = run_cmake_sequence(
+                cmake_bin=str(fake_cmake),
+                ctest_bin=str(fake_ctest),
+                build_dir="build",
+                run_tests=True,
+                cwd=str(root),
+            )
+            self.assertEqual(res_ok["status"], "passed")
+            self.assertTrue(marker.exists())
+            recorded_args = json.loads(args_log.read_text(encoding="utf-8"))
+            self.assertIn("--no-tests=error", recorded_args)
+            self.assertIn("--test-dir", recorded_args)
+
+            # Missing executable reports unavailable cleanly.
+            res_missing = run_cmake_sequence(
+                cmake_bin="nonexistent-cmake-xyz-99999",
+                ctest_bin=str(fake_ctest),
+                build_dir="build",
+                run_tests=True,
+                cwd=str(root),
+            )
+            self.assertEqual(res_missing["status"], "unavailable")
+            self.assertEqual(res_missing["failed_stage"], "build")
+
+
 if __name__ == "__main__":
     unittest.main()
