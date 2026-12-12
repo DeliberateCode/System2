@@ -4,8 +4,8 @@ This directory holds a compact, inspectable semantic evaluation corpus for Syste
 
 ## Contents
 
-- [`cases.json`](cases.json):
-  - **50 taxonomy pair cases** covering all 25 classes (`A01`–`A12`, `B01`–`B09`, `C01`–`C04`), with one positive case and one non-defect counterpart per class. For `A12`, the positive taxonomy case (`A12-pos`) tests harmless idempotent redundancy (`informational`), while `A12-neg` tests intentionally permitted additive stacking (`no_finding`).
+- [`cases.json`](cases.json) (**67 evaluation cases in total**):
+  - **50 taxonomy cases**—25 positive/negative pairs covering all 25 taxonomy classes (`A01`–`A12`, `B01`–`B09`, `C01`–`C04`), with one positive case and one non-defect counterpart per class. For `A12`, the positive taxonomy case (`A12-pos`) tests harmless idempotent redundancy (`informational`), while `A12-neg` tests intentionally permitted additive stacking (`no_finding`).
   - **17 cross-cutting workflow, reconciliation, and repeated-effect scenarios** covering disjoint scopes, explicit overrides, compatible simultaneous effects, legitimate terminal states/external inputs, stage maturity ("not due yet"), inaccessible normative dependencies, missing prose prohibitions, invalid out-of-domain witnesses (`XC-08`), fabricated citations (`XC-09`), multi-pass deduplication (`XC-10`), stale evidence after a material source change (`XC-11`), clean bounded bundles (`XC-12`), truncated/incomplete child audits (`XC-13`), blocking material ambiguities (`XC-14`), three-cycle repair cap escalation (`XC-15`), ordinary post-implementation code review without mode leakage (`XC-16`), and repeated non-idempotent actions in execute-all semantics violating a declared invariant (`XC-17`).
 
 ## Visible inputs vs hidden judgment fields
@@ -34,7 +34,7 @@ The actual harness invocation must carry `target_actor` and `review_mode`. An in
 
 Use an existing supported System2 harness (Claude Code, Codex, or Pi) against a materialized fixture folder without adding a separate evaluator framework. Dispatch each case according to its `evaluation_inputs.target_actor` and `evaluation_inputs.review_mode`:
 
-### 1. Ordinary `spec-audit` cases (50 taxonomy pairs + `XC-01`–`XC-07`, `XC-10`, `XC-12`, `XC-14`, `XC-17`)
+### 1. Ordinary `spec-audit` cases (50 taxonomy cases—25 positive/negative pairs—plus `XC-01`–`XC-07`, `XC-10`, `XC-12`, `XC-14`, `XC-17`)
 
 - **Actor / mode:** `target_actor: "code-reviewer"`, `review_mode: "spec-audit"`.
 - **Setup:** Materialize `source_files` into an isolated temporary folder; supply `artifact_inventory`, any non-empty `inherited_contracts`, and `evaluation_inputs.handoff` through the harness's reviewer invocation:

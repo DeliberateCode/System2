@@ -2,7 +2,7 @@
   "schema_version": "system2-spec-audit-eval/1.1.0",
   "procedure_version": "spec-audit/1.0",
   "live_evaluation_status": "not_run",
-  "live_evaluation_note": "Authored semantic evaluation fixtures covering all 25 taxonomy classes (50 positive + negative pairs) and 17 cross-cutting workflow, reconciliation, and repeated-effect scenarios, each with explicit model-visible evaluation_inputs separated from hidden expected judgments. Live model runs were not executed in this environment; deterministic tests verify corpus integrity and integration wiring only.",
+  "live_evaluation_note": "Authored semantic evaluation corpus containing 50 taxonomy cases (25 positive/negative pairs covering all 25 taxonomy classes) and 17 cross-cutting workflow, reconciliation, and repeated-effect scenarios (67 cases in total), each with explicit model-visible evaluation_inputs separated from hidden expected judgments. Live model runs were not executed in this environment; deterministic tests verify corpus integrity and integration wiring only.",
   "taxonomy_classes": [
     "A01",
     "A02",
