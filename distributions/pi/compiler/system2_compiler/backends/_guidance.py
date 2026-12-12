@@ -223,11 +223,14 @@ def render_orchestrator_guidance(
         "`spec/post-execution-log.md` and pass the revised scope in the next "
         "handoff; do not assume broader approval.",
         "3. On return, check the actual changes against the delegated scope and "
-        "report the observed file count, new symbols, and interface changes against "
-        "the approved budget fields. Note anything you could not verify. If there "
-        "are unexplained or out-of-scope changes, stop the affected task and ask "
-        "before continuing dependent work; do not revert caller changes. Carry this "
-        "evidence into the verification log.",
+        "record the observed file count, new symbols, and interface changes against "
+        "the approved budget fields—along with anything you could not verify—in the "
+        "verification log (`spec/post-execution-log.md`). Explain material "
+        "deviations and verification limits to the user when they affect the "
+        "decision; include routine counts in conversation when requested or useful "
+        "to explain the result. If there are unexplained or out-of-scope changes, "
+        "stop the affected task and ask before continuing dependent work; do not "
+        "revert caller changes.",
         "", *_workflow(ir).splitlines(),
     ])
     quality_section = _template_section(ir, "Shared Quality Policy")

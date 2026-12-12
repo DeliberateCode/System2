@@ -46,6 +46,7 @@ class HumanCommunicationPolicyTest(unittest.TestCase):
             "approval",
             "Do not narrate routine tool calls",
             "conceptual question",
+            "### Illustrative examples",
         ):
             self.assertIn(principle, self.policy)
 

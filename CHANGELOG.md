@@ -7,6 +7,19 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-12
+
+### Changed
+
+- Refined `## Human communication policy` in `plugin/skills/init/SKILL.md` and `CLAUDE.md` (projected into Codex and Pi orchestrators and role skills) to consolidate overlapping bullets into concrete guidance on answering early, matching depth to the request, explaining mechanisms through actors/actions/conditions/consequences, connecting recommendations and findings to what they solve or risk, avoiding compressed jargon and mechanical status language, reframing on clarification, preserving precision and uncertainty, and synthesizing specialist reports rather than reproducing report fields or checklists.
+- Added three clearly labeled, scenario-scoped conversational examples under a subordinate `### Illustrative examples` heading inside `## Human communication policy` so all supported channels project them without adding workflow requirements or overlapping `evals/communication/cases.json`.
+- Tightened normal-review reporting in `plugin/agents/code-reviewer.md` (`Output:`, `Surface-area delta:`, `Future-change probe:`) to require supporting evidence and an explanation of why material findings matter, permit clean bounded reviews to conclude briefly, include surface-area counts when they aid scope/complexity/maintainability judgment, and discuss future adaptability when a concrete aspect of the change warrants it, while preserving overlay anchors and simplification/`spec-audit` mode boundaries.
+- Clarified `plugin/agents/spec-coordinator.md` so one necessary question is sufficient for ambiguity that materially affects scope, behavior, constraints, or commitments, consequential ambiguity is never resolved silently, and explicit reasonable assumptions remain permitted for immaterial choices.
+- Clarified `compiler/system2_compiler/backends/_guidance.py` so routine scope and budget comparisons (observed file counts, new symbols, interface changes, and verification limits) are recorded in `spec/post-execution-log.md`, material deviations and limits are explained to the user when they affect decisions, and routine counts appear in conversation when requested or helpful.
+- Added a delivery check for `### Illustrative examples` in `compiler/evals/test_human_communication.py` and regenerated committed distributions, compiler bundle, release manifests, CLI contract snapshots, and goldens.
+
+**Verification limits:** Deterministic checks (core evals, compiler unit/integration tests on Python 3.12, compiler and oracle golden drivers, and `regen_all.py --check`) passed. No live-model writing comparison was run; passing delivery and contract tests confirm guidance reaches each channel, not measured prose-quality improvement.
+
 ## [1.3.2] - 2026-12-11
 
 ### Changed

@@ -1,6 +1,6 @@
 {
   "backend": "codex",
-  "codex_plugin_version": "1.3.2",
+  "codex_plugin_version": "1.3.3",
   "enforcement": "host-managed",
   "subagent_isolation": "separate-thread-context",
   "delegation_mode": "native-subagents",
@@ -48,11 +48,11 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "120904eb5d5060ecdb4088b19a3decbc771d67bc29bd43393be40310d5d984fa"
+        "sha256": "8c7ad704718a90c338d5cb368e25e4bd2b06c36baddb8e3a372a66c197ab3828"
       },
       {
         "path": ".codex-plugin/plugin.json",
-        "sha256": "98e0805665135a10f1b84395a894b58bb822e15662f23373794d9a8ef8d88658"
+        "sha256": "469f8fe7d18cbd53a1508ecd76aedbcaa6ff0fdb0ded0190e26f260784614b4c"
       },
       {
         "path": "skills/system2-doctor/SKILL.md",
@@ -68,55 +68,55 @@
       },
       {
         "path": "skills/system2-role-repo-governor/SKILL.md",
-        "sha256": "a54a8f2bc938c2c711d9875c3a53717eabc8ecb3be9cfa62f8f740941e2b16b3"
+        "sha256": "da3a1c04acc3cdbf6dd399b32f0628dc4d798890a0b003315bc71644d610c2c6"
       },
       {
         "path": "skills/system2-role-spec-coordinator/SKILL.md",
-        "sha256": "364e58ddafa34166e053c9092cd33ea80734c91c32fa2b296cecb93f6c61d241"
+        "sha256": "2fe616c77f772d8076d9db7d4c20d91587a19b7ab1294adf6f301cf4c9c99798"
       },
       {
         "path": "skills/system2-role-requirements-engineer/SKILL.md",
-        "sha256": "c93096effbbb17a461faf9dbee204b370bca19185a0d63ebc3a62285acf78991"
+        "sha256": "10f3f4a9ddea8996d4f313866a8bab74bfca0f5800f5ec3ce0c0ccbaec75a0e1"
       },
       {
         "path": "skills/system2-role-design-architect/SKILL.md",
-        "sha256": "b3d1d711a41d21a41b5db5d0f99b7226b215c9628adfb8cc3c286aa936d2393f"
+        "sha256": "30100b2d63ed2da7011240734fadf2d9a6eefee0081eef9543b7172715cf1cd9"
       },
       {
         "path": "skills/system2-role-task-planner/SKILL.md",
-        "sha256": "a2ddc6090f3f3b845878507a5ee7f29012c768e955ae53efffd92ccd4461369a"
+        "sha256": "1cf3fbae62bfe5101b5703c7c8808e446e767992781b6abc3fa7cf30367da0da"
       },
       {
         "path": "skills/system2-role-executor/SKILL.md",
-        "sha256": "a715fab5bab4d7d0b4943b5418dca9afe0521b04b3ff885f3181fc87bd52598a"
+        "sha256": "2c41434768d5962fe03264b4d1a42550dff7bfc94394da35bb2ff8e6d5f76679"
       },
       {
         "path": "skills/system2-role-test-engineer/SKILL.md",
-        "sha256": "cee27a02fe547e8db02917bdd78d7ae87c8ccbdf0c154b6eb15714f004be0793"
+        "sha256": "f3a7f6c2bdedbe21e55516dbba8ad2a86e0c38c8f1cbfbf777b4d3785470e6b7"
       },
       {
         "path": "skills/system2-role-security-sentinel/SKILL.md",
-        "sha256": "42d012961ba673be13b31ee291e81449a9cf5900b207e351ea034bb701795c2f"
+        "sha256": "5a849407a4aae54670373c38a81498e0bf046b72177cf99645ecfeb16eee97e0"
       },
       {
         "path": "skills/system2-role-eval-engineer/SKILL.md",
-        "sha256": "4987bbc963b91ed9290c483408ca311a136ca023e11534e7edd3af9e7141404b"
+        "sha256": "1e0b0a66dc384b5807528cf04991441bcfea74615d3b146d816ae74ad69507c8"
       },
       {
         "path": "skills/system2-role-docs-release/SKILL.md",
-        "sha256": "eb33a043f7e9bc6e5da4bcfd85971a921f171acdfbc0f7a908386cfd28853249"
+        "sha256": "2d10e5caaf64aa57a70d28b6063cecb03f43c75742f75bcde13caad7b76aff00"
       },
       {
         "path": "skills/system2-role-code-reviewer/SKILL.md",
-        "sha256": "8c038ce4a81d0a57ada9c2400ed1fc92444f39a084d7172d728fc5cff51ad458"
+        "sha256": "23401910cd420f6a6101f407ab3b923e7842bd0b1b9061274cc2093c1c5d47d5"
       },
       {
         "path": "skills/system2-role-postmortem-scribe/SKILL.md",
-        "sha256": "212ddf30867fde3e9a69ee661daad71eabe8360432aeada7bfe5e3df024f84f0"
+        "sha256": "18e2afd48cda630ad681eb20a499692beb93abe4166181600e5904c848b8af6d"
       },
       {
         "path": "skills/system2-role-mcp-toolsmith/SKILL.md",
-        "sha256": "612dcf910a5e4107cdcf42609392d848916522b6145aca0742fca2a622f4765c"
+        "sha256": "aec9d7e1150666c56b0ad47ce8f6ea3d5865bb493d7ee2b7679b985342fc03f3"
       },
       {
         "path": "system2.codex.lock.json"
