@@ -330,6 +330,12 @@ class AuxiliaryAgentFrontmatterScopingTest(unittest.TestCase):
             "Inspect diffs carefully.\n",
         ),
         (
+            "literal-multiline-trailing-comment",
+            "description: |-\n    Review documentation.\n  # Preserve contributor context\n",
+            "Review documentation.",
+            "Inspect diffs carefully.\n",
+        ),
+        (
             "already-scoped-no-dup",
             "description: >-\n  Review repository changes.\n  Use only during an active System2 workflow or when explicitly requested.\n",
             "Review repository changes.",
@@ -356,6 +362,10 @@ class AuxiliaryAgentFrontmatterScopingTest(unittest.TestCase):
                     "---\n"
                     f"{body_text}"
                 )
+                src_parsed, _ = _parse_emitted_frontmatter(agent_src)
+                if "description" in src_parsed:
+                    self.assertIn(expected_orig, src_parsed["description"])
+
                 with open(os.path.join(overlay, "agents", "yaml-scout.md"), "w", encoding="utf-8") as fh:
                     fh.write(agent_src)
                 manifest = {
@@ -387,6 +397,9 @@ class AuxiliaryAgentFrontmatterScopingTest(unittest.TestCase):
                 with open(emitted_path, "r", encoding="utf-8") as fh:
                     emitted = fh.read()
 
+                # Repeated scoping/emission must be idempotent (no duplicated suffix).
+                self.assertEqual(cc._scope_auxiliary_agent_markdown(emitted), emitted)
+
                 parsed, body = _parse_emitted_frontmatter(emitted)
                 if "description" in parsed:
                     self.assertEqual(parsed["name"], "yaml-scout")
@@ -394,6 +407,9 @@ class AuxiliaryAgentFrontmatterScopingTest(unittest.TestCase):
                     desc = parsed["description"]
                     self.assertIn(expected_orig, desc)
                     self.assertEqual(desc.count(scope_suffix), 1, desc)
+                    if label == "literal-multiline-trailing-comment":
+                        self.assertNotIn("Preserve contributor context", desc)
+                        self.assertIn("  # Preserve contributor context", emitted)
                 self.assertIn("Inspect diffs carefully.", body)
                 self.assertEqual(
                     body.lower().count("active system2 workflow"),

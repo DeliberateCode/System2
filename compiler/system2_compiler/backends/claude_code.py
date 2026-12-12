@@ -12,7 +12,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 from system2_compiler.channel_version import _resolve_system2_version as _get_system2_version
 from system2_compiler.ir.graph import System2Graph
 
-from . import _degradation, _yaml
+from . import _degradation
 from .base import (
     DoctorReport,
     UninstallResult,
@@ -702,218 +702,137 @@ def _has_aux_scope_text(text: str) -> bool:
     return "active system2 workflow" in lower or "explicitly requested" in lower
 
 
-def _append_aux_scope_suffix(text: str) -> str:
-    base = text.rstrip()
-    if not base:
+def _scope_insertion(existing_text: str) -> str:
+    stripped = existing_text.rstrip()
+    if not stripped:
         return _AUX_SCOPE_SUFFIX
-    if not base.endswith((".", "!", "?")):
-        base += "."
-    return f"{base} {_AUX_SCOPE_SUFFIX}"
+    if stripped.endswith((".", "!", "?")):
+        return f" {_AUX_SCOPE_SUFFIX}"
+    return f". {_AUX_SCOPE_SUFFIX}"
 
 
-def _fold_yaml_plain_lines(lines: List[str]) -> str:
-    """Fold plain YAML scalar lines into their logical string value."""
-    out: List[str] = []
-    blank_run = 0
-    for raw in lines:
-        cleaned = re.sub(r"(?:^|\s)#.*$", "", raw).strip()
-        if not cleaned:
-            if out:
-                blank_run += 1
-            continue
-        if out:
-            if blank_run > 0:
-                out.append("\n" * blank_run)
-                blank_run = 0
-            else:
-                out.append(" ")
-        out.append(cleaned)
-    return "".join(out)
-
-
-def _parse_single_quoted_yaml(raw_val: str, cont_lines: List[str]) -> Optional[str]:
-    """Decode a YAML single-quoted scalar spanning one or more lines."""
-    combined = "\n".join([raw_val, *cont_lines])
-    if not combined.startswith("'"):
-        return None
-    out: List[str] = []
+def _find_closing_quote(chunk: str, quote: str) -> Optional[int]:
+    """Return index of the closing quote in a single- or double-quoted YAML scalar."""
     i = 1
-    n = len(combined)
+    n = len(chunk)
     while i < n:
-        ch = combined[i]
-        if ch == "'":
-            if i + 1 < n and combined[i + 1] == "'":
-                out.append("'")
-                i += 2
-                continue
-            rest = combined[i + 1 :].strip()
-            if rest and not rest.startswith("#"):
-                return None
-            return "".join(out)
-        if ch == "\n":
-            while out and out[-1] in (" ", "\t"):
-                out.pop()
-            newlines = 0
-            while i < n and combined[i] in (" ", "\t", "\n"):
-                if combined[i] == "\n":
-                    newlines += 1
-                i += 1
-            out.append(" " if newlines == 1 else "\n" * (newlines - 1))
+        ch = chunk[i]
+        if quote == '"' and ch == "\\":
+            i += 2
             continue
-        out.append(ch)
-        i += 1
-    return None
-
-
-def _parse_double_quoted_yaml(raw_val: str, cont_lines: List[str]) -> Optional[str]:
-    """Decode a YAML double-quoted scalar spanning one or more lines."""
-    combined = "\n".join([raw_val, *cont_lines])
-    if not combined.startswith('"'):
-        return None
-    escapes = {
-        '"': '"',
-        "\\": "\\",
-        "/": "/",
-        "b": "\b",
-        "f": "\f",
-        "n": "\n",
-        "r": "\r",
-        "t": "\t",
-        "0": "\0",
-        " ": " ",
-    }
-    out: List[str] = []
-    i = 1
-    n = len(combined)
-    while i < n:
-        ch = combined[i]
-        if ch == '"':
-            rest = combined[i + 1 :].strip()
-            if rest and not rest.startswith("#"):
-                return None
-            return "".join(out)
-        if ch == "\\":
-            if i + 1 >= n:
-                return None
-            nxt = combined[i + 1]
-            if nxt == "\n":
-                i += 2
-                while i < n and combined[i] in (" ", "\t"):
-                    i += 1
-                continue
-            if nxt in escapes:
-                out.append(escapes[nxt])
-                i += 2
-                continue
-            if nxt == "u" and i + 6 <= n:
-                hex_part = combined[i + 2 : i + 6]
-                try:
-                    out.append(chr(int(hex_part, 16)))
-                    i += 6
-                    continue
-                except ValueError:
-                    return None
-            return None
-        if ch == "\n":
-            while out and out[-1] in (" ", "\t"):
-                out.pop()
-            newlines = 0
-            while i < n and combined[i] in (" ", "\t", "\n"):
-                if combined[i] == "\n":
-                    newlines += 1
-                i += 1
-            out.append(" " if newlines == 1 else "\n" * (newlines - 1))
+        if quote == "'" and ch == "'" and i + 1 < n and chunk[i + 1] == "'":
+            i += 2
             continue
-        out.append(ch)
+        if ch == quote:
+            return i
         i += 1
     return None
 
 
 def _scope_description_lines(fm_lines: List[str]) -> List[str]:
-    """Append System2 scope guidance to the top-level ``description`` YAML field."""
+    """Insert System2 scope guidance into the top-level ``description`` YAML scalar."""
     updated = list(fm_lines)
     for idx, line in enumerate(updated):
         if not line.startswith("description:"):
             continue
-        block_end = idx + 1
-        while block_end < len(updated) and (
-            updated[block_end].strip() == "" or updated[block_end][:1] in (" ", "\t")
-        ):
-            block_end += 1
+        colon_pos = line.index(":")
+        after_colon = line[colon_pos + 1 :]
+        raw_val = after_colon.strip()
 
-        content_end = block_end
-        while content_end > idx + 1 and updated[content_end - 1].strip() == "":
-            content_end -= 1
-
-        raw_val = line.split(":", 1)[1].strip()
-        cont_lines = updated[idx + 1 : content_end]
-
+        # 1. Block scalar (|, >, |-, >-, |+, >+, optional explicit indent / comment).
         block_match = _BLOCK_SCALAR_HEADER_RE.match(raw_val)
         if block_match:
-            style = block_match.group(1)
-            indicators = block_match.group(2)
-            digit_chars = [c for c in indicators if c.isdigit()]
-            explicit_indent = int(digit_chars[0]) if digit_chars else None
+            style, indicators = block_match.group(1), block_match.group(2)
+            digits = [c for c in indicators if c.isdigit()]
+            block_indent = int(digits[0]) if digits else None
 
-            decoded_block = "\n".join(ln.strip() for ln in cont_lines)
-            if _has_aux_scope_text(decoded_block):
+            scalar_end = idx + 1
+            last_content: Optional[int] = None
+            pos = idx + 1
+            while pos < len(updated):
+                ln = updated[pos]
+                if ln.strip() == "":
+                    pos += 1
+                    continue
+                leading = len(ln) - len(ln.lstrip(" "))
+                if leading == 0:
+                    break
+                if block_indent is None:
+                    if ln.lstrip(" ").startswith("#"):
+                        break
+                    block_indent = leading
+                if leading < block_indent:
+                    break
+                last_content = pos
+                scalar_end = pos + 1
+                pos += 1
+
+            content_slice = updated[idx + 1 : scalar_end]
+            if _has_aux_scope_text("\n".join(content_slice)):
                 break
 
-            first_non_blank = next((ln for ln in cont_lines if ln.strip()), None)
-            if explicit_indent is not None:
-                indent_str = " " * explicit_indent
-            elif first_non_blank is not None:
-                indent_str = " " * (len(first_non_blank) - len(first_non_blank.lstrip(" ")))
+            indent_str = " " * (block_indent if block_indent is not None else 2)
+            if last_content is not None:
+                if style == ">" and not updated[last_content].rstrip().endswith((".", "!", "?")):
+                    updated[last_content] = updated[last_content].rstrip() + "."
+                updated.insert(last_content + 1, f"{indent_str}{_AUX_SCOPE_SUFFIX}")
             else:
-                indent_str = "  "
-
-            new_cont = list(cont_lines)
-            if new_cont:
-                last_nb = len(new_cont) - 1
-                while last_nb >= 0 and not new_cont[last_nb].strip():
-                    last_nb -= 1
-                if last_nb >= 0:
-                    if style == ">" and not new_cont[last_nb].rstrip().endswith((".", "!", "?")):
-                        new_cont[last_nb] = new_cont[last_nb].rstrip() + "."
-                    new_cont.insert(last_nb + 1, f"{indent_str}{_AUX_SCOPE_SUFFIX}")
-                else:
-                    new_cont = [f"{indent_str}{_AUX_SCOPE_SUFFIX}"]
-            else:
-                new_cont = [f"{indent_str}{_AUX_SCOPE_SUFFIX}"]
-
-            updated[idx:content_end] = [line, *new_cont]
+                updated.insert(idx + 1, f"{indent_str}{_AUX_SCOPE_SUFFIX}")
             break
 
-        if raw_val.startswith('"'):
-            parsed = _parse_double_quoted_yaml(raw_val, cont_lines)
-            if parsed is not None:
-                if _has_aux_scope_text(parsed):
+        # 2. Single- or double-quoted scalar (single-line or multiline, source-preserving).
+        if raw_val.startswith(('"', "'")):
+            quote = raw_val[0]
+            block_end = idx + 1
+            while block_end < len(updated) and (
+                updated[block_end].strip() == "" or updated[block_end][:1] in (" ", "\t")
+            ):
+                block_end += 1
+            val_offset = colon_pos + 1 + (len(after_colon) - len(after_colon.lstrip(" \t")))
+            chunk = "\n".join([line[val_offset:], *updated[idx + 1 : block_end]])
+            close_pos = _find_closing_quote(chunk, quote)
+            if close_pos is not None:
+                inner = chunk[1:close_pos]
+                if _has_aux_scope_text(inner):
                     break
-                scoped = _append_aux_scope_suffix(parsed)
-                updated[idx:content_end] = [f"description: {json.dumps(scoped)}"]
+                insert_at = 1 + len(inner.rstrip(" \t"))
+                new_chunk = chunk[:insert_at] + _scope_insertion(inner) + chunk[close_pos:]
+                replacement = (line[:val_offset] + new_chunk).split("\n")
+                updated[idx:block_end] = replacement
                 break
 
-        if raw_val.startswith("'"):
-            parsed = _parse_single_quoted_yaml(raw_val, cont_lines)
-            if parsed is not None:
-                if _has_aux_scope_text(parsed):
-                    break
-                scoped = _append_aux_scope_suffix(parsed)
-                serialized = json.dumps(scoped) if "\n" in scoped else _yaml._dump_scalar(scoped)
-                updated[idx:content_end] = [f"description: {serialized}"]
+        # 3. Plain scalar (single-line or multiline); stop before comments or next key.
+        last_plain: Optional[int] = idx if raw_val and not raw_val.startswith("#") else None
+        pos = idx + 1
+        while pos < len(updated):
+            ln = updated[pos]
+            if ln.strip() == "":
+                pos += 1
+                continue
+            if ln[:1] not in (" ", "\t") or ln.lstrip(" \t").startswith("#"):
                 break
+            last_plain = pos
+            pos += 1
 
-        plain_lines = ([raw_val] if raw_val else []) + cont_lines
-        plain_text = _fold_yaml_plain_lines(plain_lines)
-        if _has_aux_scope_text(plain_text):
+        if last_plain is None:
+            comment_tail = f" {raw_val}" if raw_val.startswith("#") else ""
+            updated[idx] = f"description: {_AUX_SCOPE_SUFFIX}{comment_tail}"
             break
-        scoped = _append_aux_scope_suffix(plain_text)
-        if "\n" in scoped:
-            block_out: List[str] = [f"description: {_yaml._block_header(scoped, 2)}"]
-            _yaml._block_literal(scoped, 1, 2, block_out)
-            updated[idx:content_end] = block_out
+
+        plain_parts = [re.sub(r"(?:^|\s)#.*$", "", line[colon_pos + 1 :])]
+        for p in range(idx + 1, last_plain + 1):
+            plain_parts.append(re.sub(r"(?:^|\s)#.*$", "", updated[p]))
+        if _has_aux_scope_text("\n".join(plain_parts)):
+            break
+
+        target_ln = updated[last_plain]
+        comment_match = re.search(r"\s+#.*$", target_ln)
+        if comment_match:
+            head, tail = target_ln[: comment_match.start()], target_ln[comment_match.start() :]
         else:
-            updated[idx:content_end] = [f"description: {_yaml._dump_scalar(scoped)}"]
+            head, tail = target_ln, ""
+        text_for_punct = head[colon_pos + 1 :] if last_plain == idx else head
+        updated[last_plain] = head.rstrip() + _scope_insertion(text_for_punct) + tail
         break
     return updated
 
