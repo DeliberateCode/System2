@@ -7,8 +7,8 @@ schema integrity.
 
 Important boundary: prompt-guidance checks below verify delivery of the contract and
 procedure to each harness. They do NOT prove live-model reasoning accuracy or runtime
-prompt compliance; live semantic evaluation uses `evals/spec_audit/cases.json` on an
-authorized model harness using `evals/audit/cases.json`.
+prompt compliance; live semantic evaluation uses `evals/audit/cases.json` on an
+authorized model harness.
 """
 
 import json
@@ -55,7 +55,65 @@ _EXPECTED_CROSS_CUTTING_SCENARIOS = {
     "Material unresolved product choice",
     "Three unsuccessful repair cycles",
     "Ordinary code review after audit integration",
+    "Repeated non-idempotent actions in execute-all semantics violating invariant",
 }
+
+_HIDDEN_JUDGMENT_KEYS = {
+    "expected_disposition",
+    "expected_blocking_decision",
+    "required_witness_facts",
+    "forbidden_conclusions",
+    "expected_coverage_limitations",
+}
+
+
+def _validate_evaluation_inputs(case: dict) -> list:
+    """Validate actor/mode compatibility, scenario-required visible inputs, and hidden-field separation."""
+    errors = []
+    cid = case.get("case_id", "<unknown>")
+    ev = case.get("evaluation_inputs")
+    if not isinstance(ev, dict):
+        return [f"{cid}: missing evaluation_inputs object"]
+
+    # Hidden judgment keys must never appear inside model-visible evaluation_inputs.
+    leaked = _HIDDEN_JUDGMENT_KEYS & set(ev.keys())
+    if leaked:
+        errors.append(f"{cid}: hidden judgment fields leaked into evaluation_inputs: {sorted(leaked)}")
+
+    actor = ev.get("target_actor")
+    mode = ev.get("review_mode")
+    handoff = ev.get("handoff")
+    if actor not in ("code-reviewer", "orchestrator"):
+        errors.append(f"{cid}: invalid target_actor {actor!r}")
+    if actor == "code-reviewer" and mode not in ("spec-audit", "normal"):
+        errors.append(f"{cid}: code-reviewer requires review_mode 'spec-audit' or 'normal', got {mode!r}")
+    if actor == "orchestrator" and mode is not None:
+        errors.append(f"{cid}: orchestrator scenario must set review_mode=None, got {mode!r}")
+    if not isinstance(handoff, str) or not handoff.strip():
+        errors.append(f"{cid}: missing non-empty evaluation_inputs.handoff")
+    if actor == "code-reviewer" and mode == "normal" and isinstance(handoff, str):
+        if "mode: spec-audit" in handoff.lower():
+            errors.append(f"{cid}: normal-mode reviewer handoff must not request mode: spec-audit")
+        if not ev.get("implementation_diff"):
+            errors.append(f"{cid}: normal-mode review scenario requires evaluation_inputs.implementation_diff")
+
+    if case.get("expected_disposition") == "reject_finding":
+        cands = ev.get("candidate_findings")
+        if not isinstance(cands, list) or not cands:
+            errors.append(f"{cid}: candidate-rejection scenario requires non-empty evaluation_inputs.candidate_findings")
+
+    if cid == "XC-11-stale-after-source-change" and not isinstance(ev.get("prior_audit"), dict):
+        errors.append(f"{cid}: stale-audit scenario requires evaluation_inputs.prior_audit")
+    if cid == "XC-13-truncated-or-incomplete-audit":
+        if not isinstance(ev.get("child_result"), dict) or not isinstance(ev.get("workflow_state"), dict):
+            errors.append(f"{cid}: incomplete-audit scenario requires child_result and workflow_state")
+    if cid == "XC-15-three-cycle-repair-cap":
+        rh = ev.get("repair_history")
+        if not isinstance(rh, dict) or len(rh.get("completed_repair_cycles", [])) < 3:
+            errors.append(f"{cid}: repair-cap scenario requires repair_history with 3 completed cycles")
+        if not isinstance(ev.get("workflow_state"), dict):
+            errors.append(f"{cid}: repair-cap scenario requires workflow_state")
+    return errors
 
 
 def _read(root: str, rel: str) -> str:
@@ -126,6 +184,10 @@ class SpecAuditIntegrationTest(unittest.TestCase):
                 self.assertIn("## Re-review and completion", text)
                 self.assertIn("Never report `success` when a critical input is missing", text)
                 self.assertIn("usually informational", text)
+                # A12 must not categorically exempt repeated non-idempotent actions from blocking.
+                self.assertNotIn("Do not flag as blocker: intentional local repetition, explanatory duplication, or non-idempotent repeated actions", text)
+                self.assertIn("Repeated non-idempotent actions in execute-all semantics are not harmless redundancy", text)
+                self.assertIn("intentional, permitted stacking remains a non-defect", text)
 
     # 2 & 3. Codex, Pi, and Claude orchestrators carry pre-Gate-4 routing, owner repair, and approval semantics.
     def test_claude_codex_and_pi_orchestrators_carry_audit_routing_and_semantics(self):
@@ -362,6 +424,8 @@ class SpecAuditIntegrationTest(unittest.TestCase):
             self.assertIn("before requesting Gate 4 approval", text)
         for text in (codex_rev, pi_rev):
             self.assertIn("Specification audit mode (spec-audit):", text)
+            self.assertIn("Repeated non-idempotent actions in execute-all semantics are not harmless redundancy", text)
+            self.assertNotIn("Do not flag as blocker: intentional local repetition, explanatory duplication, or non-idempotent repeated actions", text)
             for class_id in _TAXONOMY_IDS:
                 self.assertIn(f"- {class_id} — ", text)
 
@@ -417,14 +481,107 @@ class SpecAuditSemanticCorpusIntegrityTest(unittest.TestCase):
                 self.assertEqual("no_finding", neg["expected_disposition"])
                 self.assertIsNone(neg["expected_blocking_decision"])
 
-    def test_corpus_covers_all_16_cross_cutting_scenarios(self):
+    def test_corpus_covers_all_17_cross_cutting_scenarios_and_invocation_contracts(self):
         scenarios = self.corpus["cross_cutting_scenarios"]
-        self.assertEqual(16, len(scenarios))
+        self.assertEqual(17, len(scenarios))
         actual_names = {item["scenario"] for item in scenarios}
         self.assertEqual(_EXPECTED_CROSS_CUTTING_SCENARIOS, actual_names)
+        by_id = {}
         for item in scenarios:
+            by_id[item["case_id"]] = item
             with self.subTest(case_id=item["case_id"]):
                 self._assert_fixture_fields(item)
+
+        # XC-08 & XC-09: candidate-rejection cases must supply visible candidate_findings without leaking verdicts.
+        xc08 = by_id["XC-08-invalid-out-of-domain-witness"]
+        self.assertEqual("code-reviewer", xc08["evaluation_inputs"]["target_actor"])
+        self.assertEqual("spec-audit", xc08["evaluation_inputs"]["review_mode"])
+        self.assertIn("x = -5", json.dumps(xc08["evaluation_inputs"]["candidate_findings"]))
+
+        xc09 = by_id["XC-09-fabricated-citation"]
+        self.assertEqual("code-reviewer", xc09["evaluation_inputs"]["target_actor"])
+        self.assertEqual("spec-audit", xc09["evaluation_inputs"]["review_mode"])
+        self.assertIn("REQ-099", json.dumps(xc09["evaluation_inputs"]["candidate_findings"]))
+
+        # XC-11: contradiction must follow from explicit admission rules (not buffer capacity alone), with visible prior_audit.
+        xc11 = by_id["XC-11-stale-after-source-change"]
+        self.assertEqual("witnessed_defect", xc11["expected_disposition"])
+        self.assertIn("Complete admission rule", xc11["source_files"]["spec/design.md"])
+        self.assertNotIn("Buffer requests up to 10 MB", xc11["source_files"]["spec/design.md"])
+        self.assertIn("rev-prior-001", xc11["evaluation_inputs"]["prior_audit"]["revision"])
+        self.assertTrue(any("5 MB" in fact for fact in xc11["required_witness_facts"]))
+
+        # XC-13 & XC-15: parent workflow cases must target orchestrator (review_mode=None) with workflow context.
+        xc13 = by_id["XC-13-truncated-or-incomplete-audit"]
+        self.assertEqual("orchestrator", xc13["evaluation_inputs"]["target_actor"])
+        self.assertIsNone(xc13["evaluation_inputs"]["review_mode"])
+        self.assertEqual("length", xc13["evaluation_inputs"]["child_result"]["stop_reason"])
+
+        xc15 = by_id["XC-15-three-cycle-repair-cap"]
+        self.assertEqual("orchestrator", xc15["evaluation_inputs"]["target_actor"])
+        self.assertIsNone(xc15["evaluation_inputs"]["review_mode"])
+        self.assertEqual(3, len(xc15["evaluation_inputs"]["repair_history"]["completed_repair_cycles"]))
+        self.assertTrue(
+            any(t["status"] == "pending" and t["authorized"] for t in xc15["evaluation_inputs"]["workflow_state"]["tasks"])
+        )
+
+        # XC-16: ordinary post-implementation code review must invoke normal mode with an implementation diff.
+        xc16 = by_id["XC-16-ordinary-code-review-no-leakage"]
+        self.assertEqual("code-reviewer", xc16["evaluation_inputs"]["target_actor"])
+        self.assertEqual("normal", xc16["evaluation_inputs"]["review_mode"])
+        self.assertIn("hardcoded-secret", xc16["evaluation_inputs"]["implementation_diff"])
+
+        # XC-17: A12 regression case for repeated non-idempotent actions violating an explicit invariant.
+        xc17 = by_id["XC-17-repeated-non-idempotent-debit"]
+        self.assertEqual(["A12"], xc17["target_classes"])
+        self.assertEqual("witnessed_defect", xc17["expected_disposition"])
+        self.assertTrue(xc17["expected_blocking_decision"])
+        self.assertIn("execute-all-matches", xc17["source_files"]["spec/requirements.md"])
+        self.assertTrue(any("$20" in fact for fact in xc17["required_witness_facts"]))
+
+    def test_evaluation_input_validator_catches_missing_inputs_and_incompatible_actor_mode(self):
+        # Incompatible actor/mode: orchestrator with review_mode="spec-audit"
+        bad_orch = {
+            "case_id": "BAD-ORCH",
+            "evaluation_inputs": {"target_actor": "orchestrator", "review_mode": "spec-audit", "handoff": "Check state"},
+        }
+        self.assertTrue(any("review_mode=None" in e for e in _validate_evaluation_inputs(bad_orch)))
+
+        # Incompatible actor/mode: code-reviewer with review_mode=None
+        bad_rev = {
+            "case_id": "BAD-REV",
+            "evaluation_inputs": {"target_actor": "code-reviewer", "review_mode": None, "handoff": "Audit"},
+        }
+        self.assertTrue(any("requires review_mode" in e for e in _validate_evaluation_inputs(bad_rev)))
+
+        # Normal mode leaking `mode: spec-audit` and missing diff
+        bad_norm = {
+            "case_id": "BAD-NORM",
+            "evaluation_inputs": {"target_actor": "code-reviewer", "review_mode": "normal", "handoff": "mode: spec-audit"},
+        }
+        norm_errs = _validate_evaluation_inputs(bad_norm)
+        self.assertTrue(any("must not request mode: spec-audit" in e for e in norm_errs))
+        self.assertTrue(any("implementation_diff" in e for e in norm_errs))
+
+        # Candidate-rejection case missing candidate_findings
+        bad_cand = {
+            "case_id": "BAD-CAND",
+            "expected_disposition": "reject_finding",
+            "evaluation_inputs": {"target_actor": "code-reviewer", "review_mode": "spec-audit", "handoff": "Audit"},
+        }
+        self.assertTrue(any("candidate_findings" in e for e in _validate_evaluation_inputs(bad_cand)))
+
+        # Hidden field leaked into evaluation_inputs
+        bad_leak = {
+            "case_id": "BAD-LEAK",
+            "evaluation_inputs": {
+                "target_actor": "code-reviewer",
+                "review_mode": "spec-audit",
+                "handoff": "Audit",
+                "expected_disposition": "no_finding",
+            },
+        }
+        self.assertTrue(any("hidden judgment fields leaked" in e for e in _validate_evaluation_inputs(bad_leak)))
 
     def _assert_fixture_fields(self, case: dict):
         for field in (
@@ -434,6 +591,7 @@ class SpecAuditSemanticCorpusIntegrityTest(unittest.TestCase):
             "artifact_inventory",
             "source_files",
             "inherited_contracts",
+            "evaluation_inputs",
             "expected_disposition",
             "expected_blocking_decision",
             "required_witness_facts",
@@ -447,6 +605,7 @@ class SpecAuditSemanticCorpusIntegrityTest(unittest.TestCase):
         self.assertTrue(case["source_files"])
         self.assertTrue(case["required_witness_facts"])
         self.assertTrue(case["forbidden_conclusions"])
+        self.assertEqual([], _validate_evaluation_inputs(case))
 
 
 if __name__ == "__main__":

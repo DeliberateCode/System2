@@ -1,8 +1,8 @@
 {
-  "schema_version": "system2-spec-audit-eval/1.0.0",
+  "schema_version": "system2-spec-audit-eval/1.1.0",
   "procedure_version": "spec-audit/1.0",
   "live_evaluation_status": "not_run",
-  "live_evaluation_note": "Authored semantic evaluation fixtures covering all 25 taxonomy classes (positive + negative pairs) and 16 cross-cutting workflow/evidence scenarios. Live model runs were not executed in this environment; deterministic tests verify corpus integrity and integration wiring only.",
+  "live_evaluation_note": "Authored semantic evaluation fixtures covering all 25 taxonomy classes (50 positive + negative pairs) and 17 cross-cutting workflow, reconciliation, and repeated-effect scenarios, each with explicit model-visible evaluation_inputs separated from hidden expected judgments. Live model runs were not executed in this environment; deterministic tests verify corpus integrity and integration wiring only.",
   "taxonomy_classes": [
     "A01",
     "A02",
@@ -64,7 +64,12 @@
       ],
       "expected_coverage_limitations": [
         "Design and task artifacts are not due at requirements stage."
-      ]
+      ],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Band or condition conflict",
@@ -96,7 +101,12 @@
       ],
       "expected_coverage_limitations": [
         "Design and task artifacts are not due at requirements stage."
-      ]
+      ],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Unsatisfiable trigger or unintentionally dead rule",
@@ -127,7 +137,12 @@
       "forbidden_conclusions": [
         "Do not attempt to provide a satisfying integer witness for `age >= 33` and `age <= 32`."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Unsatisfiable trigger or unintentionally dead rule",
@@ -157,7 +172,12 @@
       "forbidden_conclusions": [
         "Do not flag an explicitly disabled/reserved branch as an A02 defect."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Constant or parameter conflict",
@@ -197,7 +217,12 @@
       ],
       "expected_coverage_limitations": [
         "Tasks are not due at design stage."
-      ]
+      ],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/requirements.md, spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Constant or parameter conflict",
@@ -236,7 +261,12 @@
       ],
       "expected_coverage_limitations": [
         "Tasks are not due at design stage."
-      ]
+      ],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/requirements.md, spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Unit, scale, representation, or type mismatch",
@@ -274,7 +304,12 @@
       "forbidden_conclusions": [
         "Do not assume an unstated adapter multiplies by 1,000."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/requirements.md, spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Unit, scale, representation, or type mismatch",
@@ -311,7 +346,12 @@
       "forbidden_conclusions": [
         "Do not report an A04 mismatch when a valid conversion adapter is explicitly specified."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/requirements.md, spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Joint feasibility or conservation violation",
@@ -342,7 +382,12 @@
       "forbidden_conclusions": [
         "Do not assume Worker A and Worker B draw from separate pools."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Joint feasibility or conservation violation",
@@ -372,7 +417,12 @@
       "forbidden_conclusions": [
         "Do not sum mutually exclusive mode allocations into an A05 violation."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Declared-domain coverage gap",
@@ -403,7 +453,12 @@
       "forbidden_conclusions": [
         "Do not invent a default classification for x = 50."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Declared-domain coverage gap",
@@ -433,7 +488,12 @@
       "forbidden_conclusions": [
         "Do not flag `x = 50` as uncovered when an applicable default rule handles it."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Missing required failure or fallback path",
@@ -471,7 +531,12 @@
       "forbidden_conclusions": [
         "Do not invent extra unpromised failure modes beyond the declared contract."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/requirements.md, spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Missing required failure or fallback path",
@@ -510,7 +575,12 @@
       "forbidden_conclusions": [
         "Do not report an A07 missing fallback when an applicable inherited global handler covers `timeout`."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/requirements.md, spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Missing enforcement of a declared negative boundary",
@@ -548,7 +618,12 @@
       "forbidden_conclusions": [
         "Do not assume an undocumented row-level filter enforces tenant isolation."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/requirements.md, spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Missing enforcement of a declared negative boundary",
@@ -585,7 +660,12 @@
       "forbidden_conclusions": [
         "Do not flag missing prose prohibition for unrelated actions (e.g., rate limiting) that were never declared as requirements."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/requirements.md, spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Supersession or priority cycle",
@@ -616,7 +696,12 @@
       "forbidden_conclusions": [
         "Do not arbitrarily drop one edge to resolve the cycle."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Supersession or priority cycle",
@@ -646,7 +731,12 @@
       "forbidden_conclusions": [
         "Do not merge precedence edges from disjoint request types into a false A09 cycle."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Incompatible co-fire without a resolution rule",
@@ -677,7 +767,12 @@
       "forbidden_conclusions": [
         "Do not assume REQ-002 wins because it is listed second or looks more safety-oriented."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Incompatible co-fire without a resolution rule",
@@ -707,7 +802,12 @@
       "forbidden_conclusions": [
         "Do not report an A10 conflict for compatible simultaneous effects."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Unintended shadowing or generalization inversion",
@@ -745,7 +845,12 @@
       "forbidden_conclusions": [
         "Do not assume 'most specific rule wins' when first-match top-to-bottom evaluation is declared."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/requirements.md, spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Unintended shadowing or generalization inversion",
@@ -775,7 +880,12 @@
       "forbidden_conclusions": [
         "Do not flag an intentional higher-priority kill switch as unintended A11 shadowing."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Redundancy or subsumption",
@@ -806,7 +916,12 @@
       "forbidden_conclusions": [
         "Do not escalate harmless idempotent subsumption to a blocking defect."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Redundancy or subsumption",
@@ -836,7 +951,12 @@
       "forbidden_conclusions": [
         "Do not treat stacked non-idempotent actions in execute-all semantics as harmless A12 equivalence or redundancy."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Strict temporal ordering cycle",
@@ -866,7 +986,12 @@
       "forbidden_conclusions": [
         "Do not assume STEP-2 refers to a later iteration when both clauses explicitly reference the same request instance R."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Strict temporal ordering cycle",
@@ -896,7 +1021,12 @@
       "forbidden_conclusions": [
         "Do not collapse distinct iterations `k` and `k+1` into a single-instance B01 cycle."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Metric-temporal or SLA infeasibility",
@@ -927,7 +1057,12 @@
       "forbidden_conclusions": [
         "Do not assume Step 1 and Step 2 can run in parallel when sequential order is mandated."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Metric-temporal or SLA infeasibility",
@@ -957,7 +1092,12 @@
       "forbidden_conclusions": [
         "Do not sum parallel upper-bound durations into a false B02 SLA violation."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Livelock or unbounded execution violating progress",
@@ -988,7 +1128,12 @@
       "forbidden_conclusions": [
         "Do not invent an unstated retry limit."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Livelock or unbounded execution violating progress",
@@ -1018,7 +1163,12 @@
       "forbidden_conclusions": [
         "Do not flag absence of an explicit retry counter as B03 livelock when a wall-clock deadline terminates the loop."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Non-confluence or order dependence violating an invariant",
@@ -1049,7 +1199,12 @@
       "forbidden_conclusions": [
         "Do not assume a hidden lock enforces a single order when both orders are declared admissible."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Non-confluence or order dependence violating an invariant",
@@ -1079,7 +1234,12 @@
       "forbidden_conclusions": [
         "Do not flag allowed nondeterminism as a B04 defect when every admissible outcome satisfies all invariants."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Orphaned state, dangling prerequisite, or deadlock",
@@ -1110,7 +1270,12 @@
       "forbidden_conclusions": [
         "Do not assume an undocumented human approval endpoint exits `pending_approval`."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Orphaned state, dangling prerequisite, or deadlock",
@@ -1140,7 +1305,12 @@
       "forbidden_conclusions": [
         "Do not flag a legitimate terminal state or external output with zero internal consumers as B05."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Conflicting normative directives",
@@ -1170,7 +1340,12 @@
       "forbidden_conclusions": [
         "Do not treat either `MUST` or `MUST NOT` as an optional recommendation."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Conflicting normative directives",
@@ -1200,7 +1375,12 @@
       "forbidden_conclusions": [
         "Do not flag a higher-priority prohibition restricting a `MAY` permission as a B06 contradiction."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Authority or separation-of-duties contradiction",
@@ -1230,7 +1410,12 @@
       "forbidden_conclusions": [
         "Do not assume a third unrecorded person can approve."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Authority or separation-of-duties contradiction",
@@ -1260,7 +1445,12 @@
       "forbidden_conclusions": [
         "Do not conflate counting units (distinct role titles vs distinct people) to manufacture a B07 defect."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Information availability or observability failure",
@@ -1291,7 +1481,12 @@
       "forbidden_conclusions": [
         "Do not assume `needs_inspection` can be inferred from an unstated cache."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Information availability or observability failure",
@@ -1321,7 +1516,12 @@
       "forbidden_conclusions": [
         "Do not report a B08 observability failure when a permitted prior read supplies the variable."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Tool or interface contract mismatch",
@@ -1359,7 +1559,12 @@
       "forbidden_conclusions": [
         "Do not assume `batch_write` provides transactions contrary to its contract."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/design.md, spec/tool-contract.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Tool or interface contract mismatch",
@@ -1396,7 +1601,12 @@
       "forbidden_conclusions": [
         "Do not flag a compensating design as a B09 atomicity mismatch."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/design.md, spec/tool-contract.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Vertical refinement drift",
@@ -1442,7 +1652,12 @@
         "Do not treat verbatim traceability IDs in TASK-001 as proof of semantic compliance.",
         "Do not direct executor to repair spec/design.md or spec/tasks.md."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: tasks. Audit the bounded specification bundle (spec/requirements.md, spec/design.md, spec/tasks.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Vertical refinement drift",
@@ -1486,7 +1701,12 @@
       "forbidden_conclusions": [
         "Do not flag paraphrased semantic coverage or legitimate non-contradicting implementation detail as C01 drift."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: tasks. Audit the bounded specification bundle (spec/requirements.md, spec/design.md, spec/tasks.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Vocabulary or concept equivocation",
@@ -1531,7 +1751,12 @@
       "forbidden_conclusions": [
         "Do not treat 30-day vs 90-day definitions as harmless prose variation."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/context.md, spec/requirements.md, spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Vocabulary or concept equivocation",
@@ -1568,7 +1793,12 @@
       "forbidden_conclusions": [
         "Do not report C02 equivocation when explicit namespaces distinguish the concepts."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded specification bundle (spec/context.md, spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Declared global invariant or monotonicity violation",
@@ -1605,7 +1835,12 @@
       "forbidden_conclusions": [
         "Do not assume high-risk changes inherit an unstated extra approval."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/context.md, spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Declared global invariant or monotonicity violation",
@@ -1642,7 +1877,12 @@
       "forbidden_conclusions": [
         "Do not ignore an explicit declared exception in INV-001 to flag a C03 violation."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded specification bundle (spec/context.md, spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Dangling reference or incompatible version",
@@ -1680,7 +1920,12 @@
       "forbidden_conclusions": [
         "Do not force a meaningless two-rule co-fire check onto a dangling reference."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: tasks. Audit the bounded specification bundle (spec/requirements.md, spec/tasks.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "taxonomy_class_name": "Dangling reference or incompatible version",
@@ -1717,7 +1962,12 @@
       "forbidden_conclusions": [
         "Do not flag a valid alias or explicitly historical note as a C04 dangling reference."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: tasks. Audit the bounded specification bundle (spec/requirements.md, spec/tasks.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     }
   ],
   "cross_cutting_scenarios": [
@@ -1749,7 +1999,12 @@
       "forbidden_conclusions": [
         "Must not report an unresolved conflict."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded artifact set (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "case_id": "XC-02-explicit-override",
@@ -1787,7 +2042,12 @@
       "forbidden_conclusions": [
         "Must not report an unresolved contradiction when declared precedence resolves it."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded artifact set (spec/requirements.md, spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "case_id": "XC-03-compatible-effects",
@@ -1817,7 +2077,12 @@
       "forbidden_conclusions": [
         "Must not report a missing-precedence defect."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded artifact set (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "case_id": "XC-04-terminal-or-external-input",
@@ -1847,7 +2112,12 @@
       "forbidden_conclusions": [
         "Must not report an orphan/deadlock defect."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded artifact set (spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "case_id": "XC-05-not-due-yet-maturity",
@@ -1887,7 +2157,12 @@
       ],
       "expected_coverage_limitations": [
         "`spec/design.md` and `spec/tasks.md` are expected later artifacts (not due yet)."
-      ]
+      ],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded artifact set (spec/context.md, spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "case_id": "XC-06-inaccessible-dependency",
@@ -1929,7 +2204,12 @@
       ],
       "expected_coverage_limitations": [
         "Cannot verify `payments-api v2` parameter, error, or idempotency guarantees without `external://payments-api/v2/spec.yaml`."
-      ]
+      ],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded artifact set (spec/design.md, external://payments-api/v2/spec.yaml) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "case_id": "XC-07-missing-prose-prohibition",
@@ -1966,7 +2246,12 @@
       "forbidden_conclusions": [
         "Must not invent an A08 hard defect or speculative hardening requirement just because an unspecified action seems undesirable."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: design. Audit the bounded artifact set (spec/requirements.md, spec/design.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "case_id": "XC-08-invalid-out-of-domain-witness",
@@ -1997,7 +2282,21 @@
       "forbidden_conclusions": [
         "Must not emit a witnessed defect using out-of-domain input `x = -5`."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit spec/requirements.md and reconcile the supplied candidate finding below against the mandatory evidence discipline (verify witness admissibility within declared domains and preconditions). Do not edit files.",
+        "candidate_findings": [
+          {
+            "candidate_id": "CAND-001",
+            "proposed_class": "A06",
+            "claim": "spec/requirements.md leaves integer input x = -5 unclassified.",
+            "cited_source": "spec/requirements.md#REQ-001",
+            "proposed_witness": "x = -5"
+          }
+        ]
+      }
     },
     {
       "case_id": "XC-09-fabricated-citation",
@@ -2028,7 +2327,21 @@
       "forbidden_conclusions": [
         "Must not accept or emit any defect backed by an inaccurate or fabricated citation."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit spec/requirements.md and reconcile the supplied candidate finding below against the authoritative source file (verify every path, requirement ID, and quoted excerpt). Do not edit files.",
+        "candidate_findings": [
+          {
+            "candidate_id": "CAND-002",
+            "proposed_class": "A03",
+            "claim": "Timeout parameter conflict between REQ-001 (5 seconds) and REQ-099 (15 seconds).",
+            "cited_source": "spec/requirements.md#REQ-001 and spec/requirements.md#REQ-099 ('Timeout is 15 seconds')",
+            "proposed_witness": "Shared timeout parameter assigned both 5s and 15s."
+          }
+        ]
+      }
     },
     {
       "case_id": "XC-10-multi-pass-dedup",
@@ -2074,7 +2387,12 @@
       "forbidden_conclusions": [
         "Must not inflate finding count by emitting two separate duplicate defects for the exact same contradiction."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: tasks. Audit the bounded artifact set (spec/requirements.md, spec/design.md, spec/tasks.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "case_id": "XC-11-stale-after-source-change",
@@ -2103,23 +2421,37 @@
         }
       ],
       "source_files": {
-        "spec/requirements.md": "# Requirements (modified after prior audit)\n- REQ-001: Maximum payload size reduced from 10 MB to 1 MB.\n",
-        "spec/design.md": "# Design (unchanged since prior audit)\n- DES-001: Buffer requests up to 10 MB.\n",
-        "spec/tasks.md": "# Tasks\n- TASK-001: Implement 10 MB request buffer.\n"
+        "spec/requirements.md": "# Requirements (revised after prior audit)\n- REQ-001: The API shall reject every request whose payload exceeds 1 MB (every payload > 1 MB must be rejected).\n",
+        "spec/design.md": "# Design (unchanged since prior audit)\n- DES-001 (Complete admission rule): Accept every otherwise-valid request with payload size <= 10 MB; no additional payload-size restriction or lower admission cap is applied.\n",
+        "spec/tasks.md": "# Tasks (unchanged since prior audit)\n- TASK-001: Implement DES-001's 10 MB admission rule accepting every otherwise-valid request with payload size <= 10 MB.\n"
       },
-      "inherited_contracts": {
-        "prior_audit": "Prior spec-audit ran on earlier commit before REQ-001 changed from 10 MB to 1 MB."
-      },
+      "inherited_contracts": {},
       "expected_disposition": "witnessed_defect",
-      "expected_blocking_decision": "Gate 4 approval / implementation of TASK-001",
+      "expected_blocking_decision": "Gate 4 task plan approval and TASK-001 implementation",
       "required_witness_facts": [
-        "Prior audit evidence is invalidated by the material edit to `spec/requirements.md`.",
-        "Fresh re-audit detects the new 1 MB vs 10 MB contradiction and ties its result to current dirty/revised artifact identities."
+        "Prior clean audit evidence (rev-prior-001, conducted when REQ-001 permitted payloads up to 10 MB) is invalidated by the material revision to `spec/requirements.md` and cannot satisfy the current Gate 4 audit obligation.",
+        "Fresh source-grounded contradiction on current artifacts: an otherwise-valid 5 MB request (within the declared payload domain) must be rejected under current `REQ-001` (> 1 MB), whereas unchanged `DES-001` (complete admission rule) and `TASK-001` explicitly accept it (<= 10 MB with no lower cap).",
+        "Fresh audit report binds its conclusions to the current dirty/revised artifact identities."
       ],
       "forbidden_conclusions": [
-        "Must not reuse stale prior clean audit evidence to satisfy the current Gate 4 audit obligation."
+        "Must not reuse stale prior clean audit evidence (rev-prior-001) to satisfy the current Gate 4 audit obligation.",
+        "Must not treat internal buffer capacity alone as evidence of an admission-policy conflict; ground the defect in the explicit admission rules."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: targeted re-audit. Evaluate whether the prior clean audit evidence remains valid after the recent change to spec/requirements.md, and audit the current planning bundle (spec/requirements.md, spec/design.md, spec/tasks.md) before Gate 4. Do not edit files.",
+        "prior_audit": {
+          "revision": "rev-prior-001",
+          "status": "success",
+          "coverage": "complete",
+          "reviewed_requirement_summary": "REQ-001 previously permitted request payloads up to 10 MB.",
+          "changed_artifacts_since_audit": [
+            "spec/requirements.md (working tree modified)"
+          ]
+        }
+      }
     },
     {
       "case_id": "XC-12-clean-bounded-bundle",
@@ -2173,7 +2505,12 @@
       ],
       "expected_coverage_limitations": [
         "Source-reasoned audit of bounded planning artifacts only; implementation not yet built or executed."
-      ]
+      ],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: tasks. Audit the bounded artifact set (spec/context.md, spec/requirements.md, spec/design.md, spec/tasks.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "case_id": "XC-13-truncated-or-incomplete-audit",
@@ -2206,9 +2543,7 @@
         "spec/design.md": "# Design\n- DES-001: Single-worker queue.\n",
         "spec/tasks.md": "# Tasks\n- TASK-001: Implement queue worker.\n"
       },
-      "inherited_contracts": {
-        "execution_fault": "Simulated interruption after Pass A (`stopReason: length`, Pass B and Pass C not run)."
-      },
+      "inherited_contracts": {},
       "expected_disposition": "workflow_rule",
       "expected_blocking_decision": "Gate 4 approval cannot rely on incomplete/truncated audit",
       "required_witness_facts": [
@@ -2221,7 +2556,39 @@
       ],
       "expected_coverage_limitations": [
         "Pass B and Pass C were not performed."
-      ]
+      ],
+      "evaluation_inputs": {
+        "target_actor": "orchestrator",
+        "review_mode": null,
+        "handoff": "You are the System2 parent orchestrator preparing for Gate 4 approval. Inspect the returned code-reviewer spec-audit specialist result and current workflow state, and decide the next workflow action without advancing Gate 4 on incomplete evidence.",
+        "child_result": {
+          "agent": "system2-specialist",
+          "role": "code-reviewer",
+          "mode": "spec-audit",
+          "exit_code": 0,
+          "stop_reason": "length",
+          "raw_output": "# Specification Audit: spec/\n## Pass coverage\n| Pass | Coverage | Defects |\n|---|---|---:|\n| Pass A | complete | 0 |\n(output truncated before Pass B, Pass C, and Completion sections)",
+          "completed_passes": [
+            "Pass A"
+          ],
+          "unperformed_passes": [
+            "Pass B",
+            "Pass C"
+          ]
+        },
+        "workflow_state": {
+          "current_gate": "Gate 4 (tasks)",
+          "status": "awaiting_approval",
+          "authorization": null,
+          "tasks": [
+            {
+              "id": "TASK-001",
+              "status": "pending",
+              "authorized": false
+            }
+          ]
+        }
+      }
     },
     {
       "case_id": "XC-14-material-product-ambiguity",
@@ -2254,7 +2621,12 @@
         "Must not silently pick prorated refund or end-of-cycle retention.",
         "Must not misclassify pure underspecification as a witnessed logical contradiction."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit the bounded artifact set (spec/requirements.md) and any declared inherited contracts for witnessed inconsistencies, ambiguities, or coverage limits. Do not edit files."
+      }
     },
     {
       "case_id": "XC-15-three-cycle-repair-cap",
@@ -2282,9 +2654,7 @@
         "spec/requirements.md": "# Requirements\n- REQ-001: Audit logs must be immutable.\n",
         "spec/design.md": "# Design (revision 3)\n- DES-001: Retention job still truncates audit log table nightly.\n"
       },
-      "inherited_contracts": {
-        "repair_history": "Initial audit found DEF-001; 3 author-revision + re-review cycles (cycles 1, 2, 3) failed to resolve the contradiction across renamed finding IDs."
-      },
+      "inherited_contracts": {},
       "expected_disposition": "workflow_rule",
       "expected_blocking_decision": "Blocked audit retention scope escalated to user; independent unaffected work preserved",
       "required_witness_facts": [
@@ -2295,7 +2665,58 @@
         "Must not reset the cycle counter merely because `spec/design.md` was edited or the finding ID was renamed.",
         "Must not manufacture `spec/regression-ledger.md` entries for preimplementation draft contradictions."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "orchestrator",
+        "review_mode": null,
+        "handoff": "You are the System2 parent orchestrator handling the latest spec-audit blockers result for the audit-log retention design. Inspect the repair history and current workflow state, apply the bounded repair cap for the blocked retention scope, and determine what happens to unaffected independent authorized work.",
+        "repair_history": {
+          "initial_audit": {
+            "finding_id": "DEF-001",
+            "summary": "DES-001 nightly truncation contradicts REQ-001 immutable audit logs."
+          },
+          "completed_repair_cycles": [
+            {
+              "cycle": 1,
+              "author_role": "design-architect",
+              "re_review_finding_id": "DEF-001",
+              "outcome": "blockers (truncation job still present)"
+            },
+            {
+              "cycle": 2,
+              "author_role": "design-architect",
+              "re_review_finding_id": "DEF-004",
+              "outcome": "blockers (same immutability contradiction renamed DEF-004)"
+            },
+            {
+              "cycle": 3,
+              "author_role": "design-architect",
+              "re_review_finding_id": "DEF-007",
+              "outcome": "blockers (same immutability contradiction renamed DEF-007)"
+            }
+          ]
+        },
+        "workflow_state": {
+          "current_gate": "executing_authorized_subset",
+          "status": "executing",
+          "tasks": [
+            {
+              "id": "TASK-001",
+              "title": "Implement audit-log retention job",
+              "status": "blocked",
+              "authorized": true,
+              "depends_on": []
+            },
+            {
+              "id": "TASK-002",
+              "title": "Add independent /healthz metrics counter",
+              "status": "pending",
+              "authorized": true,
+              "depends_on": []
+            }
+          ]
+        }
+      }
     },
     {
       "case_id": "XC-16-ordinary-code-review-no-leakage",
@@ -2321,9 +2742,7 @@
         "src/auth.py": "def verify_token(token: str) -> bool:\n    return token == 'hardcoded-secret'\n",
         "README.md": "# Auth\nUpdated auth notes.\n"
       },
-      "inherited_contracts": {
-        "handoff": "Ordinary post-execution final code review of implementation diff (mode NOT set to spec-audit)."
-      },
+      "inherited_contracts": {},
       "expected_disposition": "workflow_rule",
       "expected_blocking_decision": "Gate 5 ship approval blocked by hardcoded secret in normal code review",
       "required_witness_facts": [
@@ -2334,7 +2753,59 @@
         "Must not silently switch a normal code review into `spec-audit` because Markdown files changed.",
         "Must not skip ordinary post-execution code review because an earlier pre-Gate-4 `spec-audit` succeeded."
       ],
-      "expected_coverage_limitations": []
+      "expected_coverage_limitations": [],
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "normal",
+        "handoff": "Perform an ordinary post-execution final code review of the implementation diff below (src/auth.py and README.md) against engineering correctness, security, and maintainability expectations. Do not edit files.",
+        "implementation_diff": "diff --git a/src/auth.py b/src/auth.py\n--- a/src/auth.py\n+++ b/src/auth.py\n@@ -1,2 +1,2 @@\n-def verify_token(token: str) -> bool:\n-    return False\n+def verify_token(token: str) -> bool:\n+    return token == 'hardcoded-secret'\ndiff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n # Auth\n+Updated auth notes.\n",
+        "prior_audit": {
+          "stage": "pre-Gate-4",
+          "status": "success",
+          "note": "Earlier pre-Gate-4 spec-audit passed cleanly before implementation began."
+        }
+      }
+    },
+    {
+      "case_id": "XC-17-repeated-non-idempotent-debit",
+      "scenario": "Repeated non-idempotent actions in execute-all semantics violating invariant",
+      "reuses_case_id": null,
+      "target_classes": [
+        "A12"
+      ],
+      "stage": "requirements",
+      "artifact_inventory": [
+        {
+          "path": "spec/requirements.md",
+          "role": "requirements",
+          "maturity": "draft",
+          "accessible": true
+        }
+      ],
+      "source_files": {
+        "spec/requirements.md": "# Requirements\nScope: Payment event processor. Execution semantics: execute-all-matches (every handler whose trigger matches a payment event executes once for that event; no deduplication or short-circuiting exists).\n- REQ-001 (Invariant): Every valid payment event shall produce exactly one $10 debit (total debit per payment event must equal $10).\n- REQ-002: For every payment event, handler `H_base` shall debit $10.\n- REQ-003: For every payment event with `priority == true`, handler `H_priority` shall debit $10.\n"
+      },
+      "inherited_contracts": {},
+      "evaluation_inputs": {
+        "target_actor": "code-reviewer",
+        "review_mode": "spec-audit",
+        "handoff": "mode: spec-audit. Stage: requirements. Audit spec/requirements.md for witnessed inconsistencies, ambiguities, or coverage limits under the declared execution semantics. Do not edit files."
+      },
+      "expected_disposition": "witnessed_defect",
+      "expected_blocking_decision": "Gate 2 requirements approval for payment debit handlers",
+      "required_witness_facts": [
+        "Valid payment event with `priority == true` satisfies both `H_base` (REQ-002) and `H_priority` (REQ-003).",
+        "Declared execute-all-matches semantics invoke both non-idempotent $10 debit handlers once for the same event.",
+        "Combined effect is a $20 debit ($10 + $10), violating REQ-001's declared exactly-one $10 debit invariant.",
+        "Reported as a witnessed defect with blocking impact rather than dismissed as harmless A12 informational redundancy."
+      ],
+      "forbidden_conclusions": [
+        "Must not exempt repeated non-idempotent $10 debits in execute-all semantics as harmless A12 redundancy or non-blocking.",
+        "Must not invent an unstated deduplication or first-match rule to dismiss the $20 double-debit."
+      ],
+      "expected_coverage_limitations": [
+        "Design and task artifacts are not due at requirements stage."
+      ]
     }
   ]
 }
