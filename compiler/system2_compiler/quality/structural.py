@@ -29,6 +29,18 @@ RULE_CATALOG: Dict[str, Dict[str, str]] = {
     },
 }
 
+SUPPORTED_STRUCTURAL_LANGUAGES = frozenset(
+    lang.strip()
+    for meta in RULE_CATALOG.values()
+    for lang in meta.get("languages", "").split(",")
+    if lang.strip()
+)
+
+
+def structural_rules_applicable(workspaces: Sequence[Dict[str, Any]]) -> bool:
+    """Return True if at least one discovered workspace matches the shipped ast-grep rule languages."""
+    return any(ws.get("language") in SUPPORTED_STRUCTURAL_LANGUAGES for ws in workspaces)
+
 
 def packaged_ast_grep_config() -> str:
     """Return the absolute path to the packaged ast-grep sgconfig.yml."""

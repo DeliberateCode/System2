@@ -68,6 +68,10 @@ def probe_tool_version(command: Sequence[str], cwd: str) -> Optional[str]:
     output = (proc.stdout or proc.stderr or "").strip()
     if not output:
         return None
+    for raw_line in output.splitlines():
+        line = raw_line.strip()
+        if line and not all(ch in "-=*_ " for ch in line):
+            return line[:120]
     return output.splitlines()[0].strip()[:120]
 
 

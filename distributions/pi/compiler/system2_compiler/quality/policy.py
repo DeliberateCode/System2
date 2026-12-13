@@ -16,7 +16,7 @@ from .models import (
     ToolIdentity,
     Waiver,
 )
-from .structural import default_ast_grep_check
+from .structural import default_ast_grep_check, structural_rules_applicable
 
 DEFAULT_POLICY_RELPATH = os.path.join(".system2", "quality.json")
 
@@ -212,19 +212,39 @@ def load_quality_policy(
             checks_by_id[check.id] = check
             ordered_ids.append(check.id)
 
-        # Register advisory cross-language structural checks via ast-grep when
-        # supported workspaces exist (honestly reports unavailable if ast-grep is not installed).
+        # Register advisory cross-language structural checks via ast-grep only when
+        # at least one discovered workspace matches the shipped rule languages
+        # (Python/TypeScript). Pure Rust/Java/C++ repos report not_applicable unless
+        # an explicit structural check is configured in .system2/quality.json.
         if workspaces:
-            struct_check = default_ast_grep_check(root_abs)
-            if struct_check.id not in checks_by_id:
-                checks_by_id[struct_check.id] = struct_check
-                ordered_ids.append(struct_check.id)
+            if structural_rules_applicable(workspaces):
+                struct_check = default_ast_grep_check(root_abs)
+                if struct_check.id not in checks_by_id:
+                    checks_by_id[struct_check.id] = struct_check
+                    ordered_ids.append(struct_check.id)
+            else:
+                skipped_capabilities.append({
+                    "capability": "structural:ast-grep",
+                    "status": "not_applicable",
+                    "reason": (
+                        "Shipped ast-grep rules currently cover Python and TypeScript only; "
+                        "no matching workspace detected."
+                    ),
+                })
 
+    explicit_structural = False
     for idx, raw_chk in enumerate(raw_policy.get("checks") or []):
         parsed = _parse_check_definition(raw_chk, idx)
+        if parsed.id == "structural:ast-grep" or parsed.purpose == "structural":
+            explicit_structural = True
         if parsed.id not in checks_by_id:
             ordered_ids.append(parsed.id)
         checks_by_id[parsed.id] = parsed
+
+    if explicit_structural:
+        skipped_capabilities = [
+            item for item in skipped_capabilities if item.get("capability") != "structural:ast-grep"
+        ]
 
     final_checks: List[CheckDefinition] = []
     for cid in ordered_ids:

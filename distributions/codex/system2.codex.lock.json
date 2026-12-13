@@ -48,7 +48,7 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "f45b8bb705172003dcd8ac792ce1839c419ac8ab58b5fb7abb13372ddf35c03a"
+        "sha256": "8cd491ad8a51f7e2c769d58d3184c7f6c8f112592ba58fdd23164c6b38b6c92a"
       },
       {
         "path": "skills/system2/agents/openai.yaml",

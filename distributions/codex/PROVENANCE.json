@@ -1,6 +1,6 @@
 {
-  "source_sha256": "ed6ef876ce059af40a86e1442604fb19d0634ab95ba8c7741cb13eb7bd6c09ca",
-  "artifact_sha256": "4a71bd267da40d9f615302668a82f6a90743413d8527ecda2ce76de4c506f9cf",
+  "source_sha256": "09e2268b3200c83b2e744a8d25bcd14567041aea4ae09a76519a59a0caf7bbec",
+  "artifact_sha256": "fc9e0f98d9f94b0d9bdf9d6eb791c3fde762d0f8fe1574b18ba318382449ce5b",
   "artifact_inventory": [
     ".codex-plugin/plugin.json",
     "compiler/LICENSE",
@@ -64,10 +64,14 @@
     "compiler/system2_compiler/quality/__init__.py",
     "compiler/system2_compiler/quality/adapters/__init__.py",
     "compiler/system2_compiler/quality/adapters/base.py",
+    "compiler/system2_compiler/quality/adapters/cpp.py",
+    "compiler/system2_compiler/quality/adapters/java.py",
     "compiler/system2_compiler/quality/adapters/python.py",
+    "compiler/system2_compiler/quality/adapters/rust.py",
     "compiler/system2_compiler/quality/adapters/typescript.py",
     "compiler/system2_compiler/quality/baseline.py",
     "compiler/system2_compiler/quality/cli.py",
+    "compiler/system2_compiler/quality/cmake_runner.py",
     "compiler/system2_compiler/quality/coverage_runner.py",
     "compiler/system2_compiler/quality/evidence.py",
     "compiler/system2_compiler/quality/models.py",
@@ -119,9 +123,9 @@
     "skills/system2/agents/openai.yaml",
     "system2.codex.lock.json"
   ],
-  "generated_from": "System2@7b3ae27",
+  "generated_from": "System2@5334abb",
   "generator": "compiler/tools/regen_all.py",
   "channel_version": "1.4.0",
   "compiler_version": "0.1.0",
-  "generated_at": "2026-12-12T16:46:25.451563+00:00"
+  "generated_at": "2026-12-13T02:17:37.469558+00:00"
 }

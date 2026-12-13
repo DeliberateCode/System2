@@ -12,8 +12,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .adapters.base import probe_tool_version, resolve_executable
 from .baseline import apply_baseline_comparison, load_baseline
-from .evidence import capture_code_state
+from .evidence import capture_code_state, collect_policy_config_files, is_ignored_output_dir
 from .models import (
+    CHECK_STATUSES,
     REPORT_SCHEMA_VERSION,
     TIER_ORDER,
     CheckDefinition,
@@ -33,6 +34,9 @@ _MYPY_RE = re.compile(
 )
 _TSC_RE = re.compile(
     r"^(?P<file>[^(\n]+)\((?P<line>\d+),(?P<col>\d+)\):\s*(?P<sev>error|warning)\s+(?P<code>TS\d+):\s*(?P<msg>.+)$"
+)
+_CLANG_TIDY_RE = re.compile(
+    r"^(?P<file>.+?):(?P<line>\d+):(?P<col>\d+):\s*(?P<sev>error|warning|note):\s*(?P<msg>.+?)(?:\s+\[(?P<rule>[^\]]+)\])?\s*$"
 )
 _PYTEST_FAIL_RE = re.compile(r"^FAILED\s+(?P<nodeid>\S+)(?:\s+-\s+(?P<msg>.+))?$")
 _TAP_NOT_OK_RE = re.compile(r"^\s*not ok\s+\d+\s*-?\s*(?P<msg>.+)$")
@@ -80,20 +84,15 @@ def _snapshot_tree_hashes(project_root: str) -> Dict[str, bytes]:
     """Capture file byte snapshots for fix-mode change detection."""
     import hashlib
 
-    skip = {
-        ".git",
-        "node_modules",
-        ".venv",
-        "venv",
-        "__pycache__",
-        ".pytest_cache",
-        ".ruff_cache",
-        ".mypy_cache",
-    }
     snap: Dict[str, bytes] = {}
     root_abs = os.path.abspath(project_root)
     for dirpath, dirnames, filenames in os.walk(root_abs):
-        dirnames[:] = [d for d in sorted(dirnames) if d not in skip]
+        rel_dir = os.path.relpath(dirpath, root_abs).replace(os.sep, "/")
+        dirnames[:] = [
+            d for d in sorted(dirnames)
+            if not is_ignored_output_dir(dirpath, d, rel_dir)
+            and not os.path.islink(os.path.join(dirpath, d))
+        ]
         for fn in sorted(filenames):
             abs_p = os.path.join(dirpath, fn)
             if os.path.islink(abs_p) or not os.path.isfile(abs_p):
@@ -418,6 +417,336 @@ def _parse_mutation_json(
     return status, findings, mut, reason
 
 
+def _opaque_command_finding(
+    check: CheckDefinition,
+    message: str,
+    *,
+    rule_id: Optional[str] = None,
+    extra_detail: Optional[Dict[str, Any]] = None,
+) -> Finding:
+    """Create a command-level failure finding explicitly marked ineligible for baseline suppression."""
+    detail: Dict[str, Any] = {
+        "diagnostic_granularity": "command",
+        "baseline_eligible": False,
+    }
+    if extra_detail:
+        detail.update(extra_detail)
+    return Finding(
+        check_id=check.id,
+        rule_id=rule_id or f"{check.purpose}-failed",
+        file="",
+        severity="error" if check.enforcement == "required" else "advisory",
+        enforcement=check.enforcement,
+        message=message,
+        detail=detail,
+    )
+
+
+def _detect_cargo_missing_component(command: Sequence[str], stderr: str) -> Optional[str]:
+    lower = (stderr or "").lower()
+    subcmd = command[1] if len(command) > 1 else ""
+    if subcmd in ("fmt", "clippy"):
+        if (
+            f"no such command: `{subcmd}`" in lower
+            or f"no such subcommand: `{subcmd}`" in lower
+            or f"'cargo-{subcmd}' is not installed" in lower
+            or f"component '{subcmd}' is not installed" in lower
+            or ("rustfmt" in lower and "not installed" in lower)
+            or ("clippy" in lower and "not installed" in lower)
+        ):
+            comp = "rustfmt" if subcmd == "fmt" else "clippy"
+            return f"Cargo component '{comp}' is not installed for the active Rust toolchain"
+    return None
+
+
+def _detect_cargo_lockfile_error(command: Sequence[str], stderr: str) -> Optional[str]:
+    if "--locked" not in command:
+        return None
+    lower = (stderr or "").lower()
+    if "cannot create the lock file" in lower and "--locked" in lower:
+        return (
+            "Cargo.lock is missing and --locked prevents silently creating a lockfile during check mode; "
+            "run 'cargo generate-lockfile' or override this check in .system2/quality.json if an unlocked check is intended."
+        )
+    if "lock file" in lower and "needs to be updated" in lower and "--locked" in lower:
+        return (
+            "Cargo.lock is out of date with Cargo.toml and --locked preserved the existing lockfile; "
+            "update Cargo.lock intentionally or override this check in .system2/quality.json."
+        )
+    return None
+
+
+def _detect_cargo_independent_failure(stderr: str) -> Optional[str]:
+    """Detect independent Cargo command failures (e.g. build-script failures) not explained by rustc JSON."""
+    for raw_line in (stderr or "").splitlines():
+        line = raw_line.strip()
+        if line.lower().startswith("error: failed to run custom build command"):
+            return line[:240]
+    return None
+
+
+def _parse_cargo_json(
+    check: CheckDefinition, stdout: str, stderr: str, exit_code: int, project_root: str
+) -> Tuple[str, List[Finding], str]:
+    missing_comp = _detect_cargo_missing_component(check.command, stderr)
+    if exit_code != 0 and missing_comp:
+        return "unavailable", [], missing_comp
+
+    findings: List[Finding] = []
+    default_rule = "clippy" if "clippy" in check.command else "rustc"
+    valid_cargo_records = 0
+    unparsed_brace_error: Optional[str] = None
+
+    for raw_line in stdout.splitlines():
+        line = raw_line.strip()
+        if not line or not line.startswith("{"):
+            # Cargo --message-format=json may be interspersed with unrelated text
+            # (for example, procedural-macro stdout); preserve it in stdout_excerpt.
+            continue
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError as exc:
+            if '"reason"' in line:
+                raise ValueError(f"Malformed Cargo JSON record: {exc}") from exc
+            if unparsed_brace_error is None:
+                unparsed_brace_error = str(exc)
+            continue
+        if not isinstance(rec, dict):
+            continue
+        rec_reason = rec.get("reason")
+        if not isinstance(rec_reason, str):
+            # Do not assume arbitrary JSON objects from build/macro output originated from Cargo.
+            continue
+        valid_cargo_records += 1
+        # Ignore valid non-diagnostic Cargo build records (compiler-artifact, build-finished, etc.).
+        if rec_reason != "compiler-message":
+            continue
+        msg_obj = rec.get("message")
+        if not isinstance(msg_obj, dict):
+            raise ValueError("Malformed Cargo compiler-message record: expected 'message' object")
+        raw_spans = msg_obj.get("spans")
+        if raw_spans is not None and not isinstance(raw_spans, list):
+            raise ValueError("Malformed Cargo compiler-message record: expected 'spans' list")
+        level = str(msg_obj.get("level") or "").strip().lower()
+        if level not in ("error", "warning", "error: internal compiler error"):
+            continue
+        msg_text = str(msg_obj.get("message") or "").strip()
+        spans = raw_spans or []
+        code_obj = msg_obj.get("code")
+        rule_code = (
+            str(code_obj.get("code"))
+            if isinstance(code_obj, dict) and code_obj.get("code")
+            else ""
+        )
+        # Skip Cargo/rustc summary trailers without spans or diagnostic codes
+        # (e.g. "aborting due to 1 previous error", "1 warning emitted").
+        if not spans and not rule_code and (
+            msg_text.startswith("aborting due to")
+            or msg_text.endswith("emitted")
+            or msg_text.endswith("generated")
+        ):
+            continue
+
+        primary_span = None
+        for sp in spans:
+            if isinstance(sp, dict) and sp.get("is_primary"):
+                primary_span = sp
+                break
+        if primary_span is None and spans and isinstance(spans[0], dict):
+            primary_span = spans[0]
+
+        file_path = ""
+        line_no: Optional[int] = None
+        col_no: Optional[int] = None
+        excerpt = ""
+        if primary_span:
+            file_path = _rel_file(str(primary_span.get("file_name") or ""), project_root, check.working_dir)
+            if isinstance(primary_span.get("line_start"), int):
+                line_no = primary_span["line_start"]
+            if isinstance(primary_span.get("column_start"), int):
+                col_no = primary_span["column_start"]
+            text_list = primary_span.get("text") or []
+            if isinstance(text_list, list):
+                for entry in text_list:
+                    if isinstance(entry, dict) and entry.get("text"):
+                        excerpt = str(entry["text"]).strip()
+                        break
+
+        severity = "warning" if level == "warning" else "error"
+        findings.append(
+            Finding(
+                check_id=check.id,
+                rule_id=rule_code or default_rule,
+                file=file_path,
+                line=line_no,
+                column=col_no,
+                symbol="",
+                severity=severity,
+                enforcement=check.enforcement,
+                code_excerpt=excerpt,
+                message=msg_text,
+            )
+        )
+
+    if valid_cargo_records == 0 and unparsed_brace_error is not None:
+        raise ValueError(f"Malformed Cargo JSON output: {unparsed_brace_error}")
+
+    if exit_code == 0:
+        reason = (
+            f"Cargo completed with {len(findings)} compiler warning(s) (non-fatal under repository warning settings)"
+            if findings
+            else ""
+        )
+        return "passed", findings, reason
+
+    # Independent Cargo command failures (such as lockfile or build-script failures)
+    # must be surfaced as opaque, baseline-ineligible failures even when structured
+    # compiler errors are also present.
+    lock_err = _detect_cargo_lockfile_error(check.command, stderr)
+    if lock_err:
+        findings.append(_opaque_command_finding(check, lock_err, rule_id="cargo-lockfile-prerequisite"))
+        return "failed", findings, lock_err
+
+    indep_err = _detect_cargo_independent_failure(stderr)
+    if indep_err:
+        findings.append(_opaque_command_finding(check, indep_err, rule_id="cargo-build-script-failed"))
+        return "failed", findings, indep_err
+
+    # Structured error diagnostics (including denied warnings promoted to level="error")
+    # explain the nonzero exit; warnings alone cannot account for a failing command.
+    if any(f.severity == "error" for f in findings):
+        return "failed", findings, ""
+
+    excerpt_lines = [ln.strip() for ln in (stderr or stdout).splitlines() if ln.strip()]
+    first_line = excerpt_lines[0][:240] if excerpt_lines else f"Cargo exited with code {exit_code}"
+    findings.append(_opaque_command_finding(check, first_line, rule_id="cargo-command-failed"))
+    return (
+        "failed",
+        findings,
+        "Cargo exited non-zero without structured error diagnostics",
+    )
+
+
+def _parse_clang_tidy(
+    check: CheckDefinition, stdout: str, stderr: str, exit_code: int, project_root: str
+) -> Tuple[str, List[Finding], str]:
+    findings: List[Finding] = []
+    combined = (stdout or "") + "\n" + (stderr or "")
+    for raw_line in combined.splitlines():
+        m = _CLANG_TIDY_RE.match(raw_line.strip())
+        if not m:
+            continue
+        sev = m.group("sev")
+        if sev == "note":
+            continue
+        findings.append(
+            Finding(
+                check_id=check.id,
+                rule_id=(m.group("rule") or "clang-tidy").strip(),
+                file=_rel_file(m.group("file").strip(), project_root, check.working_dir),
+                line=int(m.group("line")),
+                column=int(m.group("col")),
+                symbol="",
+                severity=sev,
+                enforcement=check.enforcement,
+                message=m.group("msg").strip(),
+            )
+        )
+
+    if exit_code == 0:
+        if findings:
+            return (
+                "passed",
+                findings,
+                f"clang-tidy exited 0 with {len(findings)} warning diagnostic(s) (preserved per .clang-tidy policy)",
+            )
+        return "passed", [], ""
+
+    # Native errors and WarningsAsErrors diagnostics are emitted with severity="error";
+    # non-fatal warnings alone do not account for a nonzero exit code.
+    if any(f.severity == "error" for f in findings):
+        return "failed", findings, ""
+
+    lower_err = (stderr or stdout).lower()
+    if "error while trying to load a compilation database" in lower_err or "compilation database" in lower_err:
+        return (
+            "errored",
+            findings,
+            f"clang-tidy could not load compilation database: {(stderr or stdout).strip()[:240]}",
+        )
+    excerpt_lines = [ln.strip() for ln in (stderr or stdout).splitlines() if ln.strip()]
+    first_line = excerpt_lines[0][:240] if excerpt_lines else f"clang-tidy exited with code {exit_code}"
+    findings.append(_opaque_command_finding(check, first_line, rule_id="clang-tidy-command-failed"))
+    return (
+        "failed",
+        findings,
+        "clang-tidy exited non-zero without structured error diagnostics",
+    )
+
+
+def _parse_command_only(
+    check: CheckDefinition, stdout: str, stderr: str, exit_code: int
+) -> Tuple[str, List[Finding], str]:
+    if check.language == "rust" and exit_code != 0:
+        missing_comp = _detect_cargo_missing_component(check.command, stderr)
+        if missing_comp:
+            return "unavailable", [], missing_comp
+        lock_err = _detect_cargo_lockfile_error(check.command, stderr)
+        if lock_err:
+            return (
+                "failed",
+                [_opaque_command_finding(check, lock_err, rule_id="cargo-lockfile-prerequisite")],
+                lock_err,
+            )
+
+    if exit_code == 0:
+        return "passed", [], ""
+
+    excerpt = [ln.strip() for ln in (stderr or stdout).splitlines() if ln.strip()]
+    first_line = excerpt[0][:240] if excerpt else f"Command exited with code {exit_code}"
+    return (
+        "failed",
+        [_opaque_command_finding(check, first_line)],
+        "Command-level check failed (no per-finding diagnostic identity)",
+    )
+
+
+def _parse_cmake_runner(
+    check: CheckDefinition, stdout: str, stderr: str, exit_code: int
+) -> Tuple[str, List[Finding], str, str, str]:
+    try:
+        data = json.loads(stdout)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Malformed CMake runner JSON output: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("Malformed CMake runner payload: expected an object")
+    status = str(data.get("status") or ("passed" if exit_code == 0 else "errored"))
+    if status not in CHECK_STATUSES:
+        raise ValueError(f"Invalid CMake runner status: {status!r}")
+    reason = str(data.get("reason") or "")
+    failed_stage = data.get("failed_stage")
+    stage_stdout = str(data.get("stdout_excerpt") or "")
+    stage_stderr = str(data.get("stderr_excerpt") or "")
+    findings: List[Finding] = []
+    if status == "failed":
+        excerpt_lines = [ln.strip() for ln in (stage_stderr or stage_stdout).splitlines() if ln.strip()]
+        msg = excerpt_lines[0][:240] if excerpt_lines else (reason or f"CMake verification failed (exit {exit_code})")
+        extra: Dict[str, Any] = {}
+        if failed_stage:
+            extra["failed_stage"] = str(failed_stage)
+        if isinstance(data.get("skipped_stages"), list) and data["skipped_stages"]:
+            extra["skipped_stages"] = list(data["skipped_stages"])
+        findings.append(
+            _opaque_command_finding(
+                check,
+                msg,
+                rule_id=f"cmake-{failed_stage}-failed" if failed_stage else "cmake-verify-failed",
+                extra_detail=extra,
+            )
+        )
+    return status, findings, reason, stage_stdout, stage_stderr
+
+
 def _parse_stryker(
     check: CheckDefinition, stdout: str, stderr: str, exit_code: int, project_root: str
 ) -> Tuple[str, List[Finding], Optional[MutationSummary], str]:
@@ -500,6 +829,25 @@ def _run_single_check(
         version=check.tool.version,
         executable=resolved_exe,
     )
+
+    unresolved_status = check.metadata.get("unresolved_status")
+    if isinstance(unresolved_status, str) and unresolved_status in CHECK_STATUSES:
+        return CheckResult(
+            check_id=check.id,
+            purpose=check.purpose,
+            language=check.language,
+            package_scope=check.package_scope,
+            tier=check.tier,
+            enforcement=check.enforcement,
+            profile=check.profile,
+            command=list(check.command),
+            working_dir=check.working_dir,
+            config_files=list(check.config_files),
+            tool=tool,
+            status=unresolved_status,
+            reason=str(check.metadata.get("unresolved_reason") or "Required check prerequisite unresolved"),
+            fix_applied=fix_applied,
+        )
 
     if not os.path.isdir(cwd):
         return CheckResult(
@@ -652,6 +1000,8 @@ def _run_single_check(
     coverage: Optional[CoverageSummary] = None
     mutation: Optional[MutationSummary] = None
     reason = ""
+    stdout_excerpt = proc.stdout[:1200]
+    stderr_excerpt = proc.stderr[:1200]
     parser = check.parser
 
     try:
@@ -669,6 +1019,18 @@ def _run_single_check(
             status, findings, reason = _parse_pytest(check, proc.stdout, proc.stderr, proc.returncode, project_root)
         elif parser == "node-test":
             status, findings, reason = _parse_node_test(check, proc.stdout, proc.stderr, proc.returncode, project_root)
+        elif parser == "cargo-json":
+            status, findings, reason = _parse_cargo_json(check, proc.stdout, proc.stderr, proc.returncode, project_root)
+        elif parser == "clang-tidy":
+            status, findings, reason = _parse_clang_tidy(check, proc.stdout, proc.stderr, proc.returncode, project_root)
+        elif parser == "command":
+            status, findings, reason = _parse_command_only(check, proc.stdout, proc.stderr, proc.returncode)
+        elif parser == "cmake-runner":
+            status, findings, reason, stage_out, stage_err = _parse_cmake_runner(
+                check, proc.stdout, proc.stderr, proc.returncode
+            )
+            stdout_excerpt = stage_out[:1200]
+            stderr_excerpt = stage_err[:1200]
         elif parser in ("ast-grep", "structural"):
             status, findings, reason = _parse_ast_grep(check, proc.stdout, proc.stderr, proc.returncode, project_root)
         elif parser == "coverage-py":
@@ -720,8 +1082,8 @@ def _run_single_check(
         coverage=coverage,
         mutation=mutation,
         report_path=check.report_path,
-        stdout_excerpt=proc.stdout[:1200],
-        stderr_excerpt=proc.stderr[:1200],
+        stdout_excerpt=stdout_excerpt,
+        stderr_excerpt=stderr_excerpt,
         fix_applied=fix_applied,
     )
     _apply_waivers(result, waivers)
@@ -754,6 +1116,8 @@ def _run_fix_step(check: CheckDefinition, project_root: str) -> Tuple[bool, str]
     """Run one explicit fix command sequentially; returns (succeeded, message)."""
     if not check.fix_command:
         return False, "no_fix_command"
+    if check.metadata.get("unresolved_status"):
+        return False, str(check.metadata.get("unresolved_reason") or "unresolved")
     cwd = os.path.abspath(os.path.join(project_root, check.working_dir))
     env = _build_subprocess_env(check, project_root)
     resolved_exe = _resolve_command_executable(check.fix_command, env, cwd)
@@ -897,7 +1261,7 @@ def execute_quality_policy(
         after_snap = _snapshot_tree_hashes(project_root)
         fix_changes["files_modified"] = _diff_snapshots(before_snap, after_snap)
 
-    # Execute selected checks (strictly check-only commands).
+    # Execute selected checks (non-fixing check commands).
     executed_results: List[CheckResult] = []
     for chk in selected:
         res = _run_single_check(
@@ -918,11 +1282,7 @@ def execute_quality_policy(
         baseline_summary["baseline_error"] = baseline_error
 
     # Capture checked code state AFTER any fixes (so evidence matches the verified tree).
-    all_configs: List[str] = []
-    for chk in policy.checks:
-        all_configs.extend(chk.config_files)
-    if policy.policy_path:
-        all_configs.append(policy.policy_path)
+    all_configs = collect_policy_config_files(policy)
     code_state = capture_code_state(
         project_root,
         policy_sha256=policy.policy_sha256,
@@ -943,6 +1303,11 @@ def execute_quality_policy(
         len([f for f in r.findings if not f.waived])
         for r in ordered_results
         if r.enforcement == "advisory"
+    )
+    nonfatal_warning_findings = sum(
+        len([f for f in r.findings if not f.waived and f.severity == "warning"])
+        for r in ordered_results
+        if r.enforcement == "required" and r.status == "passed"
     )
     all_waivers_applied = [w for r in ordered_results for w in r.waivers_applied]
 
@@ -972,7 +1337,11 @@ def execute_quality_policy(
             acceptance_status = "failed"
     else:
         overall_status = "passed"
-        acceptance_status = "passed_with_advisories" if advisory_findings > 0 else "passed"
+        acceptance_status = (
+            "passed_with_advisories"
+            if (advisory_findings > 0 or nonfatal_warning_findings > 0)
+            else "passed"
+        )
 
     status_counts: Dict[str, int] = {}
     for r in ordered_results:
