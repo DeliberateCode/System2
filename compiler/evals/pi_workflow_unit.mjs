@@ -5,6 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import {
   analyzeTaskGraph,
+  applyUserInputAnswer,
+  applyUserInputCancellation,
+  applyUserInputTextFallback,
   applyUserInputTransition,
   applyWorkflowPatch,
   buildCompactionContextMessage,
@@ -15,14 +18,25 @@ import {
   createInactiveState,
   evaluateContinuationBoundary,
   extractTerminalAssistantMetadata,
+  formatUserInputDialogTitle,
+  formatUserInputOptionLabels,
+  formatUserInputTextFallback,
+  formatWorkflowStatusText,
+  INACTIVE_WORKFLOW_NOTE,
   inspectSubagentToolResult,
+  OTHER_OPTION_LABEL,
+  prepareUserInputRequest,
   reconstructWorkflowStateFromBranch,
   SETTLEMENT_DIAGNOSTIC_ENTRY_TYPE,
   targetsSystem2Specialist,
   validateAuthorizationProvenance,
   WORKFLOW_STATE_ENTRY_TYPE,
 } from "../tools/templates/pi_subagents/workflow.ts";
-import { inspectLegacyAndShadowingFiles } from "../tools/templates/pi_subagents/diagnostics.ts";
+import {
+  buildDiagnosticsReport,
+  formatDiagnosticsSummary,
+  inspectLegacyAndShadowingFiles,
+} from "../tools/templates/pi_subagents/diagnostics.ts";
 
 const NOW = "2026-12-09T20:00:00.000Z";
 const BASE_BRANCH = [
@@ -972,4 +986,294 @@ function evalBoundary(state, overrides = {}) {
   assert.equal(applyUserInputTransition(pausedWithoutAuth, "Resume the workflow.", NOW), null);
 }
 
-console.log("pi_workflow_unit.mjs: all 21 behavioral scenarios + metadata + diagnostics checks passed.");
+// 22. Visible workflow status text & inactive query consequence note.
+{
+  const inactive = createInactiveState(NOW);
+  assert.equal(formatWorkflowStatusText(inactive), undefined);
+
+  const activated = createActivatedState("Finish integration wave", NOW, "obj-vis");
+  assert.equal(formatWorkflowStatusText(activated), "System2 [awaiting approval] Finish integration wave");
+
+  const execState = makeAuthorizedExecutingState([
+    { id: "TASK-001", status: "done", verificationStatus: "passed", authorized: true },
+    { id: "TASK-002", status: "pending", authorized: true },
+  ]);
+  assert.equal(formatWorkflowStatusText(execState), "System2 [executing] Complete authorized plan (1/2)");
+
+  const completed = applyWorkflowPatch(
+    makeAuthorizedExecutingState([{ id: "TASK-001", status: "done", verificationStatus: "passed", authorized: true }]),
+    { status: "completed" },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(completed.ok, true);
+  assert.equal(formatWorkflowStatusText(completed.state), undefined);
+
+  const inactiveReport = buildDiagnosticsReport({
+    piVersion: "1.8.0",
+    system2: { packageRoot: "/tmp/s2", version: "1.4.0" },
+    subagent: { registered: true, active: true, implementation: "bundled-system2-upstream", specialistStatus: "valid" },
+    state: inactive,
+    isSpecialist: false,
+    legacyAndShadowing: [],
+  });
+  assert.equal(inactiveReport.workflow.inactiveNote, INACTIVE_WORKFLOW_NOTE);
+  const summary = formatDiagnosticsSummary(inactiveReport);
+  assert.match(summary, /specialist tools are available, but workflow continuation is inactive/i);
+  assert.match(summary, /\/system2 <task>/);
+}
+
+// 23. Missing bookkeeping in active implementation workflow triggers bounded repair, not false completion.
+{
+  // (a) Executing with authorization for TASK-010/011 but empty tasks list -> bounded missing_task_bookkeeping repair.
+  const emptyTasksExec = makeAuthorizedExecutingState([], { authorizedTasks: ["TASK-010", "TASK-011"] });
+  const repair1 = evalBoundary(emptyTasksExec, {
+    hadMaterialProgressThisRun: false,
+    toolSignals: { completedSpecialistCalls: 0, successfulActionToolCalls: 0 },
+  });
+  assert.equal(repair1.decision, "continue");
+  assert.equal(repair1.reason, "missing_task_bookkeeping");
+  assert.notEqual(repair1.nextState.status, "ready_for_gate5");
+  assert.match(repair1.continuationPrompt, /TASK-010, TASK-011/);
+  assert.match(repair1.continuationPrompt, /without turning missing bookkeeping into a redundant approval request/);
+
+  // Still respects finite stall budget if the model never repairs bookkeeping.
+  const repair2 = evalBoundary(repair1.nextState, {
+    hadMaterialProgressThisRun: false,
+    toolSignals: { completedSpecialistCalls: 0, successfulActionToolCalls: 0 },
+  });
+  assert.equal(repair2.decision, "stall");
+  assert.equal(repair2.reason, "no_material_progress_stall");
+
+  // (b) Executing with authorizedTasks: ["*"] and empty tasks -> also triggers missing_task_bookkeeping, not ready_for_gate5.
+  const starEmpty = makeAuthorizedExecutingState([], { authorizedTasks: ["*"] });
+  const starRepair = evalBoundary(starEmpty);
+  assert.equal(starRepair.decision, "continue");
+  assert.equal(starRepair.reason, "missing_task_bookkeeping");
+
+  // (c) Direct file edits in awaiting_approval with zero bookkeeping -> triggers missing_workflow_bookkeeping repair.
+  const bareActivated = createActivatedState("Implement feature", NOW, "obj-bare");
+  const bareRepair = evalBoundary(bareActivated, {
+    hadDirectActionToolThisRun: true,
+    hadMaterialProgressThisRun: true,
+    toolSignals: { completedSpecialistCalls: 0, successfulActionToolCalls: 1 },
+  });
+  assert.equal(bareRepair.decision, "continue");
+  assert.equal(bareRepair.reason, "missing_workflow_bookkeeping");
+  assert.match(bareRepair.continuationPrompt, /without recording authorization provenance and tasks/);
+
+  // Bare /system2 at Gate 0 with no direct edits still settles cleanly as awaiting_gate_approval.
+  const bareGate0 = evalBoundary(bareActivated, {
+    hadDirectActionToolThisRun: false,
+    hadMaterialProgressThisRun: false,
+    toolSignals: { completedSpecialistCalls: 0, successfulActionToolCalls: 0 },
+  });
+  assert.equal(bareGate0.decision, "settle");
+  assert.equal(bareGate0.reason, "awaiting_gate_approval");
+}
+
+// 24. Consistency checks reject & repair contradictory status labels while genuine stops/gates/deferrals still settle.
+{
+  const state = makeAuthorizedExecutingState([
+    { id: "TASK-009", status: "done", verificationStatus: "passed", authorized: true },
+    { id: "TASK-010", status: "pending", authorized: true },
+  ]);
+
+  // applyWorkflowPatch rejects contradictory stopping labels while TASK-010 is runnable.
+  assert.equal(applyWorkflowPatch(state, { status: "completed" }, BASE_BRANCH, NOW).ok, false);
+  assert.equal(applyWorkflowPatch(state, { status: "ready_for_gate5" }, BASE_BRANCH, NOW).ok, false);
+  assert.equal(applyWorkflowPatch(state, { status: "inactive" }, BASE_BRANCH, NOW).ok, false);
+  assert.equal(applyWorkflowPatch(state, { active: false }, BASE_BRANCH, NOW).ok, false);
+  assert.equal(applyWorkflowPatch(state, { status: "awaiting_decision" }, BASE_BRANCH, NOW).ok, false);
+  assert.equal(applyWorkflowPatch(state, { status: "awaiting_approval" }, BASE_BRANCH, NOW).ok, false);
+  assert.equal(applyWorkflowPatch(state, { status: "paused", pauseReason: "batch_done" }, BASE_BRANCH, NOW).ok, false);
+
+  // Even when a state has a contradictory status label directly, evaluateContinuationBoundary repairs it to executing.
+  for (const contradictory of [
+    { ...state, status: "awaiting_decision" },
+    { ...state, status: "awaiting_approval" },
+    { ...state, status: "ready_for_gate5" },
+    { ...state, status: "completed", active: false },
+    { ...state, status: "inactive", active: false },
+    { ...state, status: "paused", pauseReason: "batch_summary_checkpoint" },
+  ]) {
+    const decision = evalBoundary(contradictory);
+    assert.equal(decision.decision, "continue", `Expected repair continuation for status=${contradictory.status}`);
+    assert.equal(decision.reason, "inconsistent_status_repaired");
+    assert.equal(decision.nextState.status, "executing");
+    assert.equal(decision.nextState.active, true);
+  }
+
+  // Genuine user pause on branch allows paused status.
+  const branchWithUserPause = [
+    ...BASE_BRANCH,
+    { id: "u3", type: "message", message: { role: "user", content: "Please pause the workflow here." } },
+  ];
+  const legitPause = applyWorkflowPatch(
+    state,
+    { status: "paused", pauseReason: "user_requested_pause" },
+    branchWithUserPause,
+    NOW,
+  );
+  assert.equal(legitPause.ok, true);
+  assert.equal(evalBoundary(legitPause.state).decision, "settle");
+
+  // Genuine user scope reduction (deferring TASK-010 with new user authorization provenance) allows completion.
+  const branchWithScopeReduction = [
+    ...BASE_BRANCH,
+    { id: "u3", type: "message", message: { role: "user", content: "Defer TASK-010 and wrap up." } },
+  ];
+  const reduced = applyWorkflowPatch(
+    state,
+    {
+      status: "completed",
+      authorization: {
+        source: "user_message",
+        reference: "u3",
+        summary: "User deferred TASK-010",
+        authorizedTasks: ["TASK-009", "TASK-010"],
+      },
+      tasks: [{ id: "TASK-010", status: "deferred" }],
+    },
+    branchWithScopeReduction,
+    NOW,
+  );
+  assert.equal(reduced.ok, true);
+  assert.equal(evalBoundary(reduced.state).decision, "settle");
+  assert.equal(evalBoundary(reduced.state).reason, "workflow_completed");
+
+  // Setting awaiting_decision when all tasks are blocked WITHOUT requiresUserDecision/pendingRequest is rejected.
+  const nonDecisionBlocked = makeAuthorizedExecutingState([
+    { id: "TASK-010", status: "blocked", authorized: true, blocker: { reason: "Waiting on CI", requiresUserDecision: false } },
+  ]);
+  assert.equal(applyWorkflowPatch(nonDecisionBlocked, { status: "awaiting_decision" }, BASE_BRANCH, NOW).ok, false);
+}
+
+// 25. Human input request mechanism: deferral while independent work remains, UI answer provenance, cancellation loop guard, and text fallback.
+{
+  const mixed = makeAuthorizedExecutingState([
+    {
+      id: "TASK-010",
+      status: "blocked",
+      authorized: true,
+      blocker: { reason: "Needs non-production host choice", requiresUserDecision: true },
+    },
+    { id: "TASK-011", status: "pending", authorized: true },
+    { id: "BACKLOG-999", status: "pending", authorized: false },
+  ]);
+
+  const requestParams = {
+    kind: "choice",
+    blockedScope: "Integration test execution (TASK-010)",
+    whyBlocked: "No candidate non-production host is configured in this workspace.",
+    context: "The test must verify two workers can edit separate application copies without touching your checkout.",
+    question: "Which environment situation applies?",
+    options: [
+      { label: "I have a non-production machine we can evaluate.", consequence: "We will inspect that candidate before launching anything.", recommended: true },
+      { label: "I only have my development Mac; explain isolation options.", consequence: "We will outline local isolation options first." },
+    ],
+    recommendation: "Evaluate a non-production host if available.",
+    affectedTaskIds: ["TASK-010"],
+  };
+
+  // Deferred while independent TASK-011 is still runnable!
+  const deferred = prepareUserInputRequest(mixed, requestParams, BASE_BRANCH, NOW, "interactive_ui");
+  assert.equal(deferred.ok, false);
+  assert.equal(deferred.code, "independent_work_remaining");
+  assert.deepEqual(deferred.independentRunnableIds, ["TASK-011"]);
+
+  // Allowed when immediateConsultation is explicitly true.
+  const immediate = prepareUserInputRequest(
+    mixed,
+    { ...requestParams, immediateConsultation: true },
+    BASE_BRANCH,
+    NOW,
+    "interactive_ui",
+  );
+  assert.equal(immediate.ok, true);
+
+  // Once TASK-011 finishes, normal request succeeds without immediateConsultation.
+  const onlyBlocked = applyWorkflowPatch(
+    mixed,
+    { tasks: [{ id: "TASK-011", status: "done", verificationStatus: "passed" }] },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(onlyBlocked.ok, true);
+  const prepared = prepareUserInputRequest(onlyBlocked.state, requestParams, BASE_BRANCH, NOW, "interactive_ui");
+  assert.equal(prepared.ok, true);
+
+  const title = formatUserInputDialogTitle(prepared.request);
+  assert.match(title, /Which environment situation applies\?/);
+  assert.match(title, /Blocked: Integration test execution \(TASK-010\)/);
+  assert.match(title, /Context: The test must verify/);
+
+  const optInfo = formatUserInputOptionLabels(prepared.request);
+  assert.ok(optInfo.labels.includes(OTHER_OPTION_LABEL));
+  assert.match(optInfo.labels[0], /\(Recommended\)/);
+
+  // Cancellation preserves unanswered request, grants no approval, survives compaction, and blocks immediate re-prompt loop.
+  const cancelledState = applyUserInputCancellation(onlyBlocked.state, prepared.request, "cancelled", NOW);
+  assert.equal(cancelledState.status, "awaiting_decision");
+  assert.equal(cancelledState.pendingRequest?.status, "cancelled");
+  assert.equal(cancelledState.tasks.find((t) => t.id === "TASK-010").status, "blocked");
+  assert.match(buildCompactionContextMessage(cancelledState), /Pending user request \(cancelled, interactive_ui\)/);
+  assert.equal(evalBoundary(cancelledState).decision, "settle");
+
+  const rePrompt = prepareUserInputRequest(cancelledState, requestParams, BASE_BRANCH, NOW, "interactive_ui");
+  assert.equal(rePrompt.ok, false);
+  assert.equal(rePrompt.code, "already_waiting_for_user");
+
+  // Fabricated or cancelled system2-decision reference is rejected by provenance validation.
+  const badDecisionRef = validateAuthorizationProvenance(
+    {
+      source: "recorded_decision",
+      reference: `system2-decision:${prepared.request.id}`,
+      summary: "Fake approval from cancelled prompt",
+      authorizedTasks: ["TASK-010"],
+    },
+    BASE_BRANCH,
+    NOW,
+    cancelledState.recordedDecisions,
+  );
+  assert.equal(badDecisionRef.ok, false);
+
+  // Real answer records decision provenance, unblocks ONLY affected TASK-010, leaves BACKLOG-999 unauthorized, and resumes executing.
+  const answered = applyUserInputAnswer(
+    onlyBlocked.state,
+    prepared.request,
+    { answer: "Use staging-host-2 for read-only evaluation", wasCustomAnswer: true },
+    NOW,
+  );
+  assert.equal(answered.state.status, "executing");
+  assert.equal(answered.state.pendingRequest, undefined);
+  assert.deepEqual(answered.unblockedTaskIds, ["TASK-010"]);
+  assert.equal(answered.state.tasks.find((t) => t.id === "TASK-010").status, "pending");
+  assert.equal(answered.state.tasks.find((t) => t.id === "BACKLOG-999").authorized, false);
+  assert.equal(answered.decisionReference, `system2-decision:${prepared.request.id}`);
+
+  const validDecisionRef = validateAuthorizationProvenance(
+    {
+      source: "recorded_decision",
+      reference: answered.decisionReference,
+      summary: "User nominated staging-host-2 for read-only evaluation",
+      authorizedTasks: ["TASK-010"],
+    },
+    BASE_BRANCH,
+    NOW,
+    answered.state.recordedDecisions,
+  );
+  assert.equal(validDecisionRef.ok, true);
+
+  // Text fallback exposes clear answerable request without claiming a dialog was shown.
+  const fallbackPrepared = prepareUserInputRequest(onlyBlocked.state, requestParams, BASE_BRANCH, NOW, "text_fallback");
+  assert.equal(fallbackPrepared.ok, true);
+  const fallbackState = applyUserInputTextFallback(onlyBlocked.state, fallbackPrepared.request, NOW);
+  assert.equal(fallbackState.pendingRequest?.delivery, "text_fallback");
+  const fallbackText = formatUserInputTextFallback(fallbackPrepared.request, "print");
+  assert.match(fallbackText, /no dialog was displayed/);
+  assert.match(fallbackText, /Which environment situation applies\?/);
+  assert.match(fallbackText, /1\. I have a non-production machine/);
+}
+
+console.log("pi_workflow_unit.mjs: all 25 behavioral scenarios + metadata + diagnostics checks passed.");

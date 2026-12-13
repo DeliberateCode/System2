@@ -49,7 +49,7 @@ class PiContinuationGuardTest(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertIn("all 21 behavioral scenarios", result.stdout)
+        self.assertIn("all 25 behavioral scenarios", result.stdout)
 
     def test_pi_subagent_distribution_contains_runtime_modules_and_preserves_upstream_pin(self):
         for rel in ("index.ts", "workflow.ts", "diagnostics.ts", "upstream/index.ts", "upstream/agents.ts"):
@@ -65,12 +65,20 @@ class PiContinuationGuardTest(unittest.TestCase):
     def test_pi_prompts_expose_workflow_state_and_runtime_diagnostics(self):
         orchestrator = (_REPO_ROOT / "distributions" / "pi" / "prompts" / "system2.md").read_text(encoding="utf-8")
         self.assertIn("system2_workflow_state", orchestrator)
+        self.assertIn("system2_request_user_input", orchestrator)
         self.assertIn("agent_before_settle", orchestrator)
         self.assertIn("scheduling safeguard rather than a permission boundary", orchestrator)
         self.assertIn("Authorized Execution Loop", orchestrator)
         self.assertIn("## Specification Audit", orchestrator)
         self.assertIn("preimplementation `spec-audit` result is planning evidence only", orchestrator)
         self.assertNotIn("Wait for user approval or override", orchestrator)
+
+        codex_orchestrator = (
+            _REPO_ROOT / "distributions" / "codex" / "skills" / "system2" / "SKILL.md"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("system2_workflow_state", codex_orchestrator)
+        self.assertNotIn("system2_request_user_input", codex_orchestrator)
+        self.assertNotIn("system2_runtime_diagnostics", codex_orchestrator)
 
         doctor = (_REPO_ROOT / "distributions" / "pi" / "prompts" / "system2-doctor.md").read_text(encoding="utf-8")
         self.assertIn("system2_runtime_diagnostics", doctor)

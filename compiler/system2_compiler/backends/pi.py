@@ -85,28 +85,57 @@ def _build_orchestrator_prompt(ir: System2Graph, workspace: bool) -> str:
     lines.extend(render_orchestrator_guidance(ir, role_ref, _DISPATCH))
     lines.extend([
         "",
-        "## Pi workflow state and continuation guard",
+        "## Pi workflow state, continuation guard, and human input",
         "",
         "Only an explicit `/system2 <task>` command activates a System2 workflow on "
         "the active Pi session branch; ordinary conversations, `/system2-doctor`, "
         "`/system2-compose`, `/system2-profile`, and direct specialist requests stay "
-        "outside the workflow guard. Once activated, use the lead-only "
-        "`system2_workflow_state` tool to maintain inspectable workflow state on the "
-        "active Pi session branch: record the active objective, user authorization "
-        "provenance (citing the actual user message or recorded decision), authorized "
-        "tasks and dependencies, explicit user exclusions or `stopAfterTasks` "
-        "boundaries, task progress/verification status, and scoped blockers. Update "
-        "task status and evidence as tasks finish, and mark the workflow "
-        "`ready_for_gate5`, `awaiting_decision`, `paused`, `completed`, or `inactive` "
-        "only when that state actually holds. Waiting at an approval gate (including "
-        "Gate 5 / `ready_for_gate5`) is not completion. Completion (`completed`), "
-        "cancellation, or explicit user exit (`inactive`) ends workflow-specific "
-        "runtime intervention while preserving project evidence; recommend a fresh "
-        "conversation when clean context separation is desired. A preimplementation "
-        "`spec-audit` result is planning evidence only: it does not approve Gate 4, "
-        "complete implementation tasks, mark verification passed, satisfy the "
-        "post-execution final review, or advance the workflow to `ready_for_gate5`. "
-        "Specialists do not use this tool.",
+        "outside the workflow guard. Activation shows the workflow status in Pi's "
+        "status bar and keeps it synchronized on waiting, resumption, completion, "
+        "exit, reload, compaction, and branch navigation. On activation, reconcile "
+        "the current request, relevant `spec/` artifacts, valid existing approvals, "
+        "explicit exclusions, unfinished tasks, dependencies, and required "
+        "verification, then use the lead-only `system2_workflow_state` tool to "
+        "record the objective, authorized scope and provenance (citing the actual "
+        "user message or recorded decision), authorized tasks and dependencies, "
+        "explicit exclusions or `stopAfterTasks` boundaries, task progress/"
+        "verification status, and scoped blockers before beginning execution. "
+        "Distinguish activation from work authorization (a bare `/system2` does not "
+        "authorize the whole repository), and reuse valid existing approvals for "
+        "unchanged scope without re-asking. Update task status and evidence as tasks "
+        "finish; inconsistent status labels (`awaiting_decision`, `awaiting_approval`, "
+        "`ready_for_gate5`, `completed`, `paused`, `inactive`, or `active: false`) "
+        "cannot hide unfinished authorized runnable work, and missing bookkeeping in "
+        "an active implementation workflow triggers bounded state-repair feedback "
+        "rather than a redundant approval request. Waiting at an approval gate "
+        "(including Gate 5 / `ready_for_gate5`) is not completion. Completion "
+        "(`completed`), cancellation, or explicit user exit (`inactive`) ends "
+        "workflow-specific runtime intervention while preserving project evidence; "
+        "recommend a fresh conversation when clean context separation is desired. A "
+        "preimplementation `spec-audit` result is planning evidence only: it does "
+        "not approve Gate 4, complete implementation tasks, mark verification "
+        "passed, satisfy the post-execution final review, or advance the workflow to "
+        "`ready_for_gate5`.",
+        "",
+        "When human participation is genuinely required during an active workflow "
+        "(a real choice, missing factual information, or an external human action), "
+        "use the lead-only `system2_request_user_input` tool rather than stopping "
+        "with an ambiguous status summary. Record scoped blockers and finish "
+        "independent authorized runnable work before opening a blocking dialog "
+        "unless the user explicitly asked for immediate consultation. Provide "
+        "`blockedScope`, `whyBlocked`, `context`, `question`, and meaningful "
+        "`options` with consequences (plus `recommendation` when useful) for choices, "
+        "or `requiredAction` and `confirmationNeeded` for external actions; never "
+        "use it to ask whether to continue already-authorized work. UI answers are "
+        "recorded as `recorded_decision` provenance (`system2-decision:<id>`) "
+        "without fabricating a user chat message—unblock and act only within the "
+        "scope covered by the answer. Cancellation, Escape, or timeout grants no "
+        "approval and preserves the unanswered request; do not immediately re-open "
+        "the same prompt. When interactive UI is unavailable (for example, `print` "
+        "or `json` mode), the tool returns an answerable textual fallback without "
+        "implying a dialog was shown—present it directly and wait for the user's "
+        "reply. Specialists do not use `system2_workflow_state` or "
+        "`system2_request_user_input`; they return blockers to the lead.",
         "",
         "Use `/system2-doctor` for a read-only summary of project workflow state.",
     ])
@@ -124,7 +153,7 @@ def _build_doctor_prompt() -> str:
         "4. Call the read-only `system2_runtime_diagnostics` tool and report:",
         "   - Installed System2 version, source path, and revision/provenance alongside the Pi version.",
         "   - Which `subagent` implementation is active (bundled System2 example vs. separately configured extension) and whether `system2-specialist` is valid.",
-        "   - Whether a System2 workflow and the lead-only continuation guard are active on the current session branch, including current budget/stalled state and explicit stop boundaries.",
+        "   - Whether a System2 workflow and the lead-only continuation guard are active on the current session branch, including any pending user-input request, current budget/stalled state, and explicit stop boundaries.",
         "   - Any legacy or shadowing System2 files in the project (`.pi/SYSTEM.md`, root `system2.pi.lock.json`, `.pi/extensions/system2.ts`, or local `.pi/prompts/system2*.md` / `.pi/skills/system2-role-*`). Inspect any detected file before recommending archival; preserve custom user content and never recommend deleting `.pi/` wholesale.",
         "   - The reason and terminal metadata (`stopReason`, `rawStopReason`, `endTurn`, tool call count, disposition) for the most recent legitimate or premature settlement, if recorded.", "",
         *overlay_doctor_guidance("pi", f".system2/pi/{_PI_LOCK}"), _RUNTIME_BOUNDARY,

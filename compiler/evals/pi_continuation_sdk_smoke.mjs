@@ -143,8 +143,15 @@ async function createTestSession(options = {}) {
     model: SYNTHETIC_MODEL,
     sessionStartEvent: options.sessionStartEvent,
   });
+  const baseUi = {
+    notify: () => {},
+    setStatus: (key, text) => {
+      options.statusLog?.push({ key, text });
+    },
+  };
   await session.bindExtensions({
-    uiContext: { notify: () => {} },
+    mode: options.mode,
+    uiContext: { ...baseUi, ...(options.uiContext ?? {}) },
     onError: (err) => {
       if (!options.allowExtensionErrors) assert.fail(`Extension error: ${JSON.stringify(err)}`);
     },
@@ -417,12 +424,14 @@ async function createTestSession(options = {}) {
     assert.equal(diag.details.lastSettlement.decision, "settle");
     assert.equal(diag.details.lastSettlement.reason, "terminal_stop_reason_length");
 
-    // Test compaction preserves workflow state & injects reminder without overriding pause.
-    await callTool(session, "system2_workflow_state", {
-      action: "update",
-      status: "paused",
-      pauseReason: "explicit_user_pause",
-    });
+    // Test compaction preserves workflow state & injects reminder without overriding a genuine user pause.
+    const pauseContexts = [];
+    session.agent.streamFunction = makeScriptedStream(
+      [{ stopReason: "stop", content: [{ type: "text", text: "Paused as requested." }] }],
+      pauseContexts,
+    );
+    await session.prompt("please pause the workflow here");
+    assert.equal(pauseContexts.length, 1);
     const leafId = session.sessionManager.getLeafId();
     session.sessionManager.appendCompaction("Compacted earlier conversation.", leafId, 500);
     const postCompactContexts = [];
@@ -437,7 +446,7 @@ async function createTestSession(options = {}) {
       (e) => e.type === "custom_message" && e.customType === "system2-workflow-context",
     );
     assert.ok(reminder, "Expected post-compaction workflow reminder");
-    assert.match(reminder.content, /Status: paused \(pause: explicit_user_pause\)/);
+    assert.match(reminder.content, /Status: paused \(pause: user_requested_pause\)/);
 
     // Branch navigation to root (abandoning the active workflow branch):
     // must NOT carry abandoned branch's tasks into the new branch!
@@ -670,6 +679,12 @@ async function createTestSession(options = {}) {
       "Ordinary prompt quoting orchestrator heading must not activate System2",
     );
 
+    // Querying inactive workflow state clearly explains the consequence without activating.
+    const inactiveGet = (await callTool(session, "system2_workflow_state", { action: "get" })).result;
+    assert.equal(inactiveGet.details.state.active, false);
+    assert.match(inactiveGet.details.note, /specialist tools are available, but workflow continuation is inactive/i);
+    assert.match(inactiveGet.details.note, /\/system2 <task>/);
+
     // Generic workflow-state update on inactive conversation must be REJECTED (cannot sneak-activate).
     const inactiveRejected = (await callTool(session, "system2_workflow_state", {
       action: "update",
@@ -863,4 +878,438 @@ async function createTestSession(options = {}) {
   }
 }
 
-console.log("pi_continuation_sdk_smoke.mjs: real Pi SDK lifecycle tests (continuation, verification, stall+reload, length-stop, abort, dedup, subagent truncation, specialist isolation, compaction, branch isolation, provenance, second-objective reset, bash-spin stall, diagnostics) passed.");
+// ============================================================================
+// Test I: Visible status bar updates across lifecycle, missing bookkeeping repair,
+// contradictory status rejection, and blocked branch while independent task continues.
+// ============================================================================
+{
+  const statusLog = [];
+  const session = await createTestSession({ statusLog });
+  const contexts = [];
+  try {
+    session.agent.streamFunction = makeScriptedStream(
+      [
+        // Turn 1: Record authorization for TASK-010 & TASK-011 with empty tasks (missing bookkeeping).
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-i-init",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                active: true,
+                objectiveId: "obj-i",
+                objective: "Complete wave I",
+                status: "executing",
+                authorization: {
+                  source: "user_message",
+                  reference: "latest",
+                  summary: "Approved TASK-010 and TASK-011",
+                  authorizedTasks: ["TASK-010", "TASK-011"],
+                },
+                tasks: [],
+              },
+            },
+          ],
+        },
+        // Turn 2: Model stops with empty tasks -> guard triggers missing_task_bookkeeping repair!
+        { stopReason: "stop", content: [{ type: "text", text: "Recorded authorization." }] },
+        // Turn 3 (auto-continued for bookkeeping repair!): Lead records TASK-010 blocked + TASK-011 pending,
+        // and tries to prematurely claim awaiting_decision & completed (both must be rejected!).
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-i-repair",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                tasks: [
+                  {
+                    id: "TASK-010",
+                    status: "blocked",
+                    authorized: true,
+                    blocker: { reason: "Needs host choice", requiresUserDecision: true, question: "Which host?" },
+                  },
+                  { id: "TASK-011", status: "pending", authorized: true },
+                ],
+              },
+            },
+            {
+              type: "toolCall",
+              id: "tc-i-bad-wait",
+              name: "system2_workflow_state",
+              arguments: { action: "update", status: "awaiting_decision" },
+            },
+            {
+              type: "toolCall",
+              id: "tc-i-bad-done",
+              name: "system2_workflow_state",
+              arguments: { action: "update", status: "completed" },
+            },
+          ],
+        },
+        // Turn 4: Model stops anyway -> guard continues for independent TASK-011!
+        { stopReason: "stop", content: [{ type: "text", text: "TASK-010 is blocked." }] },
+        // Turn 5 (auto-continued!): Lead completes independent TASK-011.
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-i-finish-11",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                tasks: [{ id: "TASK-011", status: "done", verificationStatus: "passed" }],
+              },
+            },
+          ],
+        },
+        // Turn 6: Now only blocked TASK-010 remains -> settles cleanly to awaiting_decision!
+        { stopReason: "stop", content: [{ type: "text", text: "Finished TASK-011; now only TASK-010 needs input." }] },
+      ],
+      contexts,
+    );
+
+    await session.prompt("/system2 Complete wave I (TASK-010 and TASK-011)");
+    assert.equal(contexts.length, 6, `Expected 6 turns (bookkeeping repair + independent continuation), got ${contexts.length}`);
+
+    const diag = (await callTool(session, "system2_runtime_diagnostics", {})).result;
+    assert.equal(diag.details.workflow.status, "awaiting_decision");
+    assert.deepEqual(diag.details.workflow.runnableTaskIds, []);
+    assert.deepEqual(diag.details.workflow.blockedTaskIds, ["TASK-010"]);
+
+    // Verify status bar reflected activation -> executing -> waiting for input -> cleared on exit.
+    const statusTexts = statusLog.filter((e) => e.key === "system2").map((e) => e.text);
+    assert.ok(statusTexts.some((t) => typeof t === "string" && t.includes("System2 [awaiting approval]")));
+    assert.ok(statusTexts.some((t) => typeof t === "string" && t.includes("System2 [executing]")));
+    assert.ok(statusTexts.some((t) => typeof t === "string" && t.includes("System2 [waiting for input]")));
+
+    const exitContexts = [];
+    session.agent.streamFunction = makeScriptedStream(
+      [{ stopReason: "stop", content: [{ type: "text", text: "Exited." }] }],
+      exitContexts,
+    );
+    await session.prompt("exit system2");
+    assert.equal(statusLog.filter((e) => e.key === "system2").at(-1).text, undefined, "Status bar must clear on exit");
+  } finally {
+    session.dispose();
+  }
+}
+
+// ============================================================================
+// Test J: Real human-input mechanism (interactive TUI choice + "Other..." custom
+// answer + scoped unblock + continuation, cancellation without re-prompt loop,
+// non-interactive print fallback, and specialist refusal).
+// ============================================================================
+{
+  const selectCalls = [];
+  const inputCalls = [];
+  const statusLog = [];
+  const session = await createTestSession({
+    mode: "tui",
+    statusLog,
+    uiContext: {
+      select: async (title, options) => {
+        selectCalls.push({ title, options });
+        return options.find((opt) => opt.startsWith("Other (provide a different answer)"));
+      },
+      input: async (title, placeholder) => {
+        inputCalls.push({ title, placeholder });
+        return "Use staging-host-2 for read-only evaluation";
+      },
+    },
+  });
+  const contexts = [];
+  try {
+    const reqArgs = {
+      kind: "choice",
+      blockedScope: "Integration test execution (TASK-002)",
+      whyBlocked: "No non-production host is configured in the workspace.",
+      context: "The test must verify two workers edit separate copies without changing your checkout.",
+      question: "Which environment situation applies?",
+      options: [
+        { label: "I have a non-production machine we can evaluate.", consequence: "Inspect that host first.", recommended: true },
+        { label: "I only have my development Mac; explain isolation options.", consequence: "Outline local isolation options." },
+      ],
+      recommendation: "Use a dedicated non-production host if available.",
+      affectedTaskIds: ["TASK-002"],
+    };
+
+    session.agent.streamFunction = makeScriptedStream(
+      [
+        // Turn 1: Activate & record TASK-001 (runnable) + TASK-002 (blocked) + BACKLOG-999 (unauthorized).
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-j-init",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                active: true,
+                objectiveId: "obj-j",
+                objective: "Run integration wave",
+                status: "executing",
+                authorization: {
+                  source: "user_message",
+                  reference: "latest",
+                  summary: "Approved TASK-001 and TASK-002",
+                  authorizedTasks: ["TASK-001", "TASK-002"],
+                },
+                tasks: [
+                  { id: "TASK-001", status: "pending", authorized: true },
+                  {
+                    id: "TASK-002",
+                    status: "blocked",
+                    authorized: true,
+                    blocker: { reason: "Needs host choice", requiresUserDecision: true },
+                  },
+                  { id: "BACKLOG-999", status: "pending", authorized: false },
+                ],
+              },
+            },
+          ],
+        },
+        // Turn 2: Attempting blocking user dialog while TASK-001 is still runnable MUST defer!
+        {
+          stopReason: "toolUse",
+          content: [{ type: "toolCall", id: "tc-j-early-ask", name: "system2_request_user_input", arguments: reqArgs }],
+        },
+        // Turn 3: Finish TASK-001 first, then open the user dialog for TASK-002!
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-j-done-1",
+              name: "system2_workflow_state",
+              arguments: { action: "update", tasks: [{ id: "TASK-001", status: "done", verificationStatus: "passed" }] },
+            },
+            { type: "toolCall", id: "tc-j-ask", name: "system2_request_user_input", arguments: reqArgs },
+          ],
+        },
+        // Turn 4: Stop right after answer -> TASK-002 is now unblocked and executing, so guard auto-continues!
+        { stopReason: "stop", content: [{ type: "text", text: "Recorded your host answer." }] },
+        // Turn 5 (auto-continued!): Complete TASK-002 using recorded_decision provenance without fake user message.
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-j-done-2",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                tasks: [
+                  {
+                    id: "TASK-002",
+                    status: "done",
+                    verificationStatus: "passed",
+                    evidence: ["Evaluated staging-host-2 per system2-decision:req-1"],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        // Turn 6: All authorized work done -> settles cleanly to ready_for_gate5!
+        { stopReason: "stop", content: [{ type: "text", text: "Integration wave complete." }] },
+      ],
+      contexts,
+    );
+
+    const userCountBefore = session.sessionManager
+      .getBranch()
+      .filter((e) => e.type === "message" && e.message?.role === "user").length;
+    await session.prompt("/system2 Run integration wave");
+    assert.equal(contexts.length, 6, `Expected 6 turns (deferred dialog, answered dialog, auto-continued), got ${contexts.length}`);
+    assert.equal(selectCalls.length, 1, "Dialog must open once (only after TASK-001 finished)");
+    assert.equal(inputCalls.length, 1, "Other option must follow up with free-text input");
+    assert.match(selectCalls[0].title, /Which environment situation applies\?/);
+    assert.match(selectCalls[0].title, /Blocked: Integration test execution \(TASK-002\)/);
+
+    // Confirm no fake user chat message was fabricated for the UI answer!
+    const userCountAfter = session.sessionManager
+      .getBranch()
+      .filter((e) => e.type === "message" && e.message?.role === "user").length;
+    assert.equal(userCountAfter, userCountBefore + 1, "UI answer must not fabricate a user chat message");
+
+    const stateGet = (await callTool(session, "system2_workflow_state", { action: "get" })).result;
+    assert.equal(stateGet.details.state.status, "ready_for_gate5");
+    assert.equal(stateGet.details.state.recordedDecisions.length, 1);
+    assert.equal(stateGet.details.state.recordedDecisions[0].answer, "Use staging-host-2 for read-only evaluation");
+    assert.equal(stateGet.details.state.tasks.find((t) => t.id === "BACKLOG-999").authorized, false);
+  } finally {
+    session.dispose();
+  }
+
+  // Cancellation / Escape grants no approval, preserves unanswered request, and refuses immediate re-prompt loop.
+  let cancelSelectCount = 0;
+  const cancelSession = await createTestSession({
+    mode: "tui",
+    uiContext: {
+      select: async () => {
+        cancelSelectCount++;
+        return undefined; // Escape / cancel
+      },
+      input: async () => undefined,
+    },
+  });
+  const cancelContexts = [];
+  try {
+    const reqArgs = {
+      kind: "choice",
+      blockedScope: "Environment selection (TASK-002)",
+      whyBlocked: "No candidate host configured.",
+      context: "Need to select a host before running integration checks.",
+      question: "Which environment applies?",
+      options: [{ label: "Non-production host", consequence: "Evaluate candidate host." }],
+      affectedTaskIds: ["TASK-002"],
+    };
+    cancelSession.agent.streamFunction = makeScriptedStream(
+      [
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-cancel-init",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                active: true,
+                objectiveId: "obj-cancel-ui",
+                objective: "Test UI cancel",
+                status: "executing",
+                authorization: {
+                  source: "user_message",
+                  reference: "latest",
+                  summary: "Approved TASK-002",
+                  authorizedTasks: ["TASK-002"],
+                },
+                tasks: [
+                  {
+                    id: "TASK-002",
+                    status: "blocked",
+                    authorized: true,
+                    blocker: { reason: "Needs host", requiresUserDecision: true },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        // Attempt prompt #1 (user presses Esc -> cancelled), then model tries to re-prompt immediately!
+        {
+          stopReason: "toolUse",
+          content: [
+            { type: "toolCall", id: "tc-cancel-ask-1", name: "system2_request_user_input", arguments: reqArgs },
+            { type: "toolCall", id: "tc-cancel-ask-2", name: "system2_request_user_input", arguments: reqArgs },
+          ],
+        },
+        { stopReason: "stop", content: [{ type: "text", text: "Paused while waiting for your environment choice." }] },
+      ],
+      cancelContexts,
+    );
+    await cancelSession.prompt("/system2 Test UI cancel");
+    assert.equal(cancelContexts.length, 3);
+    assert.equal(cancelSelectCount, 1, "Cancelled prompt must NOT immediately reopen in a loop");
+    const cancelDiag = (await callTool(cancelSession, "system2_runtime_diagnostics", {})).result;
+    assert.equal(cancelDiag.details.workflow.status, "awaiting_decision");
+    assert.equal(cancelDiag.details.workflow.pendingRequest.status, "cancelled");
+  } finally {
+    cancelSession.dispose();
+  }
+
+  // Non-interactive mode ("print", no dialog UI): returns clear answerable textual fallback without calling select/input.
+  let fallbackDialogCalled = false;
+  const printSession = await createTestSession({
+    mode: "print",
+    uiContext: {
+      select: async () => {
+        fallbackDialogCalled = true;
+        return "should not run";
+      },
+      input: async () => {
+        fallbackDialogCalled = true;
+        return "should not run";
+      },
+    },
+  });
+  const printContexts = [];
+  try {
+    printSession.agent.streamFunction = makeScriptedStream(
+      [
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-print-ask",
+              name: "system2_request_user_input",
+              arguments: {
+                kind: "choice",
+                blockedScope: "Environment selection",
+                whyBlocked: "No host configured.",
+                context: "Need target environment for integration verification.",
+                question: "Which environment applies?",
+                options: [
+                  { label: "Non-production host", consequence: "Inspect candidate host." },
+                  { label: "Development Mac", consequence: "Explain local isolation options." },
+                ],
+              },
+            },
+          ],
+        },
+        { stopReason: "stop", content: [{ type: "text", text: "Waiting for your environment choice." }] },
+      ],
+      printContexts,
+    );
+    await printSession.prompt("/system2 Non-interactive fallback check");
+    assert.equal(fallbackDialogCalled, false, "Non-interactive print mode must not open blocking dialog UI");
+    assert.equal(printContexts.length, 2);
+    const printDiag = (await callTool(printSession, "system2_runtime_diagnostics", {})).result;
+    assert.equal(printDiag.details.workflow.pendingRequest.delivery, "text_fallback");
+    assert.equal(printDiag.details.workflow.pendingRequest.status, "pending");
+
+    const branch = printSession.sessionManager.getBranch();
+    const askResult = branch.find(
+      (e) => e.type === "message" && e.message?.role === "toolResult" && e.message?.toolName === "system2_request_user_input",
+    );
+    assert.ok(askResult, "Expected toolResult for system2_request_user_input");
+    const askText = askResult.message.content.map((p) => p.text ?? "").join("\n");
+    assert.match(askText, /no dialog was displayed/);
+    assert.match(askText, /Which environment applies\?/);
+  } finally {
+    printSession.dispose();
+  }
+
+  // Specialist cannot call system2_request_user_input directly.
+  const specialistSession = await createTestSession({
+    mode: "tui",
+    appendSystemPrompt: "Read the role SKILL.md identified in the handoff before acting.",
+  });
+  try {
+    const res = (
+      await callTool(specialistSession, "system2_request_user_input", {
+        kind: "text",
+        blockedScope: "Child task",
+        whyBlocked: "Missing host",
+        context: "Need host",
+        question: "Which host?",
+      })
+    ).result;
+    assert.equal(res.details.refused, true);
+    assert.match(res.content[0].text, /Refused: specialists cannot prompt the user directly/);
+  } finally {
+    specialistSession.dispose();
+  }
+}
+
+console.log("pi_continuation_sdk_smoke.mjs: real Pi SDK lifecycle tests (continuation, verification, stall+reload, length-stop, abort, dedup, subagent truncation, specialist isolation, compaction, branch isolation, provenance, second-objective reset, bash-spin stall, status UI, bookkeeping repair, consistency checks, human-input UI/cancel/fallback, diagnostics) passed.");
