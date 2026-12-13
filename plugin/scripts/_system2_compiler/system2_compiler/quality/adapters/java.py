@@ -47,7 +47,7 @@ _GRADLE_APPLY_FALSE_RE = re.compile(r"""(?:\.\s*|\b)apply\s*(?:\(\s*false\s*\)|\
 _GRADLE_APPLY_SPOTLESS_RE = re.compile(
     r"""\bapply\s*(?:\(\s*plugin\s*=\s*|\s+plugin\s*:\s*)['"]com\.diffplug\.spotless['"]"""
 )
-_GRADLE_INCLUDE_LINE_RE = re.compile(r"""\binclude\s*(?:\(([^)]*)\)|([^\n;{}]*))""")
+_GRADLE_INCLUDE_LINE_RE = re.compile(r"""\binclude\b\s*(?:\(([^)]*)\)|([^\n;{}]*))""")
 _QUOTED_STR_RE = re.compile(r"""['"]([^'"]+)['"]""")
 
 

@@ -844,6 +844,12 @@ class JavaConsumerIntegrationTest(unittest.TestCase):
                 True,
             ),
             (
+                "includeBuild-no-settings",
+                "build-logic",
+                'rootProject.name = "root"\ninclude(":app")\nincludeBuild("build-logic")\n',
+                False,
+            ),
+            (
                 "buildSrc",
                 "buildSrc",
                 'rootProject.name = "root"\ninclude(":app")\n',
