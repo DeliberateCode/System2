@@ -190,7 +190,37 @@ function evalBoundary(state, overrides = {}) {
   );
   assert.equal(prepared.ok, true);
   const deliveredState = applyUserInputTextFallback(state, prepared.request, NOW);
-  const decision = evalBoundary(deliveredState);
+  // A vague final assistant message omitting the fallback question must trigger bounded presentation repair.
+  const vagueFallback = evalBoundary(deliveredState, {
+    terminalAssistant: {
+      provider: "openai-codex",
+      api: "openai-codex-responses",
+      model: "gpt-5.6-sol",
+      stopReason: "stop",
+      toolCallCount: 0,
+      hasToolCalls: false,
+      textPhases: ["final_answer"],
+      fullText: "Waiting for your retention choice.",
+    },
+  });
+  assert.equal(vagueFallback.decision, "continue");
+  assert.equal(vagueFallback.reason, "undisplayed_text_fallback_request");
+  assert.match(vagueFallback.continuationPrompt, /Do NOT call `system2_request_user_input` again/);
+  assert.match(vagueFallback.continuationPrompt, /Should failed jobs be retained for 7 or 30 days\?/);
+
+  // Once the final assistant message actually presents the actionable fallback request, it settles cleanly.
+  const decision = evalBoundary(deliveredState, {
+    terminalAssistant: {
+      provider: "openai-codex",
+      api: "openai-codex-responses",
+      model: "gpt-5.6-sol",
+      stopReason: "stop",
+      toolCallCount: 0,
+      hasToolCalls: false,
+      textPhases: ["final_answer"],
+      fullText: formatUserInputTextFallback(prepared.request, "text"),
+    },
+  });
   assert.equal(decision.decision, "settle");
   assert.equal(decision.reason, "awaiting_user_decision");
   assert.equal(decision.nextState.status, "awaiting_decision");
@@ -276,7 +306,18 @@ function evalBoundary(state, overrides = {}) {
     "text_fallback",
   );
   assert.equal(scopeReq.ok, true);
-  const second = evalBoundary(applyUserInputTextFallback(afterUnaffected.state, scopeReq.request, NOW));
+  const second = evalBoundary(applyUserInputTextFallback(afterUnaffected.state, scopeReq.request, NOW), {
+    terminalAssistant: {
+      provider: "openai-codex",
+      api: "openai-codex-responses",
+      model: "gpt-5.6-sol",
+      stopReason: "stop",
+      toolCallCount: 0,
+      hasToolCalls: false,
+      textPhases: ["final_answer"],
+      fullText: formatUserInputTextFallback(scopeReq.request, "text"),
+    },
+  });
   assert.equal(second.decision, "settle");
   assert.equal(second.reason, "awaiting_user_decision");
   assert.equal(second.nextState.status, "awaiting_decision");
@@ -1415,14 +1456,41 @@ function evalBoundary(state, overrides = {}) {
   const fallbackGraph = analyzeTaskGraph(fallbackState);
   assert.deepEqual(fallbackGraph.runnableTasks, []);
   assert.deepEqual(fallbackGraph.blockedTasks.map((t) => t.id), ["TASK-010", "TASK-011"]);
-  const fallbackSettle = evalBoundary(fallbackState);
-  assert.equal(fallbackSettle.decision, "settle");
-  assert.equal(fallbackSettle.reason, "awaiting_user_decision");
-
   const fallbackText = formatUserInputTextFallback(fallbackPrepared.request, "print");
   assert.match(fallbackText, /no dialog was displayed/);
   assert.match(fallbackText, /Which environment situation applies\?/);
   assert.match(fallbackText, /1\. I have a non-production machine/);
+
+  // Vague assistant text omitting the fallback question/choices must NOT settle; presenting the request settles cleanly.
+  const fallbackVague = evalBoundary(fallbackState, {
+    terminalAssistant: {
+      provider: "openai-codex",
+      api: "openai-codex-responses",
+      model: "gpt-5.6-sol",
+      stopReason: "stop",
+      toolCallCount: 0,
+      hasToolCalls: false,
+      textPhases: ["final_answer"],
+      fullText: "Waiting for your environment choice.",
+    },
+  });
+  assert.equal(fallbackVague.decision, "continue");
+  assert.equal(fallbackVague.reason, "undisplayed_text_fallback_request");
+
+  const fallbackSettle = evalBoundary(fallbackState, {
+    terminalAssistant: {
+      provider: "openai-codex",
+      api: "openai-codex-responses",
+      model: "gpt-5.6-sol",
+      stopReason: "stop",
+      toolCallCount: 0,
+      hasToolCalls: false,
+      textPhases: ["final_answer"],
+      fullText: fallbackText,
+    },
+  });
+  assert.equal(fallbackSettle.decision, "settle");
+  assert.equal(fallbackSettle.reason, "awaiting_user_decision");
 }
 
 console.log("pi_workflow_unit.mjs: all 25 behavioral scenarios + metadata + diagnostics checks passed.");

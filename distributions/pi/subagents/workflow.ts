@@ -139,6 +139,7 @@ export interface TerminalAssistantMetadata {
   hasToolCalls: boolean;
   textPhases: string[];
   textPreview?: string;
+  fullText?: string;
 }
 
 export interface SettlementDiagnostic {
@@ -779,6 +780,32 @@ export function getUnappliedRecordedDecisions(state: WorkflowState): RecordedDec
   return (state.recordedDecisions ?? []).filter((d) => d.applied === false);
 }
 
+function normalizeForContainment(text: string): string {
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+export function terminalTextPresentsPendingRequest(
+  assistantText: string | undefined,
+  req: PendingUserRequest,
+): boolean {
+  if (!assistantText || !assistantText.trim()) return false;
+  const haystack = normalizeForContainment(assistantText);
+  const requiredParts: string[] = [req.whyBlocked, req.question];
+  if (req.kind === "choice" && req.options && req.options.length > 0) {
+    for (const opt of req.options) {
+      requiredParts.push(opt.label);
+    }
+  }
+  if (req.kind === "external_action") {
+    if (req.requiredAction) requiredParts.push(req.requiredAction);
+    if (req.confirmationNeeded) requiredParts.push(req.confirmationNeeded);
+  }
+  return requiredParts.every((part) => {
+    const needle = normalizeForContainment(part);
+    return !needle || haystack.includes(needle);
+  });
+}
+
 function isGroundedPauseReason(reason: string | undefined): boolean {
   if (!reason) return false;
   return (
@@ -1323,6 +1350,7 @@ export function extractTerminalAssistantMetadata(
         }
       }
     }
+    const fullText = textParts.join("\n").trim() || undefined;
     const preview = textParts.join(" ").slice(0, 200) || undefined;
     return {
       provider: typeof msg.provider === "string" ? msg.provider : undefined,
@@ -1336,6 +1364,7 @@ export function extractTerminalAssistantMetadata(
       hasToolCalls: toolCallCount > 0,
       textPhases,
       textPreview: preview,
+      fullText,
     };
   }
   return undefined;
@@ -1514,7 +1543,14 @@ function buildContinuationPrompt(
   if (terminalAssistant?.endTurn === false) {
     lines.push("Diagnostic note: the previous model turn reported endTurn=false.");
   }
-  if (repairReason === "unapplied_user_decision") {
+  if (repairReason === "undisplayed_text_fallback_request" && state.pendingRequest) {
+    lines.push(
+      "Present the already-pending request below directly in your final response to the user (including why input is needed, the concrete question, and all relevant choices or required action). " +
+        "Do NOT call `system2_request_user_input` again, do NOT create a duplicate request, and do NOT ask the user to repeat an answer.",
+    );
+    lines.push("");
+    lines.push(formatUserInputTextFallback(state.pendingRequest, "text"));
+  } else if (repairReason === "unapplied_user_decision") {
     lines.push(
       "Do NOT re-ask the same question via `system2_request_user_input`. Apply the user's recorded answer to the affected task(s) via `system2_workflow_state`: " +
         "clear blockers and continue only if the answer actually resolved the dependency; otherwise keep the task blocked, defer/skip it with `recorded_decision` provenance, or update scope according to the user's answer.",
@@ -1666,6 +1702,13 @@ export function evaluateContinuationBoundary(input: BoundaryEvaluationInput): Co
   }
 
   const unappliedDecisions = getUnappliedRecordedDecisions(state);
+  const needsTextFallbackPresentation =
+    state.pendingRequest?.delivery === "text_fallback" &&
+    state.pendingRequest?.status === "pending" &&
+    !terminalTextPresentsPendingRequest(
+      terminalAssistant.fullText ?? terminalAssistant.textPreview,
+      state.pendingRequest,
+    );
   let repairReason: string | undefined;
   let repairNote: string | undefined;
   let restoreToExecuting = false;
@@ -1700,7 +1743,14 @@ export function evaluateContinuationBoundary(input: BoundaryEvaluationInput): Co
         `Workflow status 'awaiting_decision' contradicts remaining independent authorized runnable work (${runnableTaskIds.join(", ")}); ` +
         "keep blockers scoped to affected tasks and finish independent authorized work first. Restored to 'executing'.";
     } else if (hasConcreteOutstandingDecision(state)) {
-      return settle("awaiting_user_decision");
+      if (needsTextFallbackPresentation) {
+        repairReason = "undisplayed_text_fallback_request";
+        repairNote =
+          "The pending text-fallback user request was returned only in a tool result, and your final response omitted its actionable details. " +
+          "In print/text mode, Pi outputs only your final assistant message.";
+      } else {
+        return settle("awaiting_user_decision");
+      }
     } else if (analysis.unfinishedAuthorizedTasks.length > 0 || missingTaskBookkeeping) {
       restoreToExecuting = Boolean(state.authorization);
       repairReason = "undelivered_user_decision_request";
@@ -1726,6 +1776,11 @@ export function evaluateContinuationBoundary(input: BoundaryEvaluationInput): Co
       repairReason = "missing_workflow_bookkeeping";
       repairNote =
         `Active System2 workflow '${state.objective || state.objectiveId}' performed implementation edits without recording authorization provenance and tasks in \`system2_workflow_state\`.`;
+    } else if (needsTextFallbackPresentation) {
+      repairReason = "undisplayed_text_fallback_request";
+      repairNote =
+        "The pending text-fallback approval/input request was returned only in a tool result, and your final response omitted its actionable details. " +
+        "In print/text mode, Pi outputs only your final assistant message.";
     } else {
       return settle("awaiting_gate_approval");
     }
@@ -1756,15 +1811,23 @@ export function evaluateContinuationBoundary(input: BoundaryEvaluationInput): Co
     } else if (runnableTaskIds.length === 0) {
       if (analysis.allRemainingBlockedOnDecision) {
         if (hasConcreteOutstandingDecision(state)) {
-          const waiting = cloneWorkflowState(state);
-          waiting.status = "awaiting_decision";
-          waiting.updatedAt = nowIso;
-          return settle("all_remaining_tasks_blocked_on_decision", waiting, true);
+          if (needsTextFallbackPresentation) {
+            repairReason = "undisplayed_text_fallback_request";
+            repairNote =
+              "The pending text-fallback user request was returned only in a tool result, and your final response omitted its actionable details. " +
+              "In print/text mode, Pi outputs only your final assistant message.";
+          } else {
+            const waiting = cloneWorkflowState(state);
+            waiting.status = "awaiting_decision";
+            waiting.updatedAt = nowIso;
+            return settle("all_remaining_tasks_blocked_on_decision", waiting, true);
+          }
+        } else {
+          repairReason = "undelivered_user_decision_request";
+          repairNote =
+            `All remaining authorized tasks (${analysis.blockedTasks.map((t) => t.id).join(", ")}) are blocked on a user decision, ` +
+            "but no actionable user-input request has been delivered yet via `system2_request_user_input`.";
         }
-        repairReason = "undelivered_user_decision_request";
-        repairNote =
-          `All remaining authorized tasks (${analysis.blockedTasks.map((t) => t.id).join(", ")}) are blocked on a user decision, ` +
-          "but no actionable user-input request has been delivered yet via `system2_request_user_input`.";
       } else if (analysis.unfinishedAuthorizedTasks.length === 0) {
         const ready = cloneWorkflowState(state);
         ready.status = "ready_for_gate5";

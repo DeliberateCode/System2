@@ -996,8 +996,21 @@ async function createTestSession(options = {}) {
             },
           ],
         },
-        // Turn 8: Now that an actionable request has been delivered, workflow settles cleanly into awaiting_decision!
+        // Turn 8: Vague response omitting the fallback question/options -> triggers undisplayed_text_fallback_request repair!
         { stopReason: "stop", content: [{ type: "text", text: "Waiting for your host selection for TASK-010." }] },
+        // Turn 9 (auto-continued to present the already-pending request in final assistant output!):
+        {
+          stopReason: "stop",
+          content: [
+            {
+              type: "text",
+              text:
+                "No candidate non-production host is configured. Which host should we evaluate for TASK-010?\n" +
+                "1. Nominate a non-production host — Inspect that host before running tests.\n" +
+                "2. Defer TASK-010 — Leave TASK-010 deferred and finish this wave.",
+            },
+          ],
+        },
       ],
       contexts,
     );
@@ -1005,8 +1018,8 @@ async function createTestSession(options = {}) {
     await session.prompt("/system2 Complete wave I (TASK-010 and TASK-011)");
     assert.equal(
       contexts.length,
-      8,
-      `Expected 8 turns (bookkeeping repair + independent continuation + undelivered-question repair + delivered wait), got ${contexts.length}`,
+      9,
+      `Expected 9 turns (bookkeeping repair + independent continuation + undelivered-question repair + visible fallback repair), got ${contexts.length}`,
     );
 
     const branchI = session.sessionManager.getBranch();
@@ -1017,6 +1030,13 @@ async function createTestSession(options = {}) {
         e.details?.reason === "undelivered_user_decision_request",
     );
     assert.ok(undeliveredContinuation, "Stopping on a decision-blocked task without delivering a request must trigger repair");
+
+    const lastMsgI = session.state.messages[session.state.messages.length - 1];
+    assert.equal(lastMsgI.role, "assistant", "Pi print mode prints the final assistant message");
+    const printedTextI = lastMsgI.content.filter((p) => p.type === "text").map((p) => p.text).join("\n");
+    assert.match(printedTextI, /Which host should we evaluate for TASK-010\?/);
+    assert.match(printedTextI, /Nominate a non-production host/);
+    assert.match(printedTextI, /Defer TASK-010/);
 
     const diag = (await callTool(session, "system2_runtime_diagnostics", {})).result;
     assert.equal(diag.details.workflow.status, "awaiting_decision");
@@ -1476,13 +1496,45 @@ async function createTestSession(options = {}) {
             },
           ],
         },
+        // Turn 3 (regression trigger): Vague response omitting the fallback question & options ->
+        // runtime MUST NOT settle yet; it injects undisplayed_text_fallback_request repair!
         { stopReason: "stop", content: [{ type: "text", text: "Waiting for your environment choice." }] },
+        // Turn 4 (auto-continued to present the already-pending request without re-calling system2_request_user_input):
+        {
+          stopReason: "stop",
+          content: [
+            {
+              type: "text",
+              text:
+                "No host configured. Which environment applies?\n" +
+                "1. Non-production host — Inspect candidate host.\n" +
+                "2. Development Mac — Explain local isolation options.",
+            },
+          ],
+        },
       ],
       printContexts,
     );
     await printSession.prompt("/system2 Non-interactive fallback check");
     assert.equal(fallbackDialogCalled, false, "Non-interactive print mode must not open blocking dialog UI");
-    assert.equal(printContexts.length, 3, "Unanswered textual fallback must keep TASK-010/011 blocked and settle cleanly");
+    assert.equal(
+      printContexts.length,
+      4,
+      "Vague final response after text_fallback must trigger presentation repair before settling",
+    );
+
+    // Validate the ACTUAL output Pi's print/text mode prints (state.messages.at(-1), role === "assistant").
+    const lastPrintedMsg = printSession.state.messages[printSession.state.messages.length - 1];
+    assert.equal(lastPrintedMsg.role, "assistant", "Pi print/text mode outputs the final assistant message");
+    const actualPrintedOutput = lastPrintedMsg.content
+      .filter((p) => p.type === "text")
+      .map((p) => p.text)
+      .join("\n");
+    assert.match(actualPrintedOutput, /No host configured\./);
+    assert.match(actualPrintedOutput, /Which environment applies\?/);
+    assert.match(actualPrintedOutput, /Non-production host/);
+    assert.match(actualPrintedOutput, /Development Mac/);
+
     const printDiag = (await callTool(printSession, "system2_runtime_diagnostics", {})).result;
     assert.equal(printDiag.details.workflow.status, "awaiting_decision");
     assert.equal(printDiag.details.workflow.pendingRequest.delivery, "text_fallback");
@@ -1491,13 +1543,22 @@ async function createTestSession(options = {}) {
     assert.deepEqual(printDiag.details.workflow.blockedTaskIds, ["TASK-010", "TASK-011"]);
 
     const branch = printSession.sessionManager.getBranch();
-    const askResult = branch.find(
+    const askResults = branch.filter(
       (e) => e.type === "message" && e.message?.role === "toolResult" && e.message?.toolName === "system2_request_user_input",
     );
-    assert.ok(askResult, "Expected toolResult for system2_request_user_input");
-    const askText = askResult.message.content.map((p) => p.text ?? "").join("\n");
+    assert.equal(askResults.length, 1, "Presentation repair must not create a duplicate system2_request_user_input call");
+    const askText = askResults[0].message.content.map((p) => p.text ?? "").join("\n");
     assert.match(askText, /no dialog was displayed/);
     assert.match(askText, /Which environment applies\?/);
+
+    const presentationRepair = branch.find(
+      (e) =>
+        e.type === "custom_message" &&
+        e.customType === "system2-continuation" &&
+        e.details?.reason === "undisplayed_text_fallback_request",
+    );
+    assert.ok(presentationRepair, "Expected undisplayed_text_fallback_request continuation entry");
+    assert.match(presentationRepair.content, /Do NOT call `system2_request_user_input` again/);
   } finally {
     printSession.dispose();
   }
