@@ -68,6 +68,8 @@ export interface RecordedDecision {
   gateNumber?: number;
   recordedAt: string;
   delivery: "interactive_ui" | "text_fallback";
+  /** False until the lead applies this recorded answer via system2_workflow_state. */
+  applied?: boolean;
 }
 
 export interface AuthorizationProvenance {
@@ -630,6 +632,23 @@ export function analyzeTaskGraph(state: WorkflowState): TaskGraphAnalysis {
     }
   }
 
+  const pendingRequestAffectedIds = new Set(
+    state.pendingRequest &&
+      (state.pendingRequest.status === "pending" ||
+        state.pendingRequest.status === "cancelled" ||
+        state.pendingRequest.status === "timed_out")
+      ? state.pendingRequest.affectedTaskIds
+      : [],
+  );
+  const unappliedDecisionAffectedIds = new Set<string>();
+  for (const decision of state.recordedDecisions ?? []) {
+    if (decision.applied === false) {
+      for (const id of decision.affectedTaskIds) {
+        unappliedDecisionAffectedIds.add(id);
+      }
+    }
+  }
+
   const blockedCache = new Map<string, { blocked: boolean; requiresDecision: boolean }>();
   const visiting = new Set<string>();
 
@@ -645,10 +664,12 @@ export function analyzeTaskGraph(state: WorkflowState): TaskGraphAnalysis {
       visiting.delete(taskId);
       return { blocked: false, requiresDecision: false };
     }
-    if (task.status === "blocked") {
+    const blockedByPendingRequest = pendingRequestAffectedIds.has(taskId);
+    const blockedByUnappliedDecision = unappliedDecisionAffectedIds.has(taskId);
+    if (task.status === "blocked" || blockedByPendingRequest || blockedByUnappliedDecision) {
       const result = {
         blocked: true,
-        requiresDecision: Boolean(task.blocker?.requiresUserDecision),
+        requiresDecision: Boolean(task.blocker?.requiresUserDecision) || blockedByPendingRequest,
       };
       blockedCache.set(taskId, result);
       visiting.delete(taskId);
@@ -687,7 +708,11 @@ export function analyzeTaskGraph(state: WorkflowState): TaskGraphAnalysis {
     if (task.status === "done") {
       if (task.verificationStatus === "pending" || task.verificationStatus === "failed") {
         unfinishedAuthorizedTasks.push(task);
-        if (task.blocker) {
+        if (
+          task.blocker ||
+          pendingRequestAffectedIds.has(task.id) ||
+          unappliedDecisionAffectedIds.has(task.id)
+        ) {
           blockedTasks.push(task);
         } else {
           verificationPendingTasks.push(task);
@@ -723,7 +748,7 @@ export function analyzeTaskGraph(state: WorkflowState): TaskGraphAnalysis {
     runnableTasks.length === 0 &&
     verificationPendingTasks.length === 0 &&
     unfinishedAuthorizedTasks.every((task) => {
-      if (task.blocker?.requiresUserDecision) return true;
+      if (task.blocker?.requiresUserDecision || pendingRequestAffectedIds.has(task.id)) return true;
       return evaluateBlockStatus(task.id).requiresDecision;
     });
 
@@ -741,16 +766,17 @@ export function analyzeTaskGraph(state: WorkflowState): TaskGraphAnalysis {
 
 export function hasConcreteOutstandingDecision(
   state: WorkflowState,
-  analysis: TaskGraphAnalysis = analyzeTaskGraph(state),
+  _analysis?: TaskGraphAnalysis,
 ): boolean {
-  if (state.pendingRequest && state.pendingRequest.question.trim()) {
-    return true;
-  }
-  return analysis.unfinishedAuthorizedTasks.some(
-    (task) =>
-      Boolean(task.blocker?.requiresUserDecision) &&
-      Boolean(task.blocker?.question?.trim() || task.blocker?.reason?.trim()),
+  return Boolean(
+    state.pendingRequest &&
+      state.pendingRequest.question.trim() &&
+      (state.pendingRequest.delivery === "interactive_ui" || state.pendingRequest.delivery === "text_fallback"),
   );
+}
+
+export function getUnappliedRecordedDecisions(state: WorkflowState): RecordedDecision[] {
+  return (state.recordedDecisions ?? []).filter((d) => d.applied === false);
 }
 
 function isGroundedPauseReason(reason: string | undefined): boolean {
@@ -831,12 +857,21 @@ export function computeMaterialProgressFingerprint(
     })
     .sort()
     .join("|");
-  return [
+  const parts = [
     `obj:${state.objectiveId}`,
     `tasks:${taskPart}`,
     `specialists:${toolSignals.completedSpecialistCalls}`,
     `actions:${toolSignals.successfulActionToolCalls}`,
-  ].join(";");
+  ];
+  if (state.pendingRequest) {
+    parts.push(`pending:${state.pendingRequest.id}=${state.pendingRequest.status}/${state.pendingRequest.delivery}`);
+  }
+  if (state.recordedDecisions && state.recordedDecisions.length > 0) {
+    parts.push(
+      `decisions:${state.recordedDecisions.map((d) => `${d.id}=${d.applied === false ? "unapplied" : "applied"}`).join(",")}`,
+    );
+  }
+  return parts.join(";");
 }
 
 function findLatestBranchIndices(branchEntries: readonly BranchEntryLike[]): {
@@ -1028,6 +1063,33 @@ export function applyWorkflowPatch(
 
   if (patch.pendingRequest === null) {
     next.pendingRequest = undefined;
+  } else if (next.pendingRequest && patch.status === "executing") {
+    const userMsgs = collectActiveBranchUserMessages(branchEntries);
+    const latestUserId = userMsgs.length > 0 ? userMsgs[userMsgs.length - 1].id : undefined;
+    if (latestUserId && latestUserId !== next.pendingRequest.lastUserMessageId) {
+      next.pendingRequest = undefined;
+      if (next.pauseReason === "user_input_cancelled") {
+        next.pauseReason = undefined;
+      }
+    }
+  }
+
+  // Mark unapplied recorded user decisions as applied when the lead updates their affected scope or cites their provenance.
+  if (next.recordedDecisions && next.recordedDecisions.length > 0) {
+    const patchedTaskIds = new Set((patch.tasks ?? []).map((item) => item.id.trim()).filter(Boolean));
+    const authRef =
+      patch.authorization?.source === "recorded_decision" ? patch.authorization.reference.trim() : undefined;
+    for (const decision of next.recordedDecisions) {
+      if (decision.applied !== false) continue;
+      const citedByAuth = authRef === `${RECORDED_DECISION_REF_PREFIX}${decision.id}`;
+      const touchedAffectedTask = decision.affectedTaskIds.some((id) => patchedTaskIds.has(id));
+      const unscopedPatchApplied =
+        decision.affectedTaskIds.length === 0 &&
+        (patch.tasks !== undefined || patch.authorization !== undefined || patch.status !== undefined);
+      if (citedByAuth || touchedAffectedTask || unscopedPatchApplied) {
+        decision.applied = true;
+      }
+    }
   }
 
   if (patch.pauseReason !== undefined) {
@@ -1175,11 +1237,11 @@ export function applyWorkflowPatch(
         error: `Cannot set status to 'awaiting_decision' while independent authorized runnable work remains (${nextRunnableIds.join(", ")}). Record scoped blockers on the affected tasks and finish independent authorized work first.`,
       };
     }
-    if (!hasConcreteOutstandingDecision(next, nextAnalysis)) {
+    if (!hasConcreteOutstandingDecision(next)) {
       return {
         ok: false,
         error:
-          "Cannot set status to 'awaiting_decision' without a concrete outstanding user request (use system2_request_user_input or record a blocked task with requiresUserDecision=true and a concrete question/reason).",
+          "Cannot set status to 'awaiting_decision' without an actually delivered user-input request; call system2_request_user_input to present the question (via interactive UI or textual fallback) before waiting.",
       };
     }
   }
@@ -1215,16 +1277,9 @@ export function applyWorkflowPatch(
     if (next.pauseReason === "user_input_cancelled" && !next.pendingRequest) {
       next.pauseReason = undefined;
     }
-    if (next.pendingRequest) {
-      const userMsgs = collectActiveBranchUserMessages(branchEntries);
-      const latestUserId = userMsgs.length > 0 ? userMsgs[userMsgs.length - 1].id : undefined;
-      if (latestUserId && latestUserId !== next.pendingRequest.lastUserMessageId) {
-        next.pendingRequest = undefined;
-        if (next.pauseReason === "user_input_cancelled") {
-          next.pauseReason = undefined;
-        }
-      }
-    }
+  }
+  if (next.status === "completed" || next.status === "ready_for_gate5") {
+    next.pendingRequest = undefined;
   }
 
   next.updatedAt = nowIso;
@@ -1406,11 +1461,20 @@ function buildContinuationPrompt(
   terminalAssistant: TerminalAssistantMetadata | undefined,
   interventionNumber: number,
   repairNote?: string,
+  repairReason?: string,
 ): string {
   const verificationIds = analysis.verificationPendingTasks.map((t) => t.id);
   const runnableIds = analysis.runnableTasks.map((t) => t.id);
+  const pendingAffected = new Set(state.pendingRequest?.affectedTaskIds ?? []);
   const blockedSummary = analysis.blockedTasks
-    .map((t) => `${t.id} (${t.blocker?.reason ?? "blocked by dependency"})`)
+    .map((t) => {
+      const reason =
+        t.blocker?.reason ??
+        (pendingAffected.has(t.id) && state.pendingRequest
+          ? `awaiting user input: ${state.pendingRequest.question}`
+          : "blocked by dependency");
+      return `${t.id} (${reason})`;
+    })
     .join("; ");
   const lines = [
     `[System2 continuation check ${interventionNumber}/${state.budget.maxTotalInterventions}]`,
@@ -1450,7 +1514,16 @@ function buildContinuationPrompt(
   if (terminalAssistant?.endTurn === false) {
     lines.push("Diagnostic note: the previous model turn reported endTurn=false.");
   }
-  if (repairNote) {
+  if (repairReason === "unapplied_user_decision") {
+    lines.push(
+      "Do NOT re-ask the same question via `system2_request_user_input`. Apply the user's recorded answer to the affected task(s) via `system2_workflow_state`: " +
+        "clear blockers and continue only if the answer actually resolved the dependency; otherwise keep the task blocked, defer/skip it with `recorded_decision` provenance, or update scope according to the user's answer.",
+    );
+  } else if (repairReason === "undelivered_user_decision_request") {
+    lines.push(
+      "Call `system2_request_user_input` now with `blockedScope`, `whyBlocked`, `context`, `question`, and meaningful `options`/consequences (or `requiredAction` and `confirmationNeeded`) so the user receives an actionable prompt (interactive UI or truthful textual fallback) before waiting.",
+    );
+  } else if (repairNote) {
     lines.push(
       "Reconcile `system2_workflow_state` from available evidence (current request, spec artifacts, valid existing approvals, diff, and task dependencies) without turning missing bookkeeping into a redundant approval request. " +
         "If real scope or authority genuinely cannot be established, use `system2_request_user_input` to present that specific uncertainty. Otherwise continue with the next authorized runnable action.",
@@ -1592,11 +1665,22 @@ export function evaluateContinuationBoundary(input: BoundaryEvaluationInput): Co
     return settle("explicit_stop_boundary_reached", paused, true);
   }
 
+  const unappliedDecisions = getUnappliedRecordedDecisions(state);
   let repairReason: string | undefined;
   let repairNote: string | undefined;
   let restoreToExecuting = false;
 
-  if (state.status === "paused") {
+  if (
+    unappliedDecisions.length > 0 &&
+    !(state.status === "paused" && isGroundedPauseReason(state.pauseReason))
+  ) {
+    const latestDecision = unappliedDecisions[unappliedDecisions.length - 1];
+    restoreToExecuting = Boolean(state.authorization);
+    repairReason = "unapplied_user_decision";
+    repairNote =
+      `Recorded user answer (${RECORDED_DECISION_REF_PREFIX}${latestDecision.id}: "${latestDecision.answer}") ` +
+      `for scope '${latestDecision.blockedScope}' has not been applied to \`system2_workflow_state\` yet.`;
+  } else if (state.status === "paused") {
     if (isGroundedPauseReason(state.pauseReason) || !state.authorization || (runnableTaskIds.length === 0 && !missingTaskBookkeeping)) {
       return settle("workflow_paused");
     }
@@ -1615,14 +1699,14 @@ export function evaluateContinuationBoundary(input: BoundaryEvaluationInput): Co
       repairNote =
         `Workflow status 'awaiting_decision' contradicts remaining independent authorized runnable work (${runnableTaskIds.join(", ")}); ` +
         "keep blockers scoped to affected tasks and finish independent authorized work first. Restored to 'executing'.";
-    } else if (hasConcreteOutstandingDecision(state, analysis)) {
+    } else if (hasConcreteOutstandingDecision(state)) {
       return settle("awaiting_user_decision");
     } else if (analysis.unfinishedAuthorizedTasks.length > 0 || missingTaskBookkeeping) {
-      restoreToExecuting = true;
-      repairReason = "inconsistent_status_repaired";
+      restoreToExecuting = Boolean(state.authorization);
+      repairReason = "undelivered_user_decision_request";
       repairNote =
-        "Workflow status 'awaiting_decision' lacks a concrete outstanding user request while authorized work remains unfinished. " +
-        "Either record the concrete blocked request via `system2_request_user_input` or continue authorized work.";
+        "Workflow status 'awaiting_decision' has no delivered user-input request while authorized work remains unfinished. " +
+        "A task blocker note alone does not deliver the question to the user.";
     } else {
       return settle("awaiting_user_decision");
     }
@@ -1671,18 +1755,24 @@ export function evaluateContinuationBoundary(input: BoundaryEvaluationInput): Co
         `Active System2 workflow '${state.objective || state.objectiveId}' is executing with recorded authorization but is missing task bookkeeping in \`system2_workflow_state\`.`;
     } else if (runnableTaskIds.length === 0) {
       if (analysis.allRemainingBlockedOnDecision) {
-        const waiting = cloneWorkflowState(state);
-        waiting.status = "awaiting_decision";
-        waiting.updatedAt = nowIso;
-        return settle("all_remaining_tasks_blocked_on_decision", waiting, true);
-      }
-      if (analysis.unfinishedAuthorizedTasks.length === 0) {
+        if (hasConcreteOutstandingDecision(state)) {
+          const waiting = cloneWorkflowState(state);
+          waiting.status = "awaiting_decision";
+          waiting.updatedAt = nowIso;
+          return settle("all_remaining_tasks_blocked_on_decision", waiting, true);
+        }
+        repairReason = "undelivered_user_decision_request";
+        repairNote =
+          `All remaining authorized tasks (${analysis.blockedTasks.map((t) => t.id).join(", ")}) are blocked on a user decision, ` +
+          "but no actionable user-input request has been delivered yet via `system2_request_user_input`.";
+      } else if (analysis.unfinishedAuthorizedTasks.length === 0) {
         const ready = cloneWorkflowState(state);
         ready.status = "ready_for_gate5";
         ready.updatedAt = nowIso;
         return settle("authorized_scope_complete", ready, true);
+      } else {
+        return settle("all_remaining_tasks_blocked");
       }
-      return settle("all_remaining_tasks_blocked");
     }
   }
 
@@ -1758,6 +1848,7 @@ export function evaluateContinuationBoundary(input: BoundaryEvaluationInput): Co
       terminalAssistant,
       nextState.budget.totalInterventions,
       repairNote,
+      repairReason,
     ),
   };
 }
@@ -2213,7 +2304,7 @@ export function applyUserInputAnswer(
   state: WorkflowState;
   decision: RecordedDecision;
   decisionReference: string;
-  unblockedTaskIds: string[];
+  affectedTaskIds: string[];
 } {
   const next = cloneWorkflowState(prev);
   const decision: RecordedDecision = {
@@ -2230,6 +2321,7 @@ export function applyUserInputAnswer(
     gateNumber: req.gateNumber,
     recordedAt: nowIso,
     delivery: req.delivery,
+    applied: false,
   };
 
   next.recordedDecisions = [...(next.recordedDecisions ?? []), decision];
@@ -2238,24 +2330,9 @@ export function applyUserInputAnswer(
     next.pauseReason = undefined;
   }
 
-  const affectedSet = new Set(req.affectedTaskIds);
-  const unblockedTaskIds: string[] = [];
-  for (const task of next.tasks) {
-    if (!affectedSet.has(task.id)) continue;
-    let changed = false;
-    if (task.blocker) {
-      task.blocker = undefined;
-      changed = true;
-    }
-    if (task.status === "blocked") {
-      task.status = "pending";
-      changed = true;
-    }
-    if (changed) {
-      unblockedTaskIds.push(task.id);
-    }
-  }
-
+  // Do NOT unconditionally clear blockers or mark tasks runnable here:
+  // the user's answer may defer, refuse, or leave the dependency unresolved.
+  // The lead must apply the appropriate scoped disposition via system2_workflow_state.
   if (next.authorization && (next.status === "awaiting_decision" || next.status === "executing")) {
     next.status = "executing";
   }
@@ -2265,7 +2342,7 @@ export function applyUserInputAnswer(
     state: next,
     decision,
     decisionReference: `${RECORDED_DECISION_REF_PREFIX}${decision.id}`,
-    unblockedTaskIds,
+    affectedTaskIds: [...req.affectedTaskIds],
   };
 }
 

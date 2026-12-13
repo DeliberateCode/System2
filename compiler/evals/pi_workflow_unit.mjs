@@ -147,7 +147,7 @@ function evalBoundary(state, overrides = {}) {
   assert.match(decision.continuationPrompt, /TASK-012/);
 }
 
-// 4. Every remaining task requires a genuinely missing decision -> settles to awaiting_decision.
+// 4. Every remaining task requires a genuinely missing decision -> requires delivered request before settling to awaiting_decision.
 {
   const state = makeAuthorizedExecutingState([
     { id: "TASK-009", status: "done", verificationStatus: "passed", authorized: true },
@@ -163,9 +163,36 @@ function evalBoundary(state, overrides = {}) {
     },
     { id: "TASK-011", status: "pending", dependsOn: ["TASK-010"], authorized: true },
   ]);
-  const decision = evalBoundary(state);
+  // Without an actually delivered request (blocker metadata alone), guard triggers bounded repair to call system2_request_user_input.
+  const undelivered = evalBoundary(state);
+  assert.equal(undelivered.decision, "continue");
+  assert.equal(undelivered.reason, "undelivered_user_decision_request");
+  assert.match(undelivered.continuationPrompt, /system2_request_user_input/);
+
+  // Once the lead delivers an actionable request (e.g. text_fallback), workflow settles cleanly to awaiting_decision.
+  const prepared = prepareUserInputRequest(
+    state,
+    {
+      kind: "choice",
+      blockedScope: "Retention policy for TASK-010 and dependent TASK-011",
+      whyBlocked: "Retention duration is a product policy choice not specified in specs.",
+      context: "Failed jobs must be pruned automatically.",
+      question: "Should failed jobs be retained for 7 or 30 days?",
+      options: [
+        { label: "7 days", consequence: "Lower storage use." },
+        { label: "30 days", consequence: "Longer debugging window." },
+      ],
+      affectedTaskIds: ["TASK-010"],
+    },
+    BASE_BRANCH,
+    NOW,
+    "text_fallback",
+  );
+  assert.equal(prepared.ok, true);
+  const deliveredState = applyUserInputTextFallback(state, prepared.request, NOW);
+  const decision = evalBoundary(deliveredState);
   assert.equal(decision.decision, "settle");
-  assert.equal(decision.reason, "all_remaining_tasks_blocked_on_decision");
+  assert.equal(decision.reason, "awaiting_user_decision");
   assert.equal(decision.nextState.status, "awaiting_decision");
   assert.deepEqual(decision.diagnostic.runnableTaskIds, []);
   assert.deepEqual(decision.diagnostic.blockedTaskIds, ["TASK-010", "TASK-011"]);
@@ -217,7 +244,8 @@ function evalBoundary(state, overrides = {}) {
   assert.equal(first.decision, "continue");
   assert.deepEqual(first.diagnostic.runnableTaskIds, ["TASK-011"]);
 
-  // Once unaffected work finishes, workflow settles to await decision on TASK-010.
+  // Once unaffected work finishes, stopping without delivering the request triggers bounded repair;
+  // once delivered via system2_request_user_input, workflow settles to await decision on TASK-010.
   const afterUnaffected = applyWorkflowPatch(
     first.nextState,
     { tasks: [{ id: "TASK-011", status: "done", verificationStatus: "passed" }] },
@@ -225,9 +253,32 @@ function evalBoundary(state, overrides = {}) {
     NOW,
   );
   assert.equal(afterUnaffected.ok, true);
-  const second = evalBoundary(afterUnaffected.state);
+  const beforeDelivery = evalBoundary(afterUnaffected.state);
+  assert.equal(beforeDelivery.decision, "continue");
+  assert.equal(beforeDelivery.reason, "undelivered_user_decision_request");
+
+  const scopeReq = prepareUserInputRequest(
+    afterUnaffected.state,
+    {
+      kind: "choice",
+      blockedScope: "Write-lease expansion for TASK-010",
+      whyBlocked: "src/auth/session.ts is outside the approved write lease.",
+      context: "TASK-010 needs a session helper update.",
+      question: "Approve expanding write lease to src/auth/session.ts for TASK-010?",
+      options: [
+        { label: "Approve expansion", consequence: "Allow editing src/auth/session.ts for TASK-010 only." },
+        { label: "Defer TASK-010", consequence: "Skip TASK-010 for now." },
+      ],
+      affectedTaskIds: ["TASK-010"],
+    },
+    BASE_BRANCH,
+    NOW,
+    "text_fallback",
+  );
+  assert.equal(scopeReq.ok, true);
+  const second = evalBoundary(applyUserInputTextFallback(afterUnaffected.state, scopeReq.request, NOW));
   assert.equal(second.decision, "settle");
-  assert.equal(second.reason, "all_remaining_tasks_blocked_on_decision");
+  assert.equal(second.reason, "awaiting_user_decision");
   assert.equal(second.nextState.status, "awaiting_decision");
 }
 
@@ -1238,19 +1289,86 @@ function evalBoundary(state, overrides = {}) {
   );
   assert.equal(badDecisionRef.ok, false);
 
-  // Real answer records decision provenance, unblocks ONLY affected TASK-010, leaves BACKLOG-999 unauthorized, and resumes executing.
-  const answered = applyUserInputAnswer(
+  // Refusal / deferral / unresolved free-text answer does NOT automatically unblock TASK-010 or make it runnable!
+  const refusedAnswer = applyUserInputAnswer(
     onlyBlocked.state,
+    prepared.request,
+    { answer: "I cannot access that host; defer TASK-010.", wasCustomAnswer: true },
+    NOW,
+  );
+  assert.equal(refusedAnswer.state.pendingRequest, undefined);
+  assert.deepEqual(refusedAnswer.affectedTaskIds, ["TASK-010"]);
+  assert.equal(refusedAnswer.decision.applied, false);
+  assert.equal(refusedAnswer.state.tasks.find((t) => t.id === "TASK-010").status, "blocked");
+  assert.deepEqual(analyzeTaskGraph(refusedAnswer.state).runnableTasks, []);
+  // If lead stops before applying the recorded answer, bounded repair directs applying it (NOT re-asking!).
+  const unappliedRepair = evalBoundary(refusedAnswer.state);
+  assert.equal(unappliedRepair.decision, "continue");
+  assert.equal(unappliedRepair.reason, "unapplied_user_decision");
+  assert.match(unappliedRepair.continuationPrompt, /Do NOT re-ask the same question/);
+  // Applying deferral with recorded_decision provenance marks decision applied and settles cleanly without executing TASK-010.
+  const deferredApplied = applyWorkflowPatch(
+    refusedAnswer.state,
+    {
+      authorization: {
+        source: "recorded_decision",
+        reference: refusedAnswer.decisionReference,
+        summary: "User deferred TASK-010 because host is inaccessible",
+        authorizedTasks: ["TASK-010", "TASK-011"],
+      },
+      tasks: [{ id: "TASK-010", status: "deferred", blocker: null }],
+    },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(deferredApplied.ok, true);
+  assert.equal(deferredApplied.state.recordedDecisions[0].applied, true);
+  assert.equal(evalBoundary(deferredApplied.state).decision, "settle");
+  assert.equal(evalBoundary(deferredApplied.state).reason, "authorized_scope_complete");
+
+  // Real resolving answer records decision provenance without auto-unblocking; once lead clears the scoped blocker,
+  // TASK-010 becomes runnable and continues automatically without another question or approval (and unrelated blockers remain intact).
+  const withUnrelatedBlocker = makeAuthorizedExecutingState([
+    {
+      id: "TASK-010",
+      status: "blocked",
+      authorized: true,
+      blocker: { reason: "Needs non-production host choice", requiresUserDecision: true },
+    },
+    {
+      id: "TASK-012",
+      status: "blocked",
+      authorized: true,
+      blocker: { reason: "Unrelated external CI outage", requiresUserDecision: false },
+    },
+    { id: "BACKLOG-999", status: "pending", authorized: false },
+  ]);
+  const answered = applyUserInputAnswer(
+    withUnrelatedBlocker,
     prepared.request,
     { answer: "Use staging-host-2 for read-only evaluation", wasCustomAnswer: true },
     NOW,
   );
   assert.equal(answered.state.status, "executing");
   assert.equal(answered.state.pendingRequest, undefined);
-  assert.deepEqual(answered.unblockedTaskIds, ["TASK-010"]);
-  assert.equal(answered.state.tasks.find((t) => t.id === "TASK-010").status, "pending");
+  assert.equal(answered.state.tasks.find((t) => t.id === "TASK-010").status, "blocked");
+  assert.equal(answered.state.tasks.find((t) => t.id === "TASK-012").blocker?.reason, "Unrelated external CI outage");
   assert.equal(answered.state.tasks.find((t) => t.id === "BACKLOG-999").authorized, false);
   assert.equal(answered.decisionReference, `system2-decision:${prepared.request.id}`);
+
+  const resolvedByLead = applyWorkflowPatch(
+    answered.state,
+    { tasks: [{ id: "TASK-010", status: "pending", blocker: null }] },
+    BASE_BRANCH,
+    NOW,
+  );
+  assert.equal(resolvedByLead.ok, true);
+  assert.equal(resolvedByLead.state.recordedDecisions[0].applied, true);
+  assert.equal(resolvedByLead.state.tasks.find((t) => t.id === "TASK-012").blocker?.reason, "Unrelated external CI outage");
+  const autoContinue = evalBoundary(resolvedByLead.state);
+  assert.equal(autoContinue.decision, "continue");
+  assert.equal(autoContinue.reason, "authorized_runnable_tasks_remaining");
+  assert.deepEqual(autoContinue.diagnostic.runnableTaskIds, ["TASK-010"]);
 
   const validDecisionRef = validateAuthorizationProvenance(
     {
@@ -1265,11 +1383,42 @@ function evalBoundary(state, overrides = {}) {
   );
   assert.equal(validDecisionRef.ok, true);
 
-  // Text fallback exposes clear answerable request without claiming a dialog was shown.
-  const fallbackPrepared = prepareUserInputRequest(onlyBlocked.state, requestParams, BASE_BRANCH, NOW, "text_fallback");
+  // Text fallback for an authorized PENDING (not pre-blocked) task keeps that task AND its dependents blocked while
+  // independent authorized work remains runnable, and settles cleanly when no independent work remains.
+  const pendingWithDependent = makeAuthorizedExecutingState([
+    { id: "TASK-010", status: "pending", authorized: true },
+    { id: "TASK-011", status: "pending", dependsOn: ["TASK-010"], authorized: true },
+    { id: "TASK-012", status: "pending", authorized: true },
+  ]);
+  const immediateTextReq = prepareUserInputRequest(
+    pendingWithDependent,
+    { ...requestParams, immediateConsultation: true },
+    BASE_BRANCH,
+    NOW,
+    "text_fallback",
+  );
+  assert.equal(immediateTextReq.ok, true);
+  const textFallbackMixed = applyUserInputTextFallback(pendingWithDependent, immediateTextReq.request, NOW);
+  const mixedGraph = analyzeTaskGraph(textFallbackMixed);
+  assert.deepEqual(mixedGraph.runnableTasks.map((t) => t.id), ["TASK-012"]);
+  assert.deepEqual(mixedGraph.blockedTasks.map((t) => t.id), ["TASK-010", "TASK-011"]);
+
+  // Without independent work, text fallback for a pending task + dependent settles cleanly as awaiting_user_decision.
+  const pendingOnly = makeAuthorizedExecutingState([
+    { id: "TASK-010", status: "pending", authorized: true },
+    { id: "TASK-011", status: "pending", dependsOn: ["TASK-010"], authorized: true },
+  ]);
+  const fallbackPrepared = prepareUserInputRequest(pendingOnly, requestParams, BASE_BRANCH, NOW, "text_fallback");
   assert.equal(fallbackPrepared.ok, true);
-  const fallbackState = applyUserInputTextFallback(onlyBlocked.state, fallbackPrepared.request, NOW);
+  const fallbackState = applyUserInputTextFallback(pendingOnly, fallbackPrepared.request, NOW);
   assert.equal(fallbackState.pendingRequest?.delivery, "text_fallback");
+  const fallbackGraph = analyzeTaskGraph(fallbackState);
+  assert.deepEqual(fallbackGraph.runnableTasks, []);
+  assert.deepEqual(fallbackGraph.blockedTasks.map((t) => t.id), ["TASK-010", "TASK-011"]);
+  const fallbackSettle = evalBoundary(fallbackState);
+  assert.equal(fallbackSettle.decision, "settle");
+  assert.equal(fallbackSettle.reason, "awaiting_user_decision");
+
   const fallbackText = formatUserInputTextFallback(fallbackPrepared.request, "print");
   assert.match(fallbackText, /no dialog was displayed/);
   assert.match(fallbackText, /Which environment situation applies\?/);

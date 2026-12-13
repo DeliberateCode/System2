@@ -969,17 +969,59 @@ async function createTestSession(options = {}) {
             },
           ],
         },
-        // Turn 6: Now only blocked TASK-010 remains -> settles cleanly to awaiting_decision!
+        // Turn 6: Model stops with a vague status note WITHOUT calling system2_request_user_input ->
+        // guard MUST NOT settle; it triggers undelivered_user_decision_request repair!
         { stopReason: "stop", content: [{ type: "text", text: "Finished TASK-011; now only TASK-010 needs input." }] },
+        // Turn 7 (auto-continued for undelivered decision request!): Lead calls system2_request_user_input
+        // to deliver an actionable textual request before waiting.
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-i-deliver-question",
+              name: "system2_request_user_input",
+              arguments: {
+                kind: "choice",
+                blockedScope: "TASK-010 host selection",
+                whyBlocked: "No candidate non-production host is configured.",
+                context: "TASK-011 is finished; TASK-010 needs a target host before running integration checks.",
+                question: "Which host should we evaluate for TASK-010?",
+                options: [
+                  { label: "Nominate a non-production host", consequence: "Inspect that host before running tests." },
+                  { label: "Defer TASK-010", consequence: "Leave TASK-010 deferred and finish this wave." },
+                ],
+                affectedTaskIds: ["TASK-010"],
+              },
+            },
+          ],
+        },
+        // Turn 8: Now that an actionable request has been delivered, workflow settles cleanly into awaiting_decision!
+        { stopReason: "stop", content: [{ type: "text", text: "Waiting for your host selection for TASK-010." }] },
       ],
       contexts,
     );
 
     await session.prompt("/system2 Complete wave I (TASK-010 and TASK-011)");
-    assert.equal(contexts.length, 6, `Expected 6 turns (bookkeeping repair + independent continuation), got ${contexts.length}`);
+    assert.equal(
+      contexts.length,
+      8,
+      `Expected 8 turns (bookkeeping repair + independent continuation + undelivered-question repair + delivered wait), got ${contexts.length}`,
+    );
+
+    const branchI = session.sessionManager.getBranch();
+    const undeliveredContinuation = branchI.find(
+      (e) =>
+        e.type === "custom_message" &&
+        e.customType === "system2-continuation" &&
+        e.details?.reason === "undelivered_user_decision_request",
+    );
+    assert.ok(undeliveredContinuation, "Stopping on a decision-blocked task without delivering a request must trigger repair");
 
     const diag = (await callTool(session, "system2_runtime_diagnostics", {})).result;
     assert.equal(diag.details.workflow.status, "awaiting_decision");
+    assert.equal(diag.details.workflow.pendingRequest.delivery, "text_fallback");
+    assert.equal(diag.details.workflow.pendingRequest.status, "pending");
     assert.deepEqual(diag.details.workflow.runnableTaskIds, []);
     assert.deepEqual(diag.details.workflow.blockedTaskIds, ["TASK-010"]);
 
@@ -1094,9 +1136,27 @@ async function createTestSession(options = {}) {
             { type: "toolCall", id: "tc-j-ask", name: "system2_request_user_input", arguments: reqArgs },
           ],
         },
-        // Turn 4: Stop right after answer -> TASK-002 is now unblocked and executing, so guard auto-continues!
+        // Turn 4: Stop right after receiving the UI answer WITHOUT applying it ->
+        // guard triggers unapplied_user_decision repair (must NOT re-ask the question!).
         { stopReason: "stop", content: [{ type: "text", text: "Recorded your host answer." }] },
-        // Turn 5 (auto-continued!): Complete TASK-002 using recorded_decision provenance without fake user message.
+        // Turn 5 (auto-continued to apply the recorded answer!): Lead clears the scoped blocker on TASK-002
+        // and stops -> TASK-002 is now runnable under existing authorization, so guard continues automatically!
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-j-apply-answer",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                tasks: [{ id: "TASK-002", status: "pending", blocker: null }],
+              },
+            },
+          ],
+        },
+        { stopReason: "stop", content: [{ type: "text", text: "Cleared TASK-002 blocker after your host choice." }] },
+        // Turn 7 (auto-continued for runnable TASK-002!): Complete TASK-002 without another question or approval.
         {
           stopReason: "toolUse",
           content: [
@@ -1118,7 +1178,7 @@ async function createTestSession(options = {}) {
             },
           ],
         },
-        // Turn 6: All authorized work done -> settles cleanly to ready_for_gate5!
+        // Turn 8: All authorized work done -> settles cleanly to ready_for_gate5!
         { stopReason: "stop", content: [{ type: "text", text: "Integration wave complete." }] },
       ],
       contexts,
@@ -1128,8 +1188,12 @@ async function createTestSession(options = {}) {
       .getBranch()
       .filter((e) => e.type === "message" && e.message?.role === "user").length;
     await session.prompt("/system2 Run integration wave");
-    assert.equal(contexts.length, 6, `Expected 6 turns (deferred dialog, answered dialog, auto-continued), got ${contexts.length}`);
-    assert.equal(selectCalls.length, 1, "Dialog must open once (only after TASK-001 finished)");
+    assert.equal(
+      contexts.length,
+      8,
+      `Expected 8 turns (deferred dialog, answered dialog, unapplied-answer repair, scoped unblock + auto-continue), got ${contexts.length}`,
+    );
+    assert.equal(selectCalls.length, 1, "Dialog must open once (only after TASK-001 finished, and not repeat after answer)");
     assert.equal(inputCalls.length, 1, "Other option must follow up with free-text input");
     assert.match(selectCalls[0].title, /Which environment situation applies\?/);
     assert.match(selectCalls[0].title, /Blocked: Integration test execution \(TASK-002\)/);
@@ -1140,13 +1204,128 @@ async function createTestSession(options = {}) {
       .filter((e) => e.type === "message" && e.message?.role === "user").length;
     assert.equal(userCountAfter, userCountBefore + 1, "UI answer must not fabricate a user chat message");
 
+    const branchJ = session.sessionManager.getBranch();
+    const unappliedContinuation = branchJ.find(
+      (e) =>
+        e.type === "custom_message" &&
+        e.customType === "system2-continuation" &&
+        e.details?.reason === "unapplied_user_decision",
+    );
+    assert.ok(unappliedContinuation, "Stopping before applying a recorded UI answer must trigger unapplied_user_decision repair");
+
     const stateGet = (await callTool(session, "system2_workflow_state", { action: "get" })).result;
     assert.equal(stateGet.details.state.status, "ready_for_gate5");
     assert.equal(stateGet.details.state.recordedDecisions.length, 1);
+    assert.equal(stateGet.details.state.recordedDecisions[0].applied, true);
     assert.equal(stateGet.details.state.recordedDecisions[0].answer, "Use staging-host-2 for read-only evaluation");
     assert.equal(stateGet.details.state.tasks.find((t) => t.id === "BACKLOG-999").authorized, false);
   } finally {
     session.dispose();
+  }
+
+  // Refusal / deferral answer does NOT unblock TASK-002; applying the deferral settles cleanly without executing TASK-002.
+  const deferSession = await createTestSession({
+    mode: "tui",
+    uiContext: {
+      select: async (_title, options) => options.find((opt) => opt.startsWith("Defer this task")),
+      input: async () => undefined,
+    },
+  });
+  const deferContexts = [];
+  try {
+    deferSession.agent.streamFunction = makeScriptedStream(
+      [
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-defer-init",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                active: true,
+                objectiveId: "obj-defer-ui",
+                objective: "Test refusal/deferral answer",
+                status: "executing",
+                authorization: {
+                  source: "user_message",
+                  reference: "latest",
+                  summary: "Approved TASK-002",
+                  authorizedTasks: ["TASK-002"],
+                },
+                tasks: [
+                  {
+                    id: "TASK-002",
+                    status: "blocked",
+                    authorized: true,
+                    blocker: { reason: "Needs non-production host", requiresUserDecision: true },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-defer-ask",
+              name: "system2_request_user_input",
+              arguments: {
+                kind: "choice",
+                blockedScope: "Host selection (TASK-002)",
+                whyBlocked: "No host configured.",
+                context: "Integration check requires a non-production host.",
+                question: "How should we handle TASK-002?",
+                options: [
+                  { label: "Use staging-host-1", consequence: "Run integration check on staging-host-1." },
+                  { label: "Defer this task", consequence: "Mark TASK-002 deferred without running it." },
+                ],
+                affectedTaskIds: ["TASK-002"],
+              },
+            },
+          ],
+        },
+        // Lead inspects the tool result (which must NOT have cleared TASK-002's blocker) and applies deferral.
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-defer-apply",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                authorization: {
+                  source: "recorded_decision",
+                  reference: "system2-decision:req-1",
+                  summary: "User chose to defer TASK-002",
+                  authorizedTasks: ["TASK-002"],
+                },
+                tasks: [{ id: "TASK-002", status: "deferred", blocker: null }],
+              },
+            },
+          ],
+        },
+        { stopReason: "stop", content: [{ type: "text", text: "Deferred TASK-002 as requested." }] },
+      ],
+      deferContexts,
+    );
+    await deferSession.prompt("/system2 Test deferral answer");
+    assert.equal(deferContexts.length, 4);
+    const deferBranch = deferSession.sessionManager.getBranch();
+    const deferToolResult = deferBranch.find(
+      (e) => e.type === "message" && e.message?.role === "toolResult" && e.message?.toolName === "system2_request_user_input",
+    );
+    assert.equal(deferToolResult.message.details.requiresLeadApplication, true);
+    assert.equal(deferToolResult.message.details.unblockedTaskIds, undefined);
+    const deferState = (await callTool(deferSession, "system2_workflow_state", { action: "get" })).result;
+    assert.equal(deferState.details.state.status, "ready_for_gate5");
+    assert.equal(deferState.details.state.tasks.find((t) => t.id === "TASK-002").status, "deferred");
+  } finally {
+    deferSession.dispose();
   }
 
   // Cancellation / Escape grants no approval, preserves unanswered request, and refuses immediate re-prompt loop.
@@ -1227,7 +1406,9 @@ async function createTestSession(options = {}) {
     cancelSession.dispose();
   }
 
-  // Non-interactive mode ("print", no dialog UI): returns clear answerable textual fallback without calling select/input.
+  // Non-interactive mode ("print", no dialog UI): textual request for an authorized PENDING (not pre-blocked)
+  // task keeps that task and its dependent blocked while unanswered, settles cleanly without falsely resuming it,
+  // and returns an answerable textual fallback without calling select/input.
   let fallbackDialogCalled = false;
   const printSession = await createTestSession({
     mode: "print",
@@ -1251,11 +1432,38 @@ async function createTestSession(options = {}) {
           content: [
             {
               type: "toolCall",
+              id: "tc-print-init",
+              name: "system2_workflow_state",
+              arguments: {
+                action: "update",
+                active: true,
+                objectiveId: "obj-print-fallback",
+                objective: "Non-interactive pending-task fallback check",
+                status: "executing",
+                authorization: {
+                  source: "user_message",
+                  reference: "latest",
+                  summary: "Approved TASK-010 and dependent TASK-011",
+                  authorizedTasks: ["TASK-010", "TASK-011"],
+                },
+                tasks: [
+                  { id: "TASK-010", status: "pending", authorized: true },
+                  { id: "TASK-011", status: "pending", dependsOn: ["TASK-010"], authorized: true },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "toolCall",
               id: "tc-print-ask",
               name: "system2_request_user_input",
               arguments: {
                 kind: "choice",
-                blockedScope: "Environment selection",
+                blockedScope: "Environment selection for TASK-010",
                 whyBlocked: "No host configured.",
                 context: "Need target environment for integration verification.",
                 question: "Which environment applies?",
@@ -1263,6 +1471,7 @@ async function createTestSession(options = {}) {
                   { label: "Non-production host", consequence: "Inspect candidate host." },
                   { label: "Development Mac", consequence: "Explain local isolation options." },
                 ],
+                affectedTaskIds: ["TASK-010"],
               },
             },
           ],
@@ -1273,10 +1482,13 @@ async function createTestSession(options = {}) {
     );
     await printSession.prompt("/system2 Non-interactive fallback check");
     assert.equal(fallbackDialogCalled, false, "Non-interactive print mode must not open blocking dialog UI");
-    assert.equal(printContexts.length, 2);
+    assert.equal(printContexts.length, 3, "Unanswered textual fallback must keep TASK-010/011 blocked and settle cleanly");
     const printDiag = (await callTool(printSession, "system2_runtime_diagnostics", {})).result;
+    assert.equal(printDiag.details.workflow.status, "awaiting_decision");
     assert.equal(printDiag.details.workflow.pendingRequest.delivery, "text_fallback");
     assert.equal(printDiag.details.workflow.pendingRequest.status, "pending");
+    assert.deepEqual(printDiag.details.workflow.runnableTaskIds, []);
+    assert.deepEqual(printDiag.details.workflow.blockedTaskIds, ["TASK-010", "TASK-011"]);
 
     const branch = printSession.sessionManager.getBranch();
     const askResult = branch.find(

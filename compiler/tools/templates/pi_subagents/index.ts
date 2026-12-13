@@ -254,7 +254,8 @@ const UserInputToolParams = Type.Object({
   ),
   affectedTaskIds: Type.Optional(
     Type.Array(Type.String(), {
-      description: "Task IDs covered by this request; only these tasks will be unblocked by the answer.",
+      description:
+        "Task IDs covered by this request. Unanswered requests keep these tasks and their dependents blocked; after an answer is recorded, the lead applies the appropriate scoped update via system2_workflow_state.",
     }),
   ),
   gateNumber: Type.Optional(
@@ -656,12 +657,13 @@ export default function (pi: ExtensionAPI) {
         mode,
         decisionReference: answered.decisionReference,
         decision: answered.decision,
-        unblockedTaskIds: answered.unblockedTaskIds,
+        affectedTaskIds: answered.affectedTaskIds,
+        requiresLeadApplication: true,
         workflowStatus: answered.state.status,
         note:
           "Answer recorded via UI interaction (cite source='recorded_decision' and reference='" +
           answered.decisionReference +
-          "' if recording new/updated authorization). Unblock and act only within the scope covered by this answer; do not treat it as silent approval for broader actions.",
+          "' if recording new/updated authorization or deferral). Receiving an answer does not automatically clear blockers or grant broader approval; apply the appropriate scoped disposition (clear blocker and continue only if the answer resolved the dependency, or keep blocked / defer / update scope) via `system2_workflow_state`.",
       };
       return {
         content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
