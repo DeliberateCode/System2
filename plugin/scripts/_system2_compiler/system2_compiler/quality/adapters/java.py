@@ -48,9 +48,6 @@ _GRADLE_APPLY_SPOTLESS_RE = re.compile(
     r"""\bapply\s*(?:\(\s*plugin\s*=\s*|\s+plugin\s*:\s*)['"]com\.diffplug\.spotless['"]"""
 )
 _GRADLE_INCLUDE_LINE_RE = re.compile(r"""\binclude\s*(?:\(([^)]*)\)|([^\n;{}]*))""")
-_GRADLE_INCLUDE_BUILD_RE = re.compile(
-    r"""\bincludeBuild\s*(?:\(\s*)?['"]([^'"]+)['"]"""
-)
 _QUOTED_STR_RE = re.compile(r"""['"]([^'"]+)['"]""")
 
 
@@ -105,14 +102,6 @@ def _read_text_safe(path: str) -> str:
             return fh.read()
     except OSError:
         return ""
-
-
-def _is_within(child_abs: str, parent_abs: str) -> bool:
-    try:
-        common = os.path.commonpath([os.path.realpath(parent_abs), os.path.realpath(child_abs)])
-        return common == os.path.realpath(parent_abs)
-    except ValueError:
-        return False
 
 
 def _has_maven_spotless(pom_path: str) -> bool:
@@ -212,27 +201,14 @@ def _maven_declared_module_dirs(pom_dir: str, _visited: Optional[set] = None) ->
     return covered
 
 
-def _gradle_covered_dirs(gradle_root: str) -> Tuple[set, set, set]:
-    """Return ``(subproject_dirs, included_build_dirs, buildsrc_dirs)`` realpaths for *gradle_root*."""
+def _gradle_declared_subproject_dirs(gradle_root: str) -> set:
+    """Return realpaths of same-build subproject directories declared via include(...) in settings."""
     subprojects = set()
-    included_builds = set()
-    buildsrc_dirs = set()
-
-    buildsrc = os.path.join(gradle_root, "buildSrc")
-    if os.path.isdir(buildsrc):
-        buildsrc_dirs.add(os.path.realpath(buildsrc))
-
     for fn in _GRADLE_SETTINGS_FILES:
         settings_path = os.path.join(gradle_root, fn)
         if not os.path.isfile(settings_path):
             continue
         cleaned = _strip_c_style_comments(_read_text_safe(settings_path))
-        for match in _GRADLE_INCLUDE_BUILD_RE.finditer(cleaned):
-            rel = match.group(1).strip()
-            if rel:
-                target = os.path.abspath(os.path.join(gradle_root, rel))
-                if os.path.isdir(target):
-                    included_builds.add(os.path.realpath(target))
         for match in _GRADLE_INCLUDE_LINE_RE.finditer(cleaned):
             args_text = match.group(1) if match.group(1) is not None else (match.group(2) or "")
             for str_match in _QUOTED_STR_RE.finditer(args_text):
@@ -243,7 +219,7 @@ def _gradle_covered_dirs(gradle_root: str) -> Tuple[set, set, set]:
                 target = os.path.abspath(os.path.join(gradle_root, rel_dir))
                 if os.path.isdir(target):
                     subprojects.add(os.path.realpath(target))
-    return subprojects, included_builds, buildsrc_dirs
+    return subprojects
 
 
 def _has_any_gradle_build_script(unit_root: str) -> bool:
@@ -328,26 +304,17 @@ class JavaAdapter(LanguageAdapter):
         units: List[WorkspaceUnit] = []
         covered_maven_dirs = set()
         covered_gradle_subprojects = set()
-        covered_gradle_builds = set()
-        covered_buildsrc_dirs: List[str] = []
 
         for dirpath, has_pom, has_gradle_settings, has_gradle_build in candidates:
             dir_real = os.path.realpath(dirpath)
             has_gradle = has_gradle_settings or has_gradle_build
 
             # Deduplicate only when an enclosing project of the SAME build tool
-            # establishes membership (Maven <modules>, Gradle include/includeBuild/buildSrc).
+            # establishes verification membership (Maven <modules>, same-build Gradle include).
+            # Separate Gradle builds (includeBuild, buildSrc) are not automatically verified by
+            # root `check` and remain separate workspace units.
             maven_covered = has_pom and (dir_real in covered_maven_dirs)
-            gradle_covered = has_gradle and (
-                dir_real in covered_gradle_builds
-                or (
-                    not has_gradle_settings
-                    and (
-                        dir_real in covered_gradle_subprojects
-                        or any(_is_within(dirpath, bsrc) for bsrc in covered_buildsrc_dirs)
-                    )
-                )
-            )
+            gradle_covered = has_gradle and (not has_gradle_settings) and (dir_real in covered_gradle_subprojects)
 
             eff_pom = has_pom and not maven_covered
             eff_gradle = has_gradle and not gradle_covered
@@ -357,10 +324,7 @@ class JavaAdapter(LanguageAdapter):
             if eff_pom:
                 covered_maven_dirs.update(_maven_declared_module_dirs(dirpath))
             if eff_gradle:
-                subprojects, inc_builds, buildsrcs = _gradle_covered_dirs(dirpath)
-                covered_gradle_subprojects.update(subprojects)
-                covered_gradle_builds.update(inc_builds)
-                covered_buildsrc_dirs.extend(buildsrcs)
+                covered_gradle_subprojects.update(_gradle_declared_subproject_dirs(dirpath))
 
             rel_scope = os.path.relpath(dirpath, root_abs).replace(os.sep, "/")
             if rel_scope == "":

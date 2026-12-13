@@ -1019,6 +1019,21 @@ sys.exit(0)
                 """import json, sys
 mode = open("mode.txt").read().strip()
 print("proc-macro: ok")
+if mode in ("fail_error_only", "fail_error_plus_build_script"):
+    print(json.dumps({
+        "reason": "compiler-message",
+        "message": {
+            "level": "error",
+            "code": {"code": "E0308"},
+            "message": "mismatched types",
+            "spans": [{"file_name": "src/lib.rs", "line_start": 7, "column_start": 5, "is_primary": True, "text": [{"text": "\\"bad\\""}]}]
+        }
+    }))
+    if mode == "fail_error_plus_build_script":
+        sys.stderr.write("error: failed to run custom build command for `native-sys v0.1.0`\\n")
+    else:
+        sys.stderr.write("   Compiling demo v0.1.0\\nerror: could not compile `demo` (lib) due to 1 previous error\\n")
+    sys.exit(101)
 print(json.dumps({
     "reason": "compiler-message",
     "message": {
@@ -1132,6 +1147,45 @@ sys.exit(0)
             tidy_w = next(r for r in werror_second["results"] if r["check_id"] == "cpp:clang-tidy")
             self.assertEqual(tidy_w["baseline_classification"], "pre_existing_only")
             self.assertEqual(werror_second["acceptance_status"], "accepted_with_baseline_debt")
+
+            # 4. Pre-existing Cargo compiler error (E0308) is legitimately accepted when unchanged,
+            #    but MUST NOT mask an independent new build-script failure on stderr.
+            _write(root / "mode.txt", "fail_error_only")
+            err_first = execute_quality_policy(policy_no_base, mode="check", tier="fast", check_ids=["rust:check"])
+            _write(root / ".system2" / "baseline.json", json.dumps(build_baseline_snapshot(err_first), indent=2))
+
+            err_unchanged = execute_quality_policy(policy, mode="check", tier="fast", check_ids=["rust:check"])
+            rust_unchanged = next(r for r in err_unchanged["results"] if r["check_id"] == "rust:check")
+            self.assertEqual(rust_unchanged["status"], "failed")
+            self.assertEqual(rust_unchanged["baseline_classification"], "pre_existing_only")
+            self.assertEqual(err_unchanged["acceptance_status"], "accepted_with_baseline_debt")
+            self.assertEqual(exit_code_for_report(err_unchanged), 0)
+
+            _write(root / "mode.txt", "fail_error_plus_build_script")
+            err_plus_bs = execute_quality_policy(policy, mode="check", tier="fast", check_ids=["rust:check"])
+            rust_bs = next(r for r in err_plus_bs["results"] if r["check_id"] == "rust:check")
+            self.assertEqual(rust_bs["status"], "failed")
+            self.assertEqual(rust_bs["baseline_classification"], "opaque_command_failure")
+            self.assertTrue(any(f["rule_id"] == "E0308" for f in rust_bs["findings"]), rust_bs["findings"])
+            self.assertEqual(err_plus_bs["acceptance_status"], "failed")
+            self.assertEqual(exit_code_for_report(err_plus_bs), 1)
+
+            cli_bs_buf = io.StringIO()
+            with contextlib.redirect_stdout(cli_bs_buf):
+                cli_bs_rc = run_quality_cli([
+                    "check",
+                    "--project",
+                    str(root),
+                    "--check",
+                    "rust:check",
+                    "--baseline",
+                    ".system2/baseline.json",
+                    "--allow-preexisting",
+                    "--format",
+                    "json",
+                ])
+            self.assertEqual(cli_bs_rc, 1)
+            self.assertEqual(json.loads(cli_bs_buf.getvalue())["acceptance_status"], "failed")
 
     def test_opaque_command_failure_cannot_pass_as_preexisting_baseline_debt(self) -> None:
         with tempfile.TemporaryDirectory(prefix="s2-opaque-base-") as tmp:
@@ -1410,6 +1464,42 @@ sys.exit(1)
             self.assertEqual(wf_pre["failed_stage"], "configure:ci")
             self.assertEqual(wf_pre["skipped_stages"], ["build:ci", "test:unit", "test:integration"])
             self.assertFalse(step_log.exists())
+
+            # Explicit --config forwarding applies to BOTH build_preset and direct CTest.
+            cmake_args_log = root / "cmake_args.json"
+            ctest_cfg_log = root / "ctest_cfg_args.json"
+            fake_cmake_rec = root / "fake_cmake_rec.py"
+            fake_ctest_rec = root / "fake_ctest_rec.py"
+            _write(
+                fake_cmake_rec,
+                f"#!{sys.executable}\nimport json, sys\n"
+                f"open({str(cmake_args_log)!r}, 'w').write(json.dumps(sys.argv[1:]))\n",
+            )
+            _write(
+                fake_ctest_rec,
+                f"#!{sys.executable}\nimport json, sys\n"
+                f"open({str(ctest_cfg_log)!r}, 'w').write(json.dumps(sys.argv[1:]))\n",
+            )
+            fake_cmake_rec.chmod(0o755)
+            fake_ctest_rec.chmod(0o755)
+            cfg_res = run_cmake_sequence(
+                cmake_bin=str(fake_cmake_rec),
+                ctest_bin=str(fake_ctest_rec),
+                build_preset="native-default",
+                build_dir="build",
+                config="Release",
+                run_tests=True,
+                cwd=str(root),
+            )
+            self.assertEqual(cfg_res["status"], "passed", cfg_res)
+            self.assertEqual(
+                json.loads(cmake_args_log.read_text(encoding="utf-8")),
+                ["--build", "--preset", "native-default", "--config", "Release"],
+            )
+            self.assertEqual(
+                json.loads(ctest_cfg_log.read_text(encoding="utf-8")),
+                ["--test-dir", "build", "--output-on-failure", "--no-tests=error", "-C", "Release"],
+            )
 
 
 if __name__ == "__main__":

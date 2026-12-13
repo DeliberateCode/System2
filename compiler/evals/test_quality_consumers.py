@@ -834,6 +834,54 @@ class JavaConsumerIntegrationTest(unittest.TestCase):
             self.assertEqual(nested_rep["overall_status"], "failed")
             self.assertEqual(nested_rep["acceptance_status"], "failed")
 
+        # 4b. Gradle includeBuild and buildSrc are NOT automatically verified by root `check`
+        #     and must remain separate checks (while ordinary same-build `include` stays deduplicated).
+        for variant, child_dir, root_settings, has_child_settings in (
+            (
+                "includeBuild",
+                "build-logic",
+                'rootProject.name = "root"\ninclude(":app")\nincludeBuild("build-logic")\n',
+                True,
+            ),
+            (
+                "buildSrc",
+                "buildSrc",
+                'rootProject.name = "root"\ninclude(":app")\n',
+                False,
+            ),
+        ):
+            with self.subTest(gradle_variant=variant), tempfile.TemporaryDirectory(prefix=f"s2-java-{variant}-") as tmp:
+                root = Path(tmp)
+                (root / "settings.gradle.kts").write_text(root_settings, encoding="utf-8")
+                (root / "build.gradle.kts").write_text("plugins { java }\n", encoding="utf-8")
+                root_gw = root / "gradlew"
+                root_gw.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                root_gw.chmod(0o755)
+
+                (root / "app").mkdir()
+                (root / "app" / "build.gradle.kts").write_text("plugins { java }\n", encoding="utf-8")
+
+                child = root / child_dir
+                child.mkdir()
+                if has_child_settings:
+                    (child / "settings.gradle.kts").write_text(f'rootProject.name = "{child_dir}"\n', encoding="utf-8")
+                (child / "build.gradle.kts").write_text("plugins { `kotlin-dsl` }\n", encoding="utf-8")
+                child_gw = child / "gradlew"
+                child_gw.write_text(f"#!/bin/sh\necho '{variant} check failed' >&2\nexit 1\n", encoding="utf-8")
+                child_gw.chmod(0o755)
+
+                pol = load_quality_policy(str(root))
+                scopes = [w["scope"] for w in pol.workspaces if w["language"] == "java"]
+                self.assertEqual(scopes, [".", child_dir])
+                ids = [c.id for c in pol.checks]
+                self.assertIn("java:check", ids)
+                self.assertIn(f"java:{child_dir}:check", ids)
+                self.assertNotIn("java:app:check", ids)
+
+                rep = execute_quality_policy(pol, mode="check", tier="task")
+                self.assertEqual(rep["overall_status"], "failed", rep)
+                self.assertEqual(rep["acceptance_status"], "failed", rep)
+
         # 5. Inactive Spotless declarations (commented Gradle text, apply false, inactive Maven profile,
         #    and Maven pluginManagement) MUST NOT generate phantom required formatting commands.
         with tempfile.TemporaryDirectory(prefix="s2-java-spotless-inactive-") as tmp:

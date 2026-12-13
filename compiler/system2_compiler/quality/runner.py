@@ -476,6 +476,15 @@ def _detect_cargo_lockfile_error(command: Sequence[str], stderr: str) -> Optiona
     return None
 
 
+def _detect_cargo_independent_failure(stderr: str) -> Optional[str]:
+    """Detect independent Cargo command failures (e.g. build-script failures) not explained by rustc JSON."""
+    for raw_line in (stderr or "").splitlines():
+        line = raw_line.strip()
+        if line.lower().startswith("error: failed to run custom build command"):
+            return line[:240]
+    return None
+
+
 def _parse_cargo_json(
     check: CheckDefinition, stdout: str, stderr: str, exit_code: int, project_root: str
 ) -> Tuple[str, List[Finding], str]:
@@ -590,15 +599,23 @@ def _parse_cargo_json(
         )
         return "passed", findings, reason
 
-    # Structured error diagnostics (including denied warnings promoted to level="error")
-    # explain the nonzero exit; warnings alone cannot account for a failing command.
-    if any(f.severity == "error" for f in findings):
-        return "failed", findings, ""
-
+    # Independent Cargo command failures (such as lockfile or build-script failures)
+    # must be surfaced as opaque, baseline-ineligible failures even when structured
+    # compiler errors are also present.
     lock_err = _detect_cargo_lockfile_error(check.command, stderr)
     if lock_err:
         findings.append(_opaque_command_finding(check, lock_err, rule_id="cargo-lockfile-prerequisite"))
         return "failed", findings, lock_err
+
+    indep_err = _detect_cargo_independent_failure(stderr)
+    if indep_err:
+        findings.append(_opaque_command_finding(check, indep_err, rule_id="cargo-build-script-failed"))
+        return "failed", findings, indep_err
+
+    # Structured error diagnostics (including denied warnings promoted to level="error")
+    # explain the nonzero exit; warnings alone cannot account for a failing command.
+    if any(f.severity == "error" for f in findings):
+        return "failed", findings, ""
 
     excerpt_lines = [ln.strip() for ln in (stderr or stdout).splitlines() if ln.strip()]
     first_line = excerpt_lines[0][:240] if excerpt_lines else f"Cargo exited with code {exit_code}"

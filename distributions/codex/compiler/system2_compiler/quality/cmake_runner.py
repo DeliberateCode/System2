@@ -78,7 +78,10 @@ def run_cmake_sequence(
             stages.append(("configure", [cmake_bin, "--preset", configure_preset]))
 
         if build_preset:
-            stages.append(("build", [cmake_bin, "--build", "--preset", build_preset]))
+            cmd = [cmake_bin, "--build", "--preset", build_preset]
+            if config:
+                cmd.extend(["--config", config])
+            stages.append(("build", cmd))
         elif build_dir:
             cmd = [cmake_bin, "--build", build_dir]
             if config:
