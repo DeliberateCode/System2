@@ -7,6 +7,24 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-12
+
+### Added
+
+- Persistent Pi workflow status indicator via `ctx.ui.setStatus("system2", ...)` showing the active objective, runtime state (`awaiting approval`, `executing`, `waiting for input`, `paused`, `ready for Gate 5`, `stalled`), and task progress, synchronized across activation, waiting, resumption, completion, exit, reload, compaction, and `/tree` branch navigation.
+- Lead-only `system2_request_user_input` tool in the Pi adapter (`compiler/tools/templates/pi_subagents/index.ts`, `workflow.ts`) supporting selectable choices (`ctx.ui.select` with an `"Other (provide a different answer)..."` free-text path by default), factual free-text input (`ctx.ui.input`), and external human-action requests. Blocking dialogs are deferred while independent authorized runnable work remains unless `immediateConsultation: true` is set; UI answers persist directly on the active branch as `recorded_decision` provenance (`system2-decision:<id>`) without fabricating user chat messages, leaving the lead to apply the actual scoped disposition via `system2_workflow_state` (continuing automatically once a valid answer resolves the dependency rather than treating refusals or deferrals as approval); cancellation/Escape/timeout grants no approval, preserves the unanswered request across compaction/reload, and blocks immediate re-prompt loops; non-interactive modes (`print`, `json`, or hosts without dialog UI) return a clear, answerable textual fallback without hanging or implying a dialog was shown and keep affected tasks and their dependents blocked while unanswered.
+- Rust, Java (Maven/Gradle), and C++ (CMake/Clang) language adapters for shared quality checks (#20).
+
+### Changed
+
+- Hardened Pi workflow stopping-state consistency checks in `applyWorkflowPatch` and `evaluateContinuationBoundary` so model-written status labels (`awaiting_decision`, `awaiting_approval`, `ready_for_gate5`, `completed`, `paused`, `inactive`, or `active: false`) cannot hide known unfinished authorized runnable work or unverified tasks, while genuine user pauses, explicit exits, cancellations, `stopAfterTasks` boundaries, scope reductions, provider errors/length stops, and legitimate pre-authorization gates still settle promptly.
+- Added bounded bookkeeping-repair continuation (`missing_task_bookkeeping` / `missing_workflow_bookkeeping`) when an active implementation workflow lacks recorded task state, avoiding false `ready_for_gate5` settlement or redundant approval prompts.
+- Clarified inactive workflow queries in `system2_workflow_state` (`action: "get"`) and `system2_runtime_diagnostics` (`/system2-doctor`) so they state explicitly that specialist tools are available while workflow continuation remains inactive until `/system2 <task>` is invoked, without producing repeated warnings during unrelated conversations.
+- Updated canonical workflow and communication guidance in `plugin/skills/run/SKILL.md` (distinguishing bare activation from work authorization, reusing valid existing approvals, and clarifying human-facing waiting/progress/stall communication) and Pi-specific tool/UI guidance in `compiler/system2_compiler/backends/pi.py` and `docs/installation/pi.md` while keeping Claude Code and Codex guidance free of Pi-only tools.
+- Extended `compiler/evals/pi_workflow_unit.mjs` (25 scenarios), `compiler/evals/pi_continuation_sdk_smoke.mjs`, and `compiler/evals/test_pi_continuation_guard.py`, aligned `compiler/evals/pi_live_continuation_eval.mjs` with real `/system2 <task>` prompt expansion, and regenerated all committed distributions, compiler bundle, release manifests, goldens, and CLI contract snapshots for `1.4.1`.
+
+**Verification limits:** Deterministic runtime and compiler checks (`pi_workflow_unit.mjs`, `channel_upgrade_smoke.sh` against Pi 1.8.0 SDK, `evals/run_evals.py` 60/60, compiler unit/integration suite 360 tests with 3 optional-toolchain skips, compiler golden driver, `regen_all.py --check`, and `check_no_old_repo_refs.py`) passed. Live Pi 1.10.0 (`openai-codex/gpt-5.6-sol`) single-trial smoke checks verified real `/system2` activation, continuation/stop-boundary handling (`pi_live_continuation_eval.mjs --trials 1`), `setStatus` transitions, and one `system2_request_user_input` RPC `extension_ui_request`/`extension_ui_response` round trip; interactive TUI keyboard rendering and RPC clients that do not implement Pi's extension UI round trip were not exercised directly.
+
 ## [1.4.0] - 2026-12-12
 
 ### Added

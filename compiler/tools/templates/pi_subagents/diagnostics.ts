@@ -2,8 +2,8 @@ import { execFile } from "node:child_process";
 import { access, readdir, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import type { SettlementDiagnostic, WorkflowState } from "./workflow.ts";
-import { analyzeTaskGraph } from "./workflow.ts";
+import type { PendingUserRequest, SettlementDiagnostic, WorkflowState } from "./workflow.ts";
+import { analyzeTaskGraph, INACTIVE_WORKFLOW_NOTE } from "./workflow.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -53,6 +53,16 @@ export interface System2RuntimeDiagnosticsReport {
     stopAfterTasks: string[];
     pauseReason?: string;
     stallReason?: string;
+    inactiveNote?: string;
+    pendingRequest?: {
+      id: string;
+      kind: PendingUserRequest["kind"];
+      status: PendingUserRequest["status"];
+      delivery: PendingUserRequest["delivery"];
+      question: string;
+      blockedScope: string;
+      affectedTaskIds: string[];
+    };
     runnableTaskIds: string[];
     blockedTaskIds: string[];
     budget: {
@@ -258,6 +268,18 @@ export function buildDiagnosticsReport(params: {
       stopAfterTasks: params.state.authorization?.stopAfterTasks ?? [],
       pauseReason: params.state.pauseReason,
       stallReason: params.state.stallReason,
+      inactiveNote: !params.state.active ? INACTIVE_WORKFLOW_NOTE : undefined,
+      pendingRequest: params.state.pendingRequest
+        ? {
+            id: params.state.pendingRequest.id,
+            kind: params.state.pendingRequest.kind,
+            status: params.state.pendingRequest.status,
+            delivery: params.state.pendingRequest.delivery,
+            question: params.state.pendingRequest.question,
+            blockedScope: params.state.pendingRequest.blockedScope,
+            affectedTaskIds: [...params.state.pendingRequest.affectedTaskIds],
+          }
+        : undefined,
       runnableTaskIds,
       blockedTaskIds,
       budget: {
@@ -283,8 +305,16 @@ export function formatDiagnosticsSummary(report: System2RuntimeDiagnosticsReport
     lines.push(
       `Tasks: runnable=[${report.workflow.runnableTaskIds.join(", ")}], blocked=[${report.workflow.blockedTaskIds.join(", ")}], budget=${report.workflow.budget.totalInterventions}/${report.workflow.budget.maxTotalInterventions} (no-progress ${report.workflow.budget.noProgressCount}/${report.workflow.budget.maxNoProgress})`,
     );
+    if (report.workflow.pendingRequest) {
+      const pr = report.workflow.pendingRequest;
+      lines.push(
+        `Pending user input (${pr.status}, ${pr.delivery}): "${pr.question}" [scope: ${pr.blockedScope}]`,
+      );
+    }
     if (report.workflow.pauseReason) lines.push(`Pause reason: ${report.workflow.pauseReason}`);
     if (report.workflow.stallReason) lines.push(`Stall reason: ${report.workflow.stallReason}`);
+  } else if (report.workflow.inactiveNote) {
+    lines.push(`Workflow note: ${report.workflow.inactiveNote}`);
   }
   if (report.legacyAndShadowing.length > 0) {
     lines.push("Legacy / shadowing files:");

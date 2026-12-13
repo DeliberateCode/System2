@@ -20,6 +20,9 @@ import {
 } from "./diagnostics.ts";
 import {
   analyzeTaskGraph,
+  applyUserInputAnswer,
+  applyUserInputCancellation,
+  applyUserInputTextFallback,
   applyUserInputTransition,
   applyWorkflowPatch,
   buildCompactionContextMessage,
@@ -30,16 +33,27 @@ import {
   CONTINUATION_MESSAGE_TYPE,
   createActivatedState,
   evaluateContinuationBoundary,
+  EXTERNAL_ACTION_DONE_LABEL,
+  EXTERNAL_ACTION_PAUSE_LABEL,
   extractTerminalAssistantMetadata,
+  formatUserInputDialogTitle,
+  formatUserInputOptionLabels,
+  formatUserInputTextFallback,
+  formatWorkflowStatusText,
+  INACTIVE_WORKFLOW_NOTE,
   inspectSubagentToolResult,
   isWorkflowOpenForCompactionReminder,
+  isWorkflowTrulyInactiveOrEnded,
+  prepareUserInputRequest,
   reconstructWorkflowStateFromBranch,
   SETTLEMENT_DIAGNOSTIC_ENTRY_TYPE,
   targetsSystem2Specialist,
   WORKFLOW_STATE_ENTRY_TYPE,
+  WORKFLOW_STATUS_KEY,
   type BranchEntryLike,
   type MaterialProgressSignals,
   type TerminalAssistantMetadata,
+  type UserInputRequestParams,
   type WorkflowState,
   type WorkflowStatePatch,
 } from "./workflow.ts";
@@ -189,9 +203,70 @@ const WorkflowStateToolParams = Type.Object({
   authorization: Type.Optional(AuthorizationPatchSchema),
   tasks: Type.Optional(Type.Array(TaskPatchSchema)),
   replaceTasks: Type.Optional(Type.Boolean()),
+  pendingRequest: Type.Optional(
+    Type.Null({ description: "Set to null to clear a pending textual user request after the user answered in chat." }),
+  ),
   pauseReason: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   stallReason: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   lastAttemptedAction: Type.Optional(Type.String()),
+});
+
+const UserInputOptionSchema = Type.Object({
+  id: Type.Optional(Type.String({ description: "Optional stable option identifier." })),
+  label: Type.String({ description: "Clear selectable option label." }),
+  consequence: Type.Optional(Type.String({ description: "Concrete consequence or scope of selecting this option." })),
+  recommended: Type.Optional(Type.Boolean({ description: "Mark true when this option is recommended." })),
+});
+
+const UserInputToolParams = Type.Object({
+  kind: Type.Union(
+    [Type.Literal("choice"), Type.Literal("text"), Type.Literal("external_action")],
+    {
+      description:
+        "Use 'choice' for selectable options, 'text' for missing factual information, or 'external_action' when a human must act outside the agent's reach.",
+    },
+  ),
+  blockedScope: Type.String({ description: "What remains blocked until the user responds." }),
+  whyBlocked: Type.String({
+    description: "Why the agent cannot resolve this within the existing authorized scope and available capabilities.",
+  }),
+  context: Type.String({ description: "Enough concrete context to answer without reconstructing the task." }),
+  question: Type.String({ description: "The concrete question, missing information, or external action prompt." }),
+  options: Type.Optional(
+    Type.Array(UserInputOptionSchema, {
+      description: "Meaningful choices and their consequences (required for kind='choice').",
+    }),
+  ),
+  recommendation: Type.Optional(Type.String({ description: "Concise recommendation when useful." })),
+  requiredAction: Type.Optional(
+    Type.String({ description: "For kind='external_action', the exact action the human needs to perform." }),
+  ),
+  confirmationNeeded: Type.Optional(
+    Type.String({
+      description: "For kind='external_action', what confirmation or detail unblocks the blocked work.",
+    }),
+  ),
+  placeholder: Type.Optional(Type.String({ description: "Optional input hint for free-text prompts." })),
+  allowOther: Type.Optional(
+    Type.Boolean({
+      description: "Default true: include a way to provide a different answer instead of forcing artificial alternatives.",
+    }),
+  ),
+  affectedTaskIds: Type.Optional(
+    Type.Array(Type.String(), {
+      description:
+        "Task IDs covered by this request. Unanswered requests keep these tasks and their dependents blocked; after an answer is recorded, the lead applies the appropriate scoped update via system2_workflow_state.",
+    }),
+  ),
+  gateNumber: Type.Optional(
+    Type.Number({ description: "Optional System2 gate number (0-5) if this request is for a gate decision." }),
+  ),
+  immediateConsultation: Type.Optional(
+    Type.Boolean({
+      description:
+        "Default false. Set true only when the user explicitly asked for immediate consultation even though independent authorized work remains.",
+    }),
+  ),
 });
 
 export default function (pi: ExtensionAPI) {
@@ -205,9 +280,19 @@ export default function (pi: ExtensionAPI) {
   let pendingSystem2Activation: { generation: number; objective: string } | null = null;
   let runStartTaskFingerprint = "";
   let runHadActionToolSuccess = false;
+  let runHadDirectActionToolSuccess = false;
   let runStartCompletedSpecialists = 0;
   let runStartActionTools = 0;
   let runTerminalAssistant: TerminalAssistantMetadata | undefined;
+
+  function syncWorkflowStatusUI(ctx: ExtensionContext, state: WorkflowState) {
+    if (isSpecialistContext(ctx)) return;
+    try {
+      ctx.ui?.setStatus?.(WORKFLOW_STATUS_KEY, formatWorkflowStatusText(state));
+    } catch {
+      // Ignore UI hosts without status bar support.
+    }
+  }
 
   async function inspectSubagentRuntime(ctx: ExtensionContext): Promise<SubagentRuntimeInfo> {
     const allSubagentTools = pi.getAllTools().filter((tool) => tool.name === "subagent");
@@ -288,7 +373,7 @@ export default function (pi: ExtensionAPI) {
 
       if (params.action === "get") {
         const analysis = analyzeTaskGraph(state);
-        const payload = {
+        const payload: Record<string, unknown> = {
           contextRole: specialist ? "specialist" : "lead",
           state,
           runnableTaskIds: [
@@ -296,9 +381,13 @@ export default function (pi: ExtensionAPI) {
             ...analysis.runnableTasks.map((t) => t.id),
           ],
           blockedTaskIds: analysis.blockedTasks.map((t) => t.id),
+          missingAuthorizedTaskIds: analysis.missingAuthorizedTaskIds,
           stopBoundaryReached: analysis.stopBoundaryReached,
           lastSettlement,
         };
+        if (!state.active) {
+          payload.note = INACTIVE_WORKFLOW_NOTE;
+        }
         return {
           content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
           details: payload,
@@ -325,6 +414,7 @@ export default function (pi: ExtensionAPI) {
         authorization: params.authorization,
         tasks: params.tasks,
         replaceTasks: params.replaceTasks,
+        pendingRequest: params.pendingRequest,
         pauseReason: params.pauseReason,
         stallReason: params.stallReason,
         lastAttemptedAction: params.lastAttemptedAction,
@@ -339,6 +429,7 @@ export default function (pi: ExtensionAPI) {
       }
 
       pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, applied.state);
+      syncWorkflowStatusUI(ctx, applied.state);
       const analysis = analyzeTaskGraph(applied.state);
       const payload = {
         updated: true,
@@ -348,7 +439,231 @@ export default function (pi: ExtensionAPI) {
           ...analysis.runnableTasks.map((t) => t.id),
         ],
         blockedTaskIds: analysis.blockedTasks.map((t) => t.id),
+        missingAuthorizedTaskIds: analysis.missingAuthorizedTaskIds,
         stopBoundaryReached: analysis.stopBoundaryReached,
+      };
+      return {
+        content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+        details: payload,
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "system2_request_user_input",
+    label: "System2 request user input",
+    description:
+      "Lead-only tool to request genuine human participation during an active System2 workflow (selectable choices, missing factual input, or external human actions). Defers blocking dialogs while independent authorized work remains unless immediateConsultation=true, records answered responses as recorded_decision provenance without fabricating user chat messages, handles cancellation cleanly without re-prompt loops, and provides an answerable textual fallback when interactive UI is unavailable.",
+    parameters: UserInputToolParams,
+    executionMode: "sequential",
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      if (isSpecialistContext(ctx)) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: "Refused: specialists cannot prompt the user directly; return the blocker to the parent lead.",
+            },
+          ],
+          details: { refused: true, reason: "specialist_context" },
+        };
+      }
+
+      const branch = getBranchEntries(ctx);
+      const { state } = reconstructWorkflowStateFromBranch(branch);
+      const nowIso = new Date().toISOString();
+      const mode = ctx.mode ?? "print";
+      const canUseDialogUI = Boolean(
+        ctx.hasUI &&
+          (mode === "tui" || mode === "rpc") &&
+          typeof ctx.ui?.select === "function" &&
+          typeof ctx.ui?.input === "function",
+      );
+
+      const requestParams: UserInputRequestParams = {
+        kind: params.kind,
+        blockedScope: params.blockedScope,
+        whyBlocked: params.whyBlocked,
+        context: params.context,
+        question: params.question,
+        options: params.options,
+        recommendation: params.recommendation,
+        requiredAction: params.requiredAction,
+        confirmationNeeded: params.confirmationNeeded,
+        placeholder: params.placeholder,
+        allowOther: params.allowOther,
+        affectedTaskIds: params.affectedTaskIds,
+        gateNumber: params.gateNumber,
+        immediateConsultation: params.immediateConsultation,
+      };
+
+      const prepared = prepareUserInputRequest(
+        state,
+        requestParams,
+        branch,
+        nowIso,
+        canUseDialogUI ? "interactive_ui" : "text_fallback",
+      );
+      if (!prepared.ok) {
+        return {
+          content: [{ type: "text", text: prepared.error }],
+          details: {
+            refused: true,
+            code: prepared.code,
+            independentRunnableIds: prepared.independentRunnableIds,
+            error: prepared.error,
+          },
+        };
+      }
+
+      if (!canUseDialogUI) {
+        const fallbackState = applyUserInputTextFallback(state, prepared.request, nowIso);
+        pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, fallbackState);
+        syncWorkflowStatusUI(ctx, fallbackState);
+        const text = formatUserInputTextFallback(prepared.request, mode);
+        return {
+          content: [{ type: "text", text }],
+          details: {
+            status: "text_fallback",
+            delivery: "text_fallback",
+            mode,
+            request: prepared.request,
+            workflowStatus: fallbackState.status,
+          },
+        };
+      }
+
+      syncWorkflowStatusUI(ctx, prepared.waitingState);
+      const dialogTitle = formatUserInputDialogTitle(prepared.request);
+      const dialogOpts = signal ? { signal } : undefined;
+
+      let answerInfo: {
+        answer: string;
+        selectedOptionLabel?: string;
+        wasCustomAnswer?: boolean;
+      } | null = null;
+      let cancelStatus: "cancelled" | "timed_out" = "cancelled";
+
+      try {
+        if (prepared.request.kind === "text") {
+          const entered = await ctx.ui.input(
+            dialogTitle,
+            prepared.request.placeholder ?? "Enter your answer...",
+            dialogOpts,
+          );
+          if (entered !== undefined && entered.trim()) {
+            answerInfo = { answer: entered.trim(), wasCustomAnswer: true };
+          }
+        } else if (prepared.request.kind === "choice") {
+          const { labels, optionByLabel, otherLabel } = formatUserInputOptionLabels(prepared.request);
+          const selected = await ctx.ui.select(dialogTitle, labels, dialogOpts);
+          if (selected !== undefined) {
+            if (otherLabel && selected === otherLabel) {
+              const custom = await ctx.ui.input(
+                prepared.request.question,
+                prepared.request.placeholder ?? "Enter your answer...",
+                dialogOpts,
+              );
+              if (custom !== undefined && custom.trim()) {
+                answerInfo = { answer: custom.trim(), wasCustomAnswer: true };
+              }
+            } else {
+              const opt = optionByLabel.get(selected);
+              const cleanLabel = opt ? opt.label : selected;
+              answerInfo = {
+                answer: cleanLabel,
+                selectedOptionLabel: cleanLabel,
+                wasCustomAnswer: false,
+              };
+            }
+          }
+        } else {
+          // external_action
+          const { labels, optionByLabel, otherLabel, usesDefaultExternalActionOptions } =
+            formatUserInputOptionLabels(prepared.request);
+          const selected = await ctx.ui.select(dialogTitle, labels, dialogOpts);
+          if (selected !== undefined) {
+            if (usesDefaultExternalActionOptions && selected === EXTERNAL_ACTION_PAUSE_LABEL) {
+              answerInfo = null;
+            } else if (
+              (usesDefaultExternalActionOptions && selected === EXTERNAL_ACTION_DONE_LABEL) ||
+              (otherLabel && selected === otherLabel)
+            ) {
+              const promptHeading =
+                selected === EXTERNAL_ACTION_DONE_LABEL
+                  ? prepared.request.confirmationNeeded ?? prepared.request.question
+                  : prepared.request.question;
+              const entered = await ctx.ui.input(
+                promptHeading,
+                prepared.request.placeholder ?? "Enter confirmation details...",
+                dialogOpts,
+              );
+              if (entered !== undefined && entered.trim()) {
+                answerInfo = {
+                  answer: entered.trim(),
+                  selectedOptionLabel:
+                    selected === EXTERNAL_ACTION_DONE_LABEL ? EXTERNAL_ACTION_DONE_LABEL : undefined,
+                  wasCustomAnswer: true,
+                };
+              }
+            } else {
+              const opt = optionByLabel.get(selected);
+              const cleanLabel = opt ? opt.label : selected;
+              answerInfo = {
+                answer: cleanLabel,
+                selectedOptionLabel: cleanLabel,
+                wasCustomAnswer: false,
+              };
+            }
+          }
+        }
+      } catch {
+        answerInfo = null;
+      }
+
+      if (!answerInfo || signal?.aborted) {
+        const cancelledState = applyUserInputCancellation(
+          state,
+          prepared.request,
+          cancelStatus,
+          new Date().toISOString(),
+        );
+        pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, cancelledState);
+        syncWorkflowStatusUI(ctx, cancelledState);
+        const payload = {
+          status: cancelStatus,
+          delivery: "interactive_ui",
+          mode,
+          grantedApproval: false,
+          request: cancelledState.pendingRequest,
+          workflowStatus: cancelledState.status,
+          note:
+            "User cancelled or dismissed the prompt without providing an answer. No approval was granted. " +
+            "The unanswered request is preserved and the workflow is paused; do not immediately re-open the same prompt.",
+        };
+        return {
+          content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+          details: payload,
+        };
+      }
+
+      const answered = applyUserInputAnswer(state, prepared.request, answerInfo, new Date().toISOString());
+      pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, answered.state);
+      syncWorkflowStatusUI(ctx, answered.state);
+      runHadActionToolSuccess = true;
+      const payload = {
+        status: "answered",
+        delivery: "interactive_ui",
+        mode,
+        decisionReference: answered.decisionReference,
+        decision: answered.decision,
+        affectedTaskIds: answered.affectedTaskIds,
+        requiresLeadApplication: true,
+        workflowStatus: answered.state.status,
+        note:
+          "Answer recorded via UI interaction (cite source='recorded_decision' and reference='" +
+          answered.decisionReference +
+          "' if recording new/updated authorization or deferral). Receiving an answer does not automatically clear blockers or grant broader approval; apply the appropriate scoped disposition (clear blocker and continue only if the answer resolved the dependency, or keep blocked / defer / update scope) via `system2_workflow_state`.",
       };
       return {
         content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
@@ -409,6 +724,7 @@ export default function (pi: ExtensionAPI) {
     pendingSystem2Activation = null;
     runStartTaskFingerprint = "";
     runHadActionToolSuccess = false;
+    runHadDirectActionToolSuccess = false;
     runTerminalAssistant = undefined;
     // Other extensions register their tools before session_start. Do not replace one.
     if (!pi.getAllTools().some((tool) => tool.name === "subagent")) {
@@ -418,23 +734,38 @@ export default function (pi: ExtensionAPI) {
       bundledSubagentRegistered = false;
     }
     await setup(ctx, false);
+    if (!isShutDown && !isSpecialistContext(ctx)) {
+      const { state } = reconstructWorkflowStateFromBranch(getBranchEntries(ctx));
+      syncWorkflowStatusUI(ctx, state);
+    }
   });
 
-  pi.on("session_tree", async () => {
+  pi.on("session_tree", async (_event, ctx) => {
     sessionGeneration++;
     pendingSystem2Activation = null;
     runStartTaskFingerprint = "";
     runHadActionToolSuccess = false;
+    runHadDirectActionToolSuccess = false;
     runTerminalAssistant = undefined;
+    if (!isShutDown && !isSpecialistContext(ctx)) {
+      const { state } = reconstructWorkflowStateFromBranch(getBranchEntries(ctx));
+      syncWorkflowStatusUI(ctx, state);
+    }
   });
 
-  pi.on("session_shutdown", async () => {
+  pi.on("session_shutdown", async (_event, ctx) => {
     sessionGeneration++;
     isShutDown = true;
     pendingSystem2Activation = null;
     runStartTaskFingerprint = "";
     runHadActionToolSuccess = false;
+    runHadDirectActionToolSuccess = false;
     runTerminalAssistant = undefined;
+    try {
+      ctx.ui?.setStatus?.(WORKFLOW_STATUS_KEY, undefined);
+    } catch {
+      // Ignore UI cleanup errors during shutdown.
+    }
   });
 
   pi.on("input", async (event, ctx) => {
@@ -455,6 +786,7 @@ export default function (pi: ExtensionAPI) {
     const nextState = applyUserInputTransition(state, event.text, new Date().toISOString());
     if (nextState) {
       pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, nextState);
+      syncWorkflowStatusUI(ctx, nextState);
     }
     // Status requests and ambiguous messages preserve the active workflow untouched.
   });
@@ -477,8 +809,11 @@ export default function (pi: ExtensionAPI) {
         extracted !== "System2 workflow" ? extracted : activation.objective || "System2 workflow";
       const initial: WorkflowState = createActivatedState(objective, nowIso);
       pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, initial);
+      syncWorkflowStatusUI(ctx, initial);
       return;
     }
+
+    syncWorkflowStatusUI(ctx, state);
 
     if (
       isWorkflowOpenForCompactionReminder(state) &&
@@ -510,6 +845,7 @@ export default function (pi: ExtensionAPI) {
     runStartCompletedSpecialists = signals.completedSpecialistCalls;
     runStartActionTools = signals.successfulActionToolCalls;
     runHadActionToolSuccess = false;
+    runHadDirectActionToolSuccess = false;
     runTerminalAssistant = undefined;
     runStartTaskFingerprint = computeMaterialProgressFingerprint(state, {
       completedSpecialistCalls: 0,
@@ -563,6 +899,7 @@ export default function (pi: ExtensionAPI) {
 
     if (!event.isError && ACTION_TOOL_NAMES.has(event.toolName) && !isSpecialistContext(ctx)) {
       runHadActionToolSuccess = true;
+      runHadDirectActionToolSuccess = true;
     }
   });
 
@@ -577,14 +914,8 @@ export default function (pi: ExtensionAPI) {
       ...(event.entries as unknown as BranchEntryLike[]),
     ]);
 
-    // Keep ordinary conversations, specialist-only runs, and ended/cancelled workflows untouched.
-    if (
-      specialist ||
-      !state.active ||
-      state.status === "inactive" ||
-      state.status === "completed" ||
-      (state.status === "paused" && state.pauseReason === "user_cancelled")
-    ) {
+    // Keep ordinary conversations, specialist-only runs, and genuinely ended/cancelled workflows untouched.
+    if (specialist || isWorkflowTrulyInactiveOrEnded(state)) {
       return;
     }
 
@@ -606,10 +937,12 @@ export default function (pi: ExtensionAPI) {
       completedSpecialistCalls: 0,
       successfulActionToolCalls: 0,
     });
+    const hadDirectActionToolThisRun =
+      runHadDirectActionToolSuccess || signals.successfulActionToolCalls > runStartActionTools;
     const hadMaterialProgressThisRun =
       runHadActionToolSuccess ||
       signals.completedSpecialistCalls > runStartCompletedSpecialists ||
-      signals.successfulActionToolCalls > runStartActionTools ||
+      hadDirectActionToolThisRun ||
       (Boolean(runStartTaskFingerprint) && currentTaskFingerprint !== runStartTaskFingerprint);
 
     const hasPendingMessages =
@@ -625,6 +958,7 @@ export default function (pi: ExtensionAPI) {
       terminalAssistant,
       toolSignals: signals,
       hadMaterialProgressThisRun,
+      hadDirectActionToolThisRun,
       piVersion: PI_VERSION ?? "unknown",
       system2Version: system2Info.version,
       nowIso: new Date().toISOString(),
@@ -655,6 +989,7 @@ export default function (pi: ExtensionAPI) {
         customType: WORKFLOW_STATE_ENTRY_TYPE,
         data: evaluation.nextState,
       });
+      syncWorkflowStatusUI(ctx, evaluation.nextState);
     }
     added.push({
       type: "custom",
@@ -714,6 +1049,7 @@ export default function (pi: ExtensionAPI) {
     paused.pauseReason = "user_cancelled";
     paused.updatedAt = new Date().toISOString();
     pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, paused);
+    syncWorkflowStatusUI(ctx, paused);
     const system2Info = await system2InfoPromise;
     pi.appendEntry(SETTLEMENT_DIAGNOSTIC_ENTRY_TYPE, {
       timestamp: paused.updatedAt,

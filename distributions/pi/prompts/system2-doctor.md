@@ -13,7 +13,7 @@ Inspect the current project without editing it or starting a specialist (this re
 4. Call the read-only `system2_runtime_diagnostics` tool and report:
    - Installed System2 version, source path, and revision/provenance alongside the Pi version.
    - Which `subagent` implementation is active (bundled System2 example vs. separately configured extension) and whether `system2-specialist` is valid.
-   - Whether a System2 workflow and the lead-only continuation guard are active on the current session branch, including current budget/stalled state and explicit stop boundaries.
+   - Whether a System2 workflow and the lead-only continuation guard are active on the current session branch, including any pending user-input request, current budget/stalled state, and explicit stop boundaries.
    - Any legacy or shadowing System2 files in the project (`.pi/SYSTEM.md`, root `system2.pi.lock.json`, `.pi/extensions/system2.ts`, or local `.pi/prompts/system2*.md` / `.pi/skills/system2-role-*`). Inspect any detected file before recommending archival; preserve custom user content and never recommend deleting `.pi/` wholesale.
    - The reason and terminal metadata (`stopReason`, `rawStopReason`, `endTurn`, tool call count, disposition) for the most recent legitimate or premature settlement, if recorded.
 
