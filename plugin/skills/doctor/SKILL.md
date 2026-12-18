@@ -7,13 +7,22 @@ disable-model-invocation: true
 
 # /system2:doctor -- Composition Drift Check
 
-You are executing the `/system2:doctor` skill. This command is **strictly read-only**: it never writes files and never starts a System2 engineering workflow.
+You are executing the /system2:doctor skill. Follow these steps exactly.
 
-Set `PROJECT_ROOT` to the current project root directory and `PLUGIN_ROOT` to `${CLAUDE_PLUGIN_ROOT}`.
+## Purpose
 
-## 1. Run composition drift check
+This is a **read-only** diagnostic command. It inspects the project's `spec/overlay-manifest.lock` and `.system2/claude-code/orchestrator.md` and reports whether the current composition is up to date, stale, or broken. It never writes any files and never starts a System2 engineering workflow.
 
-```sh
+## Steps
+
+### 1. Determine paths
+
+- Set `PROJECT_ROOT` to the current project root directory.
+- Set `PLUGIN_ROOT` to `${CLAUDE_PLUGIN_ROOT}` (the System2 plugin installation directory).
+
+### 2. Run the drift check
+
+```
 python3 "${PLUGIN_ROOT}/scripts/composer.py" \
   --base "${PLUGIN_ROOT}" \
   --project "${PROJECT_ROOT}" \
@@ -21,35 +30,70 @@ python3 "${PLUGIN_ROOT}/scripts/composer.py" \
   --format text
 ```
 
-Capture stdout, stderr, and exit code (0 = current, 1 = drift/broken/no lock; informational).
+Capture stdout, stderr, and the exit code.
 
-## 2. Run vendored-bundle integrity (tamper) check
+### 2b. Run the vendored-bundle integrity (tamper) check
 
-Independently verify that the vendored compiler copy under `${PLUGIN_ROOT}/scripts/_system2_compiler/` matches its recorded `compiler_source_sha256` in `BUNDLE.json` (report-only; does not block composition or alter Step 1):
+The plugin runs a vendored copy of the compiler engine
+(`${PLUGIN_ROOT}/scripts/_system2_compiler/`, recorded in `BUNDLE.json`). This
+step verifies that vendored copy has not been hand-edited. It is **report-only**:
+it never blocks composition.
 
-```sh
+```
 python3 "${PLUGIN_ROOT}/scripts/_system2_compiler/_freshness.py"
 ```
 
-Capture stdout, stderr, and exit code (0 = untampered, 1 = tampered). Note that this checks **internal bundle integrity (tamper)** only; cross-repo **staleness** vs. compiler source is checked in CI via `compiler/tools/check_bundle_fresh.py`.
+Capture stdout and the exit code (0 = untampered, 1 = tampered). This check
+recomputes the hash over the vendored subtree's bytes and compares it to the
+`compiler_source_sha256` recorded in `BUNDLE.json`. It needs no compiler source —
+it is the plugin half of the drift guard (internal-integrity / **tamper**). The
+cross-repo **staleness** half — "is the vendored bundle still current vs the
+compiler source?" — requires the compiler source and is the CI guard
+(`compiler/tools/check_bundle_fresh.py`), not this command.
 
-## 3. Present results and next steps
+This step is independent of step 2; it does not change the `composer.py --doctor`
+report.
 
-If either diagnostic command could not run or errored unexpectedly, report it honestly as unrun/errored rather than healthy. Keep composition freshness (Step 1) distinct from internal bundle integrity (Step 2).
+### 3. Present the results
 
-Present the Step 1 report (System2 installed vs. locked version, `.system2/claude-code/orchestrator.md` status, per-overlay status, and any findings including advisory legacy System2 persona notices in `CLAUDE.md`) and give the matching next step:
+If either diagnostic command cannot run or exits with an unexpected error (for example, exit 3 on a runtime or version error), report it as errored or unrun rather than healthy.
 
-- **Current**: everything matches `spec/overlay-manifest.lock`; no action needed.
-- **Stale base** or **Stale overlay**: plugin version or overlay manifest/content changed since last composition; suggest `/system2:compose --from-lock` to preview a refresh.
-- **Broken**: list missing overlay source paths or project-local copies; user should fix paths then run `/system2:compose --from-lock`.
-- **No lock file**: project is not composed with overlays; suggest `/system2:compose <overlay_path>` if overlays are desired.
+Present the output to the user. The report covers:
 
-Present the Step 2 result (`bundle_freshness` provenance and `bundle_tampered` status):
+- **Status**: one of:
+  - **Current**: base and overlays match the lock file. No action needed.
+  - **Stale base**: the installed System2 plugin version differs from the version recorded in the lock file. The user should recompose.
+  - **Stale overlay**: one or more overlay manifests or content files have changed since the last composition.
+  - **Broken**: an overlay source path or project-local overlay copy is missing.
+  - **No lock file**: no `spec/overlay-manifest.lock` exists. The project has not been composed with overlays.
 
-- **Untampered (`ok`)**: vendored engine matches `BUNDLE.json`; no action needed.
-- **Tampered**: warn clearly that `_system2_compiler/` was modified and should be reinstalled or regenerated via `compiler/tools/build_bundle.py`.
+- **System2 version**: installed vs. locked version.
+- **Composed orchestrator**: whether `.system2/claude-code/orchestrator.md` exists and has a `<!-- COMPOSED: ... -->` header.
+- **Per-overlay status**: source path, local copy, manifest hash, and content hash compared to lock.
+- **Findings**: specific details about any drift, breakage, or legacy System2 persona detected in `CLAUDE.md` (advisory only; never auto-edited).
+
+Then present the bundle-integrity findings from step 2b:
+
+- **`bundle_freshness`**: the recorded `compiler_source_sha256`, `compiler_version`, and `generated_from` provenance of the vendored engine. Informational.
+- **`bundle_tampered`**: `ok` when the vendored subtree matches its recorded hash; a **loud warning** when it does not — the vendored `_system2_compiler/` bundle was hand-edited and must be regenerated via the compiler's `tools/build_bundle.py`.
+
+### 4. Suggest next steps
+
+Based on the status:
+
+- **Current**: Tell the user everything is up to date.
+- **Stale base** or **Stale overlay**: Suggest running `/system2:compose --from-lock` to refresh the composition using the overlay paths recorded in the lock file.
+- **Broken**: Tell the user which overlay source paths or local copies are missing. They need to fix the paths first, then run `/system2:compose --from-lock`.
+- **No lock file**: Tell the user this project has not been composed with overlays. If they want to add overlays, use `/system2:compose <overlay_path>`.
+
+For `bundle_tampered`:
+
+- **`ok`**: No action needed; the vendored engine is intact.
+- **tampered**: Warn the user that the vendored `_system2_compiler/` bundle has been hand-edited and may behave unpredictably. They should reinstall the plugin or regenerate the bundle via the compiler's `tools/build_bundle.py`. This is informational and does not block composition.
 
 ## Notes
 
-- If findings mention legacy System2 persona sections in `CLAUDE.md`, remind the user to review and remove only those legacy sections manually while preserving project guidance.
-- `/system2:doctor` does not re-validate overlay manifests or check conflicts — those run during `/system2:compose`.
+- This command is strictly read-only. It does not modify any files and does not start an engineering workflow.
+- If `Findings` mentions legacy System2 persona instructions in `CLAUDE.md`, remind the user to review and remove only the legacy System2 sections manually while preserving project-specific guidance.
+- It does not re-validate overlay manifests or check for conflicts — those checks happen during `/system2:compose`.
+- The exit code is 0 when status is "current", 1 otherwise. This is informational, not an error.

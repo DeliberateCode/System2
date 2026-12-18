@@ -29,8 +29,9 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/composer.py" --base "${CLAUDE_PLUGIN_ROOT
 
 ## Workflow boundaries
 
-- System2 is opt-in per conversation and never creates or modifies project instruction files (`CLAUDE.md`, `AGENTS.md`, `.claude/rules/`).
-- Ending a workflow (see Workflow lifecycle below) stops System2 obligations without erasing chat history; start a fresh conversation for clean context separation.
+- System2 is opt-in per conversation. Existing project instruction files (`CLAUDE.md`, `AGENTS.md`, `.claude/rules/`) remain readable under Claude Code's normal instruction hierarchy; System2 does not create or modify them.
+- When this workflow completes (after Gate 5 approval or completion of bounded work), is cancelled, or the user explicitly exits the workflow, stop applying System2 workflow obligations while preserving useful project evidence under `spec/`. Waiting at an approval gate (including Gate 5) is not completion.
+- Ending a workflow does not erase instructions already present in chat history; recommend starting a fresh conversation for clean context separation.
 
 <!-- BEGIN SYSTEM2 WORKFLOW -->
 # Claude System2 Persona

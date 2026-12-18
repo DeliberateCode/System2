@@ -13,7 +13,7 @@ Set `PROJECT_ROOT` to the current project root directory and `PLUGIN_ROOT` to `$
 
 ## 1. Identify the operation
 
-Classify the single requested operation **before** interpreting positional operands (and track optional flags `--dry-run`, `--allow-injection`, `--allow-newer-schema`, `--force`):
+Inspect **all** requested operations and flags **before** interpreting positional operands (track `--dry-run`, `--allow-injection`, `--allow-newer-schema`, `--force`, and any `--add`/`--remove` flags):
 
 1. **Profile mutation** (go to **Section 3: Profile mutations**):
    - `--save-profile <name>` (captures current lock composition as a profile)
@@ -31,7 +31,7 @@ Classify the single requested operation **before** interpreting positional opera
    - If none are given, check `.system2/overlays.json` for an `"overlays"` array of path strings. If still none, tell the user:
      `Usage: /system2:compose <overlay_path> [overlay_path...] [--dry-run]` (or `/system2:compose --from-lock`, or list overlay paths in `.system2/overlays.json`) and stop.
 
-If the user mixes mutually exclusive operations, pass the requested flags to `composer.py` and relay its error verbatim rather than inventing custom parsing rules.
+If the user mixes mutually exclusive operations or passes extra/inapplicable flags, **preserve every supplied operation and flag** (passing any extra positional overlay paths via `--overlays`, `--add` via `--profile-add`, `--remove` via `--profile-remove`, and forwarding `--force`/`--dry-run`) when invoking `composer.py`, and relay its error verbatim rather than silently dropping conflicting arguments. If `--from-lock` is combined with explicit overlay paths, tell the user they are mutually exclusive and stop without running `composer.py`.
 
 ## 2. Preview, approve, then apply (compose, `--from-lock`, `--profile`, `--uninstall`)
 
@@ -54,26 +54,26 @@ python3 "${PLUGIN_ROOT}/scripts/composer.py" \
   --format text
 ```
 
-Include `--allow-newer-schema` only if the user requested degraded composition. Capture stdout, stderr, and exit code. If exit code is non-zero, handle per **Section 4** and stop.
+Include `--allow-newer-schema` only if the user requested degraded composition (and forward any conflicting/extra flags from Section 1 so `composer.py` rejects invalid combinations). Do not pass `--allow-injection` during preview. Capture stdout, stderr, and exit code. If exit code is non-zero, handle per **Section 4** and stop.
 
 ### Step 2b: Present preview and warnings
 
-Show the report from stdout (overlays composed/removed, contributions applied, composed `.system2/claude-code/orchestrator.md` line count or removal summary, files to be written or removed). Highlight any warnings clearly:
+Show the report from stdout (overlays composed/removed, remaining overlays on uninstall, contributions applied, composed `.system2/claude-code/orchestrator.md` line count or removal summary, files to be written or removed). Highlight any warnings clearly:
 
 - **Deferred contributions** (hooks/tools declared by overlays but not applied in this phase): list scope and count.
 - **Semantic tension warnings** (stderr `Semantic tensions (warnings):`): list each warning for review.
-- **Size warning** (stderr warning about `.system2/claude-code/orchestrator.md` exceeding 500 lines): relay to the user.
+- **Size warning** (stderr warning about `.system2/claude-code/orchestrator.md` exceeding 500 lines) and any other stderr `WARNING:` lines: relay to the user.
 - **Prompt injection warnings** (stderr lines mentioning `prompt injection`): present with high visibility and name the flagged overlay content files. This is a security gate requiring explicit user acknowledgment before write mode.
 
 ### Step 2c: Require explicit approval
 
 - If the user passed `--dry-run`, tell them the dry run is complete, no files were written, and how to apply without `--dry-run`, then stop.
-- Otherwise, ask for explicit approval before writing (naming the profile on `--profile <name>` or removal on `--uninstall <overlay-name>`). If prompt injection warnings appeared, explicitly ask the user to confirm they trust the flagged overlay content before proceeding.
+- Otherwise, ask for explicit approval before writing (naming the profile on `--profile <name>` or removal on `--uninstall <overlay-name>`). If prompt injection warnings appeared, explicitly ask the user to confirm they trust the flagged overlay content before proceeding (even if `--allow-injection` was supplied on the initial command).
 - Wait for approval. If declined, stop without writing.
 
 ### Step 2d: Execute in write mode
 
-After approval, re-run the exact command from Step 2a **without `--dry-run`**, forwarding `--allow-injection` (only when prompt injection warnings were explicitly approved) and `--allow-newer-schema` (only when opted in):
+After approval, re-run the exact command from Step 2a **without `--dry-run`**, forwarding `--allow-injection` (only when prompt injection warnings appeared and were explicitly approved) and `--allow-newer-schema` (only when opted in):
 
 ```sh
 python3 "${PLUGIN_ROOT}/scripts/composer.py" \
@@ -89,9 +89,9 @@ If exit code is 0, report completion (and for `--profile`, surface the activatio
 
 ## 3. Profile mutations (`--save-profile`, `create`, `edit`, `delete`)
 
-Profile mutations update only the stored profile definition (`~/.system2/profiles.json`) and never write project artifacts or recompose on their own. **`composer.py` rejects `--dry-run` for profile mutations — never pass `--dry-run` here.**
+Profile mutations update only the stored profile definition (`~/.system2/profiles.json`) and never write project artifacts or recompose on their own. Do **not** run a dry-run preview step for profile mutations. However, if the user explicitly passed `--dry-run`, **never discard `--dry-run` and execute the mutation** — forward `--dry-run` to `composer.py` (which exits 1 without modifying the profile store) and relay its error verbatim, then stop.
 
-Run the matching command (include `--force` on save/create only when the user explicitly intends to overwrite an existing profile):
+Run the matching command (forward `--force` only when passed by the user, and preserve any conflicting/extra flags such as `--dry-run` so `composer.py` rejects invalid combinations):
 
 - Save current lock composition:
   `python3 "${PLUGIN_ROOT}/scripts/composer.py" --base "${PLUGIN_ROOT}" --project "${PROJECT_ROOT}" --save-profile "<name>" [--force] --format text`
@@ -104,10 +104,10 @@ Run the matching command (include `--force` on save/create only when the user ex
 
 If exit code is non-zero, present the composer's error (exit 1: validation error; exit 3: I/O error) and stop.
 
-On success, present the mutation summary (profile name, store location, resulting overlay set or deletion confirmation). Then check the output for the active-profile signal (`Profile '<name>' is currently active in this project.` in text mode, or `active_in_project` in JSON):
+On success, present the mutation summary (profile name, store location, resulting overlay set or deletion confirmation). Then check the output for the active-profile signal (`Profile <name> is currently active in this project.` in text mode, or `active_in_project` in JSON):
 
 - If **not** active in this project, stop — only the stored profile changed.
-- If **active** in this project, ask: `Profile '<name>' is active in this project. Recompose now?`
+- If **active** in this project, ask: `Profile <name> is active in this project. Recompose now?`
   - On approval: run **Section 2** for `--profile <name>` (full dry-run preview, approval gate, then write).
   - On decline: tell the user `No changes were made to this project's composed artifacts.` and stop.
 - Never recompose automatically.
@@ -116,7 +116,7 @@ On success, present the mutation summary (profile name, store location, resultin
 
 Relay the composer's stderr output accurately by exit code:
 
-- **Exit 1 (Validation error):** invalid arguments, mutually exclusive flags, missing/invalid overlay manifest or path, unknown profile, or unsupported newer `schema_version` (if newer schema, ask whether to retry with `--allow-newer-schema`).
+- **Exit 1 (Validation error):** invalid arguments, mutually exclusive flags, missing/invalid overlay manifest or path, unknown profile, or unsupported newer `schema_version` (if newer schema, ask whether to retry from the dry-run preview in Step 2a with `--allow-newer-schema`).
 - **Exit 2 (Structural conflict):** auxiliary agent collision, `known_conflicts`, or `after` ordering cycle.
 - **Exit 3 (I/O error):** check directory permissions and disk space.
 - **Exit 4 (Prompt injection blocked):** occurs in write mode without `--allow-injection`; show flagged content and require explicit approval before retrying with `--allow-injection`.
