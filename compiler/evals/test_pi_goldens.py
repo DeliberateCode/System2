@@ -70,7 +70,7 @@ class PiProjectionTest(unittest.TestCase):
         text = Path(
             self.root, ".pi", "skills", "system2-role-executor", "SKILL.md"
         ).read_text()
-        self.assertIn("## TDD Verification Loop", text)
+        self.assertIn("## Implementation and Verification Loop", text)
         self.assertIn("Pi controls active tools and project trust", text)
         self.assertNotIn("system2_child_complete", text)
         self.assertNotIn("Write scope:", text)

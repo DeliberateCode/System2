@@ -25,7 +25,7 @@ _ROLE_EXCERPTS = {
         "Traceability (REQ IDs -> TASK IDs)",
     ),
     "executor": (
-        "## TDD Verification Loop",
+        "## Implementation and Verification Loop",
         "bias toward small, reviewable changes and strong tests",
         "corrective requirement packet",
         "system2 quality check --tier fast",
@@ -34,8 +34,8 @@ _ROLE_EXCERPTS = {
         "regenerate them when needed.",
     ),
     "docs-release": (
-        "Leave repository instructions and `AGENTS.md` files at any depth to the governance owner, "
-        "even with an approved task lease.",
+        "Leave repository instructions and `AGENTS.md` files at any depth to the user/repository owner "
+        "under a separately authorized operation, even with an approved task lease.",
     ),
     "test-engineer": (
         "Classify: flaky vs deterministic vs environment.",
@@ -230,6 +230,7 @@ class CanonicalRoleContractTest(unittest.TestCase):
                     artifact = _read(self.projects[target], path_for(name))
                     self.assertEqual([], _missing(artifact, excerpts))
                     self.assertIn("final completion response", artifact)
+                    self.assertIn("## Shared Quality Policy", artifact)
                     self.assertIn("Do not spawn another subagent, approve gates", artifact)
 
     def test_emitted_role_inventories_are_exactly_thirteen(self):

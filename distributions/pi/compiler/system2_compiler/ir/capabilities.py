@@ -62,26 +62,37 @@ _BLOCKING_SEMANTICS = (
         enforcement_point="PreToolUse",
         blocking=True,
         description=(
-            "Access to sensitive files and cross-boundary edits is blocked."
+            "Access to sensitive files is blocked; cross-boundary edits emit "
+            "advisory warnings."
         ),
     ),
     BlockingSemantic(
         capability="format",
         enforcement_point="PostToolUse",
         blocking=False,
-        description="Edited files are formatted after a successful edit.",
+        description=(
+            "Informational post-edit hook attempts formatting when a supported "
+            "formatter is available (exits 0; not acceptance evidence)."
+        ),
     ),
     BlockingSemantic(
         capability="typecheck",
         enforcement_point="PostToolUse",
         blocking=False,
-        description="Edited files are type-checked after a successful edit.",
+        description=(
+            "Informational post-edit hook runs a type diagnostic when a "
+            "supported checker is available and reports errors (exits 0; not "
+            "acceptance evidence)."
+        ),
     ),
     BlockingSemantic(
         capability="budget",
         enforcement_point="SubagentStop",
         blocking=False,
-        description="The change budget is reported when a subagent stops.",
+        description=(
+            "Advisory SubagentStop hook reports any configured change budget "
+            "(exits 0)."
+        ),
     ),
 )
 

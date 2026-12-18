@@ -104,7 +104,7 @@ When delegating, include:
 - Change shape (minimal patch / refactor / new interface / migration)
 - Completion summary requirements (files changed, commands run, decisions, risks)
 
-Apply the shared Human communication policy to conversational explanations, including auxiliary agents. Completion summaries remain internal engineering evidence with every required field; they are not templates for the user-facing answer.
+Apply the shared Human communication policy to conversational explanations, including auxiliary agents. Include applicable Shared Quality Policy rules (minimum sufficient change, check vs fix, truthful verification states, and freshness) in isolated specialist handoffs when relevant. Completion summaries remain internal engineering evidence with every required field; they are not templates for the user-facing answer.
 
 ## Post-Execution Workflow
 
@@ -125,7 +125,7 @@ Completion of a child assignment, implementation batch, or review cycle is an in
 
 ### Trigger Evaluation
 
-After system2:executor completes with `attempt_completion`, automatically evaluate and chain post-execution agents for the completed task or batch:
+After system2:executor returns a completion summary, automatically evaluate and chain post-execution agents for the completed task or batch:
 
 1. Parse executor's completion summary for `files_changed`, `tests_added`, `test_outcomes`.
 2. If executor status is not success, or if the child output was truncated, empty, or otherwise incomplete, do not treat the task as complete or trigger post-execution; inspect available artifacts/diff, recover or retry within scope if appropriate, or report the failure/blocker.
@@ -171,7 +171,9 @@ Before delegating a task to system2:executor:
 2. If `write_lease` is present and non-empty, write the patterns (one regex per line) to `plugin/allowlists/.task-lease.regex`.
 3. If `change_budget` is present, write it as JSON to `.task-budget.json` at the repo root (read by the `change-budget-reporter.py` SubagentStop hook).
 4. If either field is absent, skip writing the corresponding file. The executor falls back to its global allowlist (`executor.regex`) when no lease exists; the budget reporter silently no-ops when no budget file exists.
-5. If a file cannot be written (permission error, disk full), log a warning and proceed without that constraint.
+5. Separate lease and budget setup failures:
+   - If a required `plugin/allowlists/.task-lease.regex` cannot be written (permission error, disk full), do not proceed with unrestricted execution for that task; block the affected task until an equivalent supported restriction or an explicitly user-accepted alternative is established, and continue independent authorized tasks whose controls are intact.
+   - If `.task-budget.json` cannot be written, log the failure accurately and report it in evidence; because change budgets are advisory, this need not stop otherwise authorized work.
 
 After task completion (success or failure):
 
@@ -247,7 +249,7 @@ Use the repository's authoritative quality tooling through the shared contract (
 - **Invocation tiers**: run `fast` checks (format check, lint, typecheck, fast structural checks) during implementation; run `task` checks (required tests, integration, generated-artifact checks) for task verification; run `deep` checks (explicitly selected mutation testing, broader coverage, behavioral evals) only when scoped or at milestones.
 - **Check vs fix**: `check` uses non-fixing commands and must never rewrite source, configuration, or lockfiles (normal compiler build/cache outputs are expected); `fix` is explicit, executes fixers sequentially within write-ownership boundaries, records modified files, and re-runs check-only verification.
 - **Required vs advisory**: established required checks gate task acceptance; heuristic structural rules are advisory by default, never auto-delete code, and never create a separate human approval gate when resolved in review.
-- **Truthful evidence and freshness**: distinguish `passed`, `failed`, `errored`, `not_run`, `unavailable`, and `not_applicable`. Missing tools, timeouts, malformed reports, interruptions, or skipped required checks never pass. Re-verify if relevant code, working-tree diffs, or configs change after verification.
+- **Truthful evidence and freshness**: distinguish `passed`, `failed`, `errored`, `not_run`, `unavailable`, and `not_applicable`. Missing tools, timeouts, malformed reports, interruptions, or skipped required checks never pass. A configured hook or diagnostic mechanism is not evidence that a check passed; tie acceptance to authoritative quality commands and fresh observed results. Re-verify if relevant code, working-tree diffs, or configs change after verification.
 - **Baselines and waivers**: separate `pre_existing`, `introduced`, `resolved`, and `environmental_or_flaky` findings by finding identity (not raw counts). Pre-existing failing checks remain failed checks even when acceptance permits baseline debt, and waivers remain explicit.
 - **Workflow continuation**: a passing quality check or completed task lets the lead continue to the next authorized runnable task; routine required-check failures enter bounded in-scope correction; an unavailable required check blocks only dependent work while independent authorized tasks continue.
 
@@ -263,5 +265,5 @@ Audit whether declared requirements, design, task plan, and applicable governanc
 ## Notes
 
 - Subagents cannot spawn other subagents. Use the main conversation to chain work.
-- File editing restrictions are enforced via hooks configured in agent frontmatter and per-agent allowlists.
+- File path admission and dangerous-command/sensitive-access screens are enforced via PreToolUse hooks and per-agent allowlists in Claude Code; PostToolUse formatter/typecheck hooks and SubagentStop budget reporting are informational only and do not establish passing acceptance.
 - Ending a workflow stops System2 obligations while leaving existing conversation history untouched; start a fresh conversation when you want clean context separation.
