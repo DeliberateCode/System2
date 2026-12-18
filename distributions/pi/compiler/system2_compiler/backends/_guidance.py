@@ -34,9 +34,8 @@ def _workflow(ir: System2Graph) -> str:
     for native, guidance in (
         (" completes with `attempt_completion`", " returns a completion summary"),
         (
-            "Create or update `spec/post-execution-log.md` with a header (timestamp, task/batch identifier, executor summary reference)",
-            "Start or update a run in `spec/post-execution-log.md` with a timestamp, task/batch identifier, and executor summary "
-            "reference. Carry forward approved scope overrides for this task.",
+            "Create or update `spec/post-execution-log.md` with a header (timestamp, task/batch identifier, executor summary reference) and a concise verification plan (required and triggered checks, why conditional checks apply, and checks skipped).",
+            "Start or update a run in `spec/post-execution-log.md` with a timestamp, task/batch identifier, executor summary reference, any approved scope overrides carried forward for this task, and a concise verification plan (required and triggered checks, why conditional checks apply, and checks skipped).",
         ),
         ("modify CLAUDE.md", "modify repository instructions"),
     ):
@@ -224,10 +223,10 @@ def render_orchestrator_guidance(
         "handoff; do not assume broader approval.",
         "3. On return, check the actual changes against the delegated scope and "
         "record the observed file count, new symbols, and interface changes against "
-        "the approved budget fields—along with anything you could not verify—in the "
-        "verification log (`spec/post-execution-log.md`). Explain material "
-        "deviations and verification limits to the user when they affect the "
-        "decision; include routine counts in conversation when requested or useful "
+        "any configured budget fields (when present)—along with anything you could "
+        "not verify—in the verification log (`spec/post-execution-log.md`). Explain "
+        "material deviations and verification limits to the user when they affect "
+        "the decision; include routine counts in conversation when requested or useful "
         "to explain the result. If there are unexplained or out-of-scope changes, "
         "stop the affected task and ask before continuing dependent work; do not "
         "revert caller changes.",
@@ -407,8 +406,11 @@ def workflow_status() -> List[str]:
 def render_role_guidance(ir: System2Graph, name: str, contract: str) -> List[str]:
     lines = [
         *_template_section(ir, "Human communication policy").splitlines(),
-        "", "## Role contract", "", *contract.splitlines(),
     ]
+    quality_section = _template_section(ir, "Shared Quality Policy")
+    if quality_section:
+        lines.extend(["", *quality_section.splitlines()])
+    lines.extend(["", "## Role contract", "", *contract.splitlines()])
     lines.extend([
         "", "When delegated to or explicitly requested directly, complete only the "
         "assigned bounded specialist task. Return the completion summary to the "

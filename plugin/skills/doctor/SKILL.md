@@ -56,6 +56,8 @@ report.
 
 ### 3. Present the results
 
+If either diagnostic command cannot run or exits with an unexpected error (for example, exit 3 on a runtime or version error), report it as errored or unrun rather than healthy.
+
 Present the output to the user. The report covers:
 
 - **Status**: one of:

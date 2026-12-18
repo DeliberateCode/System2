@@ -7,6 +7,23 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-17
+
+### Changed
+
+- Projected `## Shared Quality Policy` into generated Codex and Pi specialist skills via `render_role_guidance()` in `compiler/system2_compiler/backends/_guidance.py`, added an explicit handoff reminder to `## Delegation contract` in `plugin/skills/run/SKILL.md`, retained concise standalone and gate/workflow boundaries across specialist prompts without duplicating role-contract rules, and kept local truthful-verification-state fallbacks only in the native Claude Code specialists that execute checks or scanners (`executor`, `test-engineer`, `eval-engineer`, `security-sentinel`).
+- Clarified executor escalation and scope discretion in `plugin/agents/executor.md` (distinguishing implementation means from approved outcomes, interfaces, permissions, and required verification routed to the parent) and renamed `## TDD Verification Loop` to `## Implementation and Verification Loop`.
+- Preserved the boundary-artifact obligation in `plugin/agents/design-architect.md` (`spec/interfaces.json` and `spec/module-boundaries.json` must exist, remain accurate, and match the approved design, while allowing existing accurate files to remain untouched when unchanged) and replaced its stale schema section reference.
+- Made numerical `change_budget` fields (`max_files`, `max_new_symbols`) optional and grounded in `plugin/agents/task-planner.md` while keeping `interface_policy` required and aligning orchestrator budget logging in `compiler/system2_compiler/backends/_guidance.py`.
+- Made `plugin/agents/mcp-toolsmith.md` outputs and guardrails proportional to actual tool-contract changes and concrete failure modes, updated `plugin/agents/postmortem-scribe.md` to cap action items at up to 5 supported items and preserve root-cause uncertainty with incident-appropriate remedies, and removed the fixed 1–5 corrective requirement default in `plugin/agents/requirements-engineer.md`.
+- Separated write-lease vs. budget setup failures in `plugin/skills/run/SKILL.md` so failing to write a required `.task-lease.regex` blocks only the affected task while failing to write advisory `.task-budget.json` is logged without halting authorized work.
+- Clarified blocking `PreToolUse` enforcement vs. informational/advisory `PostToolUse` and `SubagentStop` hooks in `compiler/system2_compiler/backends/capabilities/claude_code.json`, `compiler/system2_compiler/ir/capabilities.py`, and `plugin/skills/run/SKILL.md` so configured hooks are never treated as passing acceptance evidence.
+- Fixed operand routing and CLI-contract alignment in `plugin/skills/compose/SKILL.md` (inspecting all operations/flags before positional paths, preserving conflicting operations and extra flags for `composer.py`, rejecting `--from-lock` combined with explicit overlay paths, forwarding explicit `--dry-run` on profile mutations rather than discarding it and executing a mutation, matching the active-profile text signal, and preserving preview/warning approval semantics) and added truthful error/unrun reporting guidance to `plugin/skills/doctor/SKILL.md`.
+- Fixed the fragmented `spec/post-execution-log.md` substitution in `compiler/system2_compiler/backends/_guidance.py`, replaced stale `attempt_completion` references with neutral completion-response wording, clarified `CLAUDE.md`/`AGENTS.md` ownership in `plugin/agents/docs-release.md`, and broadened authoritative command sources across verification/release specialists.
+- Regenerated committed Codex/Pi distributions, vendored Claude compiler bundle, release manifests, compiler goldens, and CLI contract snapshots for `1.4.2`.
+
+**Verification limits:** Deterministic checks (`regen_all.py --check`, `_freshness.py`, `check_no_old_repo_refs.py`, `evals/run_evals.py` 60/60, top-level `evals` unit suite 253/253, compiler golden driver 6/6, and compiler unit/integration suite 360 tests on Python 3.12 with 3 local optional-toolchain skips for `cmake/ctest`, `gradle`/Java, and `mvn`/Java) passed. Live model execution, CI `channel-smoke`, and `gitleaks` were not run locally.
+
 ## [1.4.1] - 2026-12-12
 
 ### Added
