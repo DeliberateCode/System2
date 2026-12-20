@@ -42,9 +42,30 @@ Open your project and start the workflow explicitly with:
 - Directly requesting a System2 role skill completes only that bounded assignment without activating the full workflow.
 - Use `/system2-doctor` for a read-only summary of the current workflow state and runtime diagnostics (installed System2 revision/source, active `subagent` implementation, workflow and continuation guard status, legacy or shadowing `.pi/` files, and the most recent settlement metadata). `/system2-compose` and `/system2-profile` work with the bundled compiler. None of these commands start an engineering workflow. See [examples for overlays and profiles](../overlays/codex-pi.md).
 
+### Optional shared default
+
+With an existing profile named `design`, run these in Pi:
+
+```text
+/system2-compose --set-default design
+/system2-profile --default
+/system2-doctor --default
+/system2 Review the import queue
+```
+
+Review and confirm the shared choice. Profile shows what you chose; doctor predicts a new start here. Use a leading `--no-default` to skip inheritance once, not this project's Pi composition.
+
+**Pi 1.10.0 parses the prompt before System2 sees it.** It removes grouping quotes and collapses unquoted whitespace, including newlines. System2 preserves the remaining expanded text exactly, not the original input.
+
+- `/system2 "--no-default" review` requests bypass with task `review`.
+- `/system2 -- --no-default review` passes `--no-default review` literally without bypass.
+- `/system2 --no-default -- review --no-default` requests bypass with task `review --no-default`. Once the task begins, later options are literal.
+
+After an update or reload, check `/system2-doctor --default`. If inherited guidance changed, repair the sources and review the same name again, or use `/system2-compose --clear-default`. For a stale explicit lock, preview `/system2-compose --from-lock`. See the [worked example and recovery guide](../overlays.md#choose-a-shared-default).
+
 ## Runtime boundary and continuation guard
 
-The parent session keeps user approvals and dispatches each specialist through the `subagent` tool. System2 checks its specialist definition before dispatch and blocks the call if the definition is missing or conflicting. The official extension starts a separate Pi process with the task and role skill. The child runs with Pi's normal subprocess configuration and permissions. If delegation is unavailable, the workflow pauses.
+The parent session keeps user approvals and dispatches each specialist through the `subagent` tool. System2 checks its specialist definition before dispatch and blocks the call if the definition is missing or conflicting. The official extension starts a separate Pi process with the task and role skill. For an inherited auxiliary it uses the same specialist with a private reader and the verified contract, not a new role or per-call tool filter. The child runs with Pi's normal subprocess configuration and permissions. If delegation is unavailable, the workflow pauses.
 
 System2's Pi adapter also validates `system2-specialist` results without modifying the vendored Pi v1.6.0 upstream example: if a System2 specialist child stops with `stopReason="length"`, `error`, `aborted`, or empty evidence (even with process exit code `0`), System2 marks the result incomplete (`isError: true`) so truncated output is never accepted as proof of task completion. Unrelated `subagent` calls that do not target `system2-specialist` are left untouched.
 

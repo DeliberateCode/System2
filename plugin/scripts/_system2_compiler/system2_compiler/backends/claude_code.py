@@ -12,7 +12,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 from system2_compiler.channel_version import _resolve_system2_version as _get_system2_version
 from system2_compiler.ir.graph import System2Graph
 
-from . import _degradation
+from . import _degradation, _generated
 from .base import (
     DoctorReport,
     UninstallResult,
@@ -44,8 +44,10 @@ _DESCRIPTOR_PATH = os.path.join(
 
 # Contribution rendering (lifted verbatim from composer._render_contribution)
 
-def _resolve_content_file(overlay_path: str, content_file: str) -> str:
-    """Read and return content of a referenced file from the overlay directory."""
+def _resolve_content_file(overlay_path: str, content_file: str, content=None) -> str:
+    """Use captured bytes for verification and the legacy loader for ordinary compose."""
+    if content is not None:
+        return content[overlay_path, content_file].decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     full = os.path.join(overlay_path, content_file)
     with open(full, "r", encoding="utf-8") as fh:
         return fh.read()
@@ -56,18 +58,19 @@ def _render_contribution(
     overlay_name: str,
     overlay_local_path: str,
     contribution_type: str,
+    captured=None,
 ) -> str:
     """Render a single contribution for inclusion in composed CLAUDE.md."""
     # --- orchestrator.principles: always inline ---
     if contribution_type == "orchestrator.principles":
         content_file = contribution.get("content_file", "")
-        content = _resolve_content_file(overlay_local_path, content_file)
+        content = _resolve_content_file(overlay_local_path, content_file, captured)
         return content.rstrip("\n")
 
     # --- orchestrator.gates.N.consultation: always inline ---
     if contribution_type.startswith("orchestrator.gates.") and contribution_type.endswith(".consultation"):
         content_file = contribution.get("content_file", "")
-        content = _resolve_content_file(overlay_local_path, content_file)
+        content = _resolve_content_file(overlay_local_path, content_file, captured)
         phase = contribution.get("phase", "pre-delegation")
         cid = contribution.get("id", "")
         return f"[{phase}] ({overlay_name}/{cid}) {content.rstrip(chr(10))}"
@@ -88,7 +91,7 @@ def _render_contribution(
         local_path = f".system2/overlays/{overlay_name}/{content_file}"
 
         if inline:
-            content = _resolve_content_file(overlay_local_path, content_file)
+            content = _resolve_content_file(overlay_local_path, content_file, captured)
             return (
                 f"- **{anchor_name}** (from {overlay_name}): "
                 f"{content.rstrip(chr(10))}"
@@ -161,6 +164,7 @@ def _generate_claude_md(
     ordered_contributions: dict,
     overlays: list,
     timestamp: str = "",
+    content=None,
 ) -> Tuple[str, Dict[str, int]]:
     """Produce a composed CLAUDE.md from the base content and ordered contributions."""
     lines = base_claude_md.split("\n")
@@ -265,7 +269,7 @@ def _generate_claude_md(
                 for overlay_name, contrib, overlay_path in principles:
                     rendered = _render_contribution(
                         contrib, overlay_name, overlay_path,
-                        "orchestrator.principles",
+                        "orchestrator.principles", content,
                     )
                     out.append(rendered)
                     out.append("")
@@ -302,7 +306,7 @@ def _generate_claude_md(
                                 for oname, cdata, opath in phase_entries:
                                     scope = f"orchestrator.gates.{gate_num}.consultation"
                                     rendered = _render_contribution(
-                                        cdata, oname, opath, scope,
+                                        cdata, oname, opath, scope, content,
                                     )
                                     out.append(f"    - {rendered}")
                     continue
@@ -333,7 +337,7 @@ def _generate_claude_md(
     # safety blocks.
     _insert_overlay_sections(
         out, agent_sections, spec_sections, aux_agents,
-        mcp_servers, permissions_list, deferred,
+        mcp_servers, permissions_list, deferred, content,
     )
 
     composed = "\n".join(out)
@@ -348,6 +352,7 @@ def _insert_overlay_sections(
     mcp_servers: List[Tuple[str, dict, str]],
     permissions_list: List[Tuple[str, dict, str]],
     deferred: Dict[str, int],
+    content=None,
 ) -> None:
     """Append overlay-specific sections to *out*."""
 
@@ -375,7 +380,7 @@ def _insert_overlay_sections(
             for type_path, entries in agent_sections[agent_name]:
                 for overlay_name, contrib, overlay_path in entries:
                     rendered = _render_contribution(
-                        contrib, overlay_name, overlay_path, type_path,
+                        contrib, overlay_name, overlay_path, type_path, content,
                     )
                     out.append(rendered)
             out.append("")
@@ -877,6 +882,7 @@ def _write_outputs(
     pending_content_copies: Optional[List[Tuple[str, str, dict]]] = None,
     overlay_info_for_lock: Optional[List[dict]] = None,
     valid_anchors_by_agent: Optional[Dict[str, List[str]]] = None,
+    verify_previous=None,
 ) -> List[str]:
     """Write composed artifacts atomically without touching CLAUDE.md or AGENTS.md."""
     if pending_content_copies is None:
@@ -916,6 +922,14 @@ def _write_outputs(
         except (OSError, json.JSONDecodeError):
             prev_lock = None
 
+        if verify_previous is not None:
+            # Recheck ownership after rendering, before backups or destructive work.
+            original, agents, remaining = verify_previous()
+            if (original != prev_lock or len(remaining) != len(overlay_info_for_lock)
+                    or any({**entry, "content_hash": ""} != planned
+                           for entry, planned in zip(remaining, overlay_info_for_lock))):
+                raise ValueError("Claude lock or remaining manifests changed during removal")
+            prev_lock["contributions_applied"]["auxiliary_agents"] = agents
         if prev_lock is None:
             previous_overlays: Dict[str, str] = {}
             previous_agents: Dict[str, str] = {}
@@ -939,6 +953,8 @@ def _write_outputs(
             prev_agent = previous_agents[prev_name]
             if os.path.isfile(prev_agent):
                 stale_agents.append(prev_agent)
+    elif verify_previous is not None:
+        raise ValueError("Claude lock disappeared during removal")
 
     # Back up existing files and overlay directories.
     backups: List[Tuple[str, str]] = []  # (original_path, backup_path)
@@ -1152,10 +1168,10 @@ def _write_outputs(
 
 # IR -> Claude lowering driver
 
-def _ordered_from_ir(ir: System2Graph) -> dict:
+def _ordered_entries(contributions) -> dict:
     """Reconstruct the oracle's ``ordered`` dict from the IR's ordered contributions."""
     ordered: dict = {}
-    for key, records in ir.contributions.scopes.items():
+    for key, records in contributions.scopes.items():
         ordered[key] = [
             (rec.overlay_name, rec.raw, rec.overlay_path) for rec in records
         ]
@@ -1172,7 +1188,7 @@ def _contributions_applied_from_ir(ir: System2Graph) -> Dict[str, List[str]]:
         ids = []
         for rec in records:
             contrib = rec.raw
-            cid = (
+            cid = contrib["name"] if type_path == "auxiliary_agents" else (
                 contrib.get("id")
                 or contrib.get("name")
                 or contrib.get("tool")
@@ -1181,7 +1197,7 @@ def _contributions_applied_from_ir(ir: System2Graph) -> Dict[str, List[str]]:
             if cid:
                 ids.append(cid)
         if ids:
-            contributions_applied[type_path] = ids
+            contributions_applied.setdefault(type_path, []).extend(ids)
     return contributions_applied
 
 
@@ -1189,6 +1205,7 @@ def _compute_idempotency(
     ir: System2Graph,
     overlay_info_for_lock: List[dict],
     project_path: str,
+    *, content=None, previous_lock=None,
 ) -> Tuple[str, str]:
     """Compute (content_fingerprint, composed_at) exactly as the oracle does."""
     valid_anchors_by_agent = ir.anchors.anchors_by_agent()
@@ -1208,6 +1225,9 @@ def _compute_idempotency(
                 oi.manifest, content_files, valid_anchors_by_agent
             )
             for cf in sorted(content_files):
+                if content is not None:
+                    fp_hasher.update(content[source_path, cf])
+                    continue
                 cf_path = os.path.join(source_path, cf)
                 if os.path.isfile(cf_path):
                     with open(cf_path, "rb") as fh:
@@ -1216,17 +1236,14 @@ def _compute_idempotency(
 
     prev_lock_path = os.path.join(project_path, "spec", "overlay-manifest.lock")
     composition_timestamp = ""
-    if os.path.isfile(prev_lock_path):
+    if content is None and os.path.isfile(prev_lock_path):
         try:
             with open(prev_lock_path, "r", encoding="utf-8") as fh:
-                prev_lock = json.load(fh)
-            if (
-                isinstance(prev_lock, dict)
-                and prev_lock.get("content_fingerprint") == content_fingerprint
-            ):
-                composition_timestamp = prev_lock.get("composed_at", "")
+                previous_lock = json.load(fh)
         except (OSError, json.JSONDecodeError):
             pass
+    if isinstance(previous_lock, dict) and previous_lock.get("content_fingerprint") == content_fingerprint:
+        composition_timestamp = previous_lock.get("composed_at", "")
     if not composition_timestamp:
         composition_timestamp = datetime.datetime.now(
             datetime.timezone.utc
@@ -1302,6 +1319,107 @@ def _compute_stale_artifacts(
             stale.append(deployed_agent)
 
     return stale
+
+
+def _cache_members(cache, files):
+    members = {cache: set()}
+    for relative in files:
+        folder = cache
+        for part in relative.split("/"):
+            members.setdefault(folder, set()).add(part)
+            folder += "/" + part
+    return members
+
+
+def _cache_dirs(name, files, *, last):
+    cache = f".system2/overlays/{name}"
+    dirs = {cache}
+    for rel in files:
+        if rel.startswith(cache + "/"):
+            parent = rel.rpartition("/")[0]
+            while parent != cache:
+                dirs.add(parent)
+                parent = parent.rpartition("/")[0]
+    if last:
+        dirs.update((".system2/overlays", ".system2/claude-code", ".system2"))
+    return sorted(dirs, key=lambda d: (-len(d), d))
+
+
+def _remove_cache_dirs(project, directories):
+    for rel in directories:
+        try:
+            os.rmdir(validate_project_target(project, rel))
+        except (OSError, ValueError):
+            pass  # Never recurse into intervening or caller-owned files.
+
+
+def _cache_digest(files, read):
+    digest = hashlib.sha256()
+    for rel in sorted(files):
+        digest.update(rel.encode() + b"\0" + read(rel) + b"\0")
+    return "sha256:" + digest.hexdigest()
+
+
+def _check_auxiliary_inventory(lock, names):
+    # Older locks reported only the final name. Accept just that exact legacy
+    # form, deriving every deployed path and its expected bytes from manifests.
+    recorded = lock["contributions_applied"].get("auxiliary_agents", [])
+    if len(set(names)) != len(names) or recorded not in (names, names[-1:]):
+        raise ValueError("Auxiliary inventory does not match the composition")
+
+
+def _verified_cache(project, base, entry):
+    """Expand verified cache files and actual auxiliary mappings, never a tree deletion."""
+    name = entry["name"]
+    source = entry.get("source_path")
+    if not isinstance(source, str) or not os.path.isabs(source) or os.path.normpath(source) != source:
+        raise ValueError(f"Cannot establish the source of {name}")
+    roots = os.path.realpath(project), os.path.realpath(source)
+    if os.path.commonpath(roots) in roots:
+        raise ValueError(f"Project overlaps source of {name}")
+    manifest_file = validate_project_target(source, "system2.overlay.json")
+    _generated._file_stamp(manifest_file)
+    with open(manifest_file, "rb") as stream:
+        raw = stream.read()
+    if "sha256:" + hashlib.sha256(raw).hexdigest() != entry.get("manifest_hash"):
+        raise ValueError(f"Changed manifest for {name}; repair before removal")
+    manifest = json.loads(raw)
+    if manifest["name"] != name or manifest["version"] != entry.get("version"):
+        raise ValueError(f"Manifest identity does not match {name}")
+    anchors = {k: list(v["anchors"]) for k, v in _load_anchor_map(base)["agents"].items()}
+    files = _collect_content_files(manifest, anchors)
+    cache = f".system2/overlays/{name}"
+    for rel, names in _cache_members(cache, files).items():
+        if set(os.listdir(validate_project_target(project, rel))) != names:
+            raise ValueError(f"Unverified Claude cache inventory: {rel}")
+    content = {}
+    for rel in sorted(files):
+        path = validate_project_target(project, f"{cache}/{rel}")
+        _generated._file_stamp(path)
+        with open(path, "rb") as stream:
+            content[rel] = stream.read()
+    if _cache_digest(files, content.__getitem__) != entry.get("content_hash"):
+        raise ValueError(f"Changed cache for {name}; repair before removal")
+    agents = {}
+    for aux in manifest["contributions"].get("auxiliary_agents", []):
+        agent = aux["name"]
+        if not _KEBAB_RE.fullmatch(agent) or agent in agents:
+            raise ValueError(f"Unverified auxiliary agent: {agent}")
+        path = validate_project_target(project, f".claude/agents/{agent}.md")
+        _generated._file_stamp(path)
+        text = content[aux["agent_file"]].decode().replace("\r\n", "\n").replace("\r", "\n")
+        with open(path, "rb") as stream:
+            if stream.read() != _scope_auxiliary_agent_markdown(text).encode():
+                raise ValueError(f"Changed auxiliary agent: {path}")
+        agents[agent] = path
+    return manifest, content, agents
+
+
+def _last_cache(project, base, entry, lock):
+    _, content, agents = _verified_cache(project, base, entry)
+    _check_auxiliary_inventory(lock, list(agents))
+    cache = f".system2/overlays/{entry['name']}"
+    return [f"{cache}/{rel}" for rel in content], list(agents.values())
 
 
 def _drift_check(base_path: str, project_path: str) -> dict:
@@ -1538,7 +1656,7 @@ def _drift_check(base_path: str, project_path: str) -> dict:
 
 
 def _prepare_emit(
-    ir: System2Graph, project_path: str, *, dry_run: bool = False
+    ir: System2Graph, project_path: str, *, dry_run: bool = False, content=None, previous_lock=None,
 ) -> dict:
     """Prepare composed Claude orchestrator, lock, and overlay copy metadata from IR."""
     overlay_info_for_lock: List[dict] = []
@@ -1551,10 +1669,12 @@ def _prepare_emit(
         version = manifest.get("version", "")
         source_path = oi.source_path
 
-        manifest_file = os.path.join(source_path, "system2.overlay.json")
-        with open(manifest_file, "rb") as fh:
-            manifest_bytes = fh.read()
-            manifest_hash = f"sha256:{hashlib.sha256(manifest_bytes).hexdigest()}"
+        if content is not None:
+            manifest_bytes = content[source_path, "system2.overlay.json"]
+        else:
+            with open(os.path.join(source_path, "system2.overlay.json"), "rb") as fh:
+                manifest_bytes = fh.read()
+        manifest_hash = f"sha256:{hashlib.sha256(manifest_bytes).hexdigest()}"
 
         pending_content_copies.append((source_path, name, manifest))
         if dry_run:
@@ -1571,13 +1691,16 @@ def _prepare_emit(
             "source_path": source_path,
             "local_path": f".system2/overlays/{name}/",
             "manifest_hash": manifest_hash,
-            "content_hash": "",
+            "content_hash": "" if content is None else _cache_digest(
+                _collect_content_files(manifest, ir.anchors.anchors_by_agent()),
+                lambda rel: content[source_path, rel],
+            ),
         })
 
     content_fingerprint, timestamp = _compute_idempotency(
-        ir, overlay_info_for_lock, project_path
+        ir, overlay_info_for_lock, project_path, content=content, previous_lock=previous_lock
     )
-    ordered = _ordered_from_ir(ir)
+    ordered = _ordered_entries(ir.contributions)
     contributions_applied = _contributions_applied_from_ir(ir)
     overlay_info = [
         (
@@ -1589,7 +1712,7 @@ def _prepare_emit(
     ]
 
     composed_orchestrator, _deferred = _generate_claude_md(
-        ir.base_template.text, ordered, overlay_info, timestamp=timestamp,
+        ir.base_template.text, ordered, overlay_info, timestamp=timestamp, content=content,
     )
     lock = _generate_lock(
         overlay_info_for_lock,
@@ -1643,7 +1766,7 @@ class ClaudeCodeBackend:
         return self._emit_graph(ir, project_path, dry_run=True)
 
     def _emit_graph(
-        self, ir: System2Graph, project_path: str, *, dry_run: bool
+        self, ir: System2Graph, project_path: str, *, dry_run: bool, verify_previous=None,
     ) -> List[str]:
         # Recheck that output cannot overwrite an overlay source tree.
         real_project = os.path.realpath(project_path)
@@ -1693,6 +1816,7 @@ class ClaudeCodeBackend:
             pending_content_copies=pending_content_copies,
             overlay_info_for_lock=overlay_info_for_lock,
             valid_anchors_by_agent=ir.anchors.anchors_by_agent(),
+            verify_previous=verify_previous,
         )
         return written
 
@@ -1893,16 +2017,17 @@ class ClaudeCodeBackend:
 
         # 1. Validate and compute System2-owned artifacts to remove (never CLAUDE.md).
         try:
-            artifacts_to_remove = _compute_stale_artifacts(
-                project_path, overlay_name, lock_data
-            )
+            _compute_stale_artifacts(project_path, overlay_name, lock_data)
+            cache_files, agents = _last_cache(project_path, base_path, overlay_entry, lock_data)
+            cache = validate_project_target(project_path, f".system2/overlays/{overlay_name}")
+            artifacts_to_remove = [cache, *agents]
             orchestrator_path = validate_project_target(
                 project_path, ".system2/claude-code/orchestrator.md"
             )
             lock_path = validate_project_target(
                 project_path, "spec/overlay-manifest.lock"
             )
-        except ValueError as exc:
+        except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
             return UninstallResult(
                 removed={}, remaining=[], artifacts_removed=[], files_written=[],
                 is_last_overlay=True, injection_warnings=[], preview="",
@@ -1929,88 +2054,11 @@ class ClaudeCodeBackend:
                 errors=[],
             )
 
-        # 3. Atomic removal with rollback. Never creates or modifies CLAUDE.md.
-        backups: List[Tuple[str, str]] = []
-        dir_backups: List[Tuple[str, str]] = []
-
-        try:
-            if os.path.exists(lock_path):
-                dir_name = os.path.dirname(lock_path)
-                fd, bak = tempfile.mkstemp(
-                    prefix=".overlay-manifest.lock.",
-                    suffix=".bak",
-                    dir=dir_name,
-                )
-                os.close(fd)
-                shutil.copy2(lock_path, bak)
-                backups.append((lock_path, bak))
-
-            for artifact_path in artifacts_to_remove:
-                if os.path.isdir(artifact_path):
-                    parent = os.path.dirname(artifact_path)
-                    bak = tempfile.mkdtemp(
-                        prefix=f".{os.path.basename(artifact_path)}.",
-                        suffix=".bak",
-                        dir=parent,
-                    )
-                    shutil.rmtree(bak)
-                    shutil.copytree(artifact_path, bak)
-                    dir_backups.append((artifact_path, bak))
-                elif os.path.isfile(artifact_path):
-                    dir_name = os.path.dirname(artifact_path)
-                    fd, bak = tempfile.mkstemp(
-                        prefix=f".{os.path.basename(artifact_path)}.",
-                        suffix=".bak",
-                        dir=dir_name,
-                    )
-                    os.close(fd)
-                    shutil.copy2(artifact_path, bak)
-                    backups.append((artifact_path, bak))
-
-            if os.path.exists(lock_path):
-                os.unlink(lock_path)
-
-            for artifact_path in artifacts_to_remove:
-                if os.path.isdir(artifact_path):
-                    shutil.rmtree(artifact_path)
-                elif os.path.isfile(artifact_path):
-                    os.unlink(artifact_path)
-
-        except Exception:
-            for orig, bak in backups:
-                if os.path.exists(bak):
-                    shutil.copy2(bak, orig)
-                    os.unlink(bak)
-            for orig, bak in dir_backups:
-                if os.path.exists(bak):
-                    if os.path.exists(orig):
-                        shutil.rmtree(orig)
-                    shutil.move(bak, orig)
-            raise
-
-        for _, bak in backups:
-            try:
-                if os.path.exists(bak):
-                    os.unlink(bak)
-            except OSError:
-                pass
-        for _, bak in dir_backups:
-            try:
-                if os.path.exists(bak):
-                    shutil.rmtree(bak)
-            except OSError:
-                pass
-
-        # Clean up empty System2-owned directories without touching unrelated files.
-        for empty_dir in (
-            os.path.join(project_path, ".system2", "claude-code"),
-            os.path.join(project_path, ".system2", "overlays"),
-            os.path.join(project_path, ".system2"),
-        ):
-            try:
-                os.rmdir(empty_dir)
-            except OSError:
-                pass
+        files = [os.path.relpath(path, project_path).replace(os.sep, "/")
+                 for path in artifacts_to_remove if path != cache]
+        changes = dict.fromkeys([*files, *cache_files, "spec/overlay-manifest.lock"])
+        _generated._apply_uninstall(project_path, changes)
+        _remove_cache_dirs(project_path, _cache_dirs(overlay_name, changes, last=True))
 
         return UninstallResult(
             removed={"name": overlay_name, "version": overlay_version},

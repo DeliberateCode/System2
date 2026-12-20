@@ -81,7 +81,9 @@ def _discover_modules(package):
 
 _IR_FILES = _discover_modules("ir")
 _BACKEND_FILES = _discover_modules("backends")
-_PRODUCT_FILES = _IR_FILES + _BACKEND_FILES + ("system2_compiler/cli.py",)
+_SELECTION = "system2_compiler/selection.py"
+_CORE_FILES = _IR_FILES + _BACKEND_FILES + (_SELECTION,)
+_PRODUCT_FILES = _CORE_FILES + ("system2_compiler/cli.py",)
 
 
 def _abspath(rel: str) -> str:
@@ -106,20 +108,29 @@ def _forbidden_pi_carrier_accesses(source: str, filename: str):
 # Level-aware import extraction + external-dependency scan.
 
 def _iter_imports(source: str, filename: str):
-    """Yield ``(top_module, level)`` for every import in *source*."""
+    """Yield imports subject to the shared scanner's module policy."""
     tree = ast.parse(source, filename=filename)
+    # Only the compiler writer guard may lazily import fcntl, never hooks.
+    writer_guard = set()
+    if filename == "system2_compiler/ir/profiles.py":
+        for fn in tree.body:
+            if isinstance(fn, ast.FunctionDef) and fn.name == "_directory_guard":
+                writer_guard.update(ast.walk(fn))
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
+                if alias.name == "fcntl" and node in writer_guard:
+                    continue
                 yield alias.name.split(".")[0], 0
         elif isinstance(node, ast.ImportFrom):
             top = node.module.split(".")[0] if node.module else None
             yield top, node.level
 
 
-def _external_imports(rel: str):
+def _external_imports(rel: str, source=None):
     """Level-aware external-dependency scan for a product file."""
-    source = _read(rel)
+    if source is None:
+        source = _read(rel)
     offenders = []
     for top, level in _iter_imports(source, rel):
         if level > 0:
@@ -152,7 +163,7 @@ def _imported_module_paths_from_source(source: str, rel: str):
                 module = node.module
             if module:
                 paths.add(module)
-                if not node.module or module == "system2_compiler.ir":
+                if not node.module or module in {"system2_compiler", "system2_compiler.ir"}:
                     paths.update(f"{module}.{alias.name}" for alias in node.names)
     return paths
 
@@ -165,6 +176,13 @@ class ProductInventoryTest(unittest.TestCase):
     def test_all_ir_and_backend_modules_are_discovered(self):
         self.assertEqual(set(_IR_FILES), set(_EXPECTED_IR_FILES))
         self.assertEqual(set(_BACKEND_FILES), set(_EXPECTED_BACKEND_FILES))
+
+    def test_selection_depends_on_core_not_the_reverse_or_cli(self):
+        for rel in _IR_FILES + _BACKEND_FILES:
+            self.assertNotIn("system2_compiler.selection", _imported_module_paths(rel), rel)
+        for path in _imported_module_paths(_SELECTION):
+            if path.startswith("system2_compiler."):
+                self.assertIn(path.split(".")[1], {"ir", "backends", "channel_version"})
 
 
 class BackendIsolationTest(unittest.TestCase):
@@ -240,10 +258,10 @@ class IrNeutralityTest(unittest.TestCase):
 
 
 class StdlibOnlyTest(unittest.TestCase):
-    """IR and backend modules import no third-party package."""
+    """Core modules import no third-party package."""
 
     def test_no_third_party_imports_level_aware(self):
-        for rel in _IR_FILES + _BACKEND_FILES:
+        for rel in _CORE_FILES:
             offenders = _external_imports(rel)
             self.assertEqual(
                 [],
@@ -273,10 +291,10 @@ class StdlibOnlyTest(unittest.TestCase):
 
 
 class NoNetworkTest(unittest.TestCase):
-    """no network calls anywhere in ir/ + backends/."""
+    """No network calls in core modules."""
 
     def test_no_network_calls(self):
-        for rel in _IR_FILES + _BACKEND_FILES:
+        for rel in _CORE_FILES:
             violations = check_no_network_calls(_abspath(rel))
             self.assertEqual(
                 [],
@@ -360,6 +378,20 @@ class NegativeControlTest(unittest.TestCase):
                 "import while exempting the relative and first-party imports"
             ),
         )
+
+    def test_fcntl_is_limited_to_the_compiler_writer_guard(self):
+        guard = "def _directory_guard():\n    import fcntl, requests\n"
+        self.assertCountEqual(
+            ["fcntl", "fcntl", "requests"],
+            _external_imports(
+                "system2_compiler/ir/profiles.py",
+                "import fcntl\ndef user_state_guard():\n    import fcntl\n" + guard,
+            ),
+        )
+        self.assertCountEqual(
+            ["fcntl", "requests"], _external_imports("system2_compiler/ir/build.py", guard)
+        )
+        self.assertTrue(check_no_external_deps("hook.py", source="import fcntl"))
 
     def test_network_pattern_is_detected(self):
         import tempfile

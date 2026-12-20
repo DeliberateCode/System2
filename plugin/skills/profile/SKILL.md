@@ -1,7 +1,7 @@
 ---
 name: profile
 description: STRICTLY READ-ONLY listing and inspection of saved overlay profiles. Lists every profile by name, or inspects one profile to show its ordered overlay set with resolved names/versions and stale annotations. Makes no changes and does not start an engineering workflow.
-argument-hint: "list [--profile <name>]"
+argument-hint: "list [--profile <name>] | --default"
 disable-model-invocation: true
 ---
 
@@ -11,7 +11,15 @@ You are executing the /system2:profile skill. This namespace is **strictly read-
 
 ## Arguments
 
-Parse the arguments provided after the command name:
+For `/system2:profile --default` alone, use the separate read-only status entry below and stop. Reject extra, repeated, abbreviated or conflicting default options; never fall through to listing. Confirm the home and installed plugin root with the host. Use trusted Python and fixed arguments, no shell evaluation, overrides, project code or downloads.
+
+```sh
+python3 -ISB "${CLAUDE_PLUGIN_ROOT}/scripts/default_status.py" --format json
+```
+
+Report `configured`: absent, unreadable or named profile; ordered source paths, overlay names and versions; local validity, reason and next step. Preserve verified facts on exit 1. Label unknowns; if verification cannot run, report that limit and suggest installation repair, not absence. Do not check project locks, infer session state, apply guidance or grant trust.
+
+For ordinary listing and inspection:
 
 1. Check if `--profile <name>` is present among the arguments. If so, collect the next argument as the profile name to inspect.
 2. Anything else (including a bare `list` with no `--profile`) means "list all profiles".
@@ -62,7 +70,7 @@ Inspect a single profile's overlay set:
 
 ## Notes
 
-- This namespace is **strictly read-only**. It invokes only the read-only profile reader (`profiles.py --list` / `--inspect`). It has no write step, no mutation step, never starts a System2 engineering workflow, and never changes the profile store, the project, or any composed artifact.
+- This namespace is **strictly read-only**. It invokes only the read-only readers (`profiles.py` for listings and inspection, `default_status.py` for the default). It has no write step, no mutation step, never starts a System2 engineering workflow, and never changes the profile store, the project, or any composed artifact.
 - It never composes anything and never writes project files. Listing or inspecting a profile leaves `~/.system2/profiles.json` and every project artifact untouched.
 - Profiles are stored at `~/.system2/profiles.json`, outside any single project, so the same profile is visible from every project on this machine.
 - Stale entries (an overlay path that is missing or has no valid manifest) are shown with an annotation and never abort the listing; the rest of the profile is still displayed.

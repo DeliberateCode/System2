@@ -1,6 +1,6 @@
 {
   "backend": "codex",
-  "codex_plugin_version": "1.4.2",
+  "codex_plugin_version": "1.5.0",
   "enforcement": "host-managed",
   "subagent_isolation": "separate-thread-context",
   "delegation_mode": "native-subagents",
@@ -48,7 +48,7 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "6c1f013482b3e68a48917253935de0186586f9a997ed7d35117d16d530077c06"
+        "sha256": "6156d09c94cbfbb2c02a199290738c30ee9037cf563b7c125b59de919da160eb"
       },
       {
         "path": "skills/system2/agents/openai.yaml",
@@ -56,11 +56,11 @@
       },
       {
         "path": ".codex-plugin/plugin.json",
-        "sha256": "22bd18d0e0117c13ddee2b44f742972b703e981ec3b9fc3842db578bfefd2dd9"
+        "sha256": "a6326acf1c005e1c5441a4e2ed086b3715307ae93c31172fc22c929709d55464"
       },
       {
         "path": "skills/system2-doctor/SKILL.md",
-        "sha256": "e3128e869e5fd8599e189db8a6ab395e4cb48f839375efc35489267359b065b6"
+        "sha256": "e8b0232c25f049eeecf43f4b83f391e6bf5a6133240330957eba961df4e919ae"
       },
       {
         "path": "skills/system2-doctor/agents/openai.yaml",
@@ -68,7 +68,7 @@
       },
       {
         "path": "skills/system2-compose/SKILL.md",
-        "sha256": "6335b29ebb5c81e0a52816ee9da06850af1c40596579cdb874fc1eb688b114ac"
+        "sha256": "d63b551405bcd2c527d209c2c4773e30e4696bebe21088ba06a95f97ccbcba14"
       },
       {
         "path": "skills/system2-compose/agents/openai.yaml",
@@ -76,7 +76,7 @@
       },
       {
         "path": "skills/system2-profile/SKILL.md",
-        "sha256": "c60f27d674518037325364c7634d0f896a3ca90da7f08742ff79c289f99d1491"
+        "sha256": "e0bbc9ba8dbbe6fd276c8b87a1a4610eb50d5e4b6761dbeaa276258e32f6508f"
       },
       {
         "path": "skills/system2-profile/agents/openai.yaml",

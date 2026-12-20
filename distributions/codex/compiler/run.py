@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 
 
-def main():
+def main() -> int:
     if not sys.flags.isolated or not sys.flags.no_site:
         raise SystemExit("Run the bundled compiler with python3 -ISB.")
     if sys.version_info < (3, 11):
@@ -23,8 +23,14 @@ def main():
         has_project = any(a == "--project" or a.startswith("--project=") for a in args)
         quality_args = list(args) if has_project else [*args, "--project", str(Path.cwd())]
         return compile_command([verb, *quality_args])
+    for arg in args:
+        key = arg.partition("=")[0]
+        if key.startswith("--") and key != "--" and any(
+            flag.startswith(key) for flag in ("--base", "--project", "--target", "--workspace")
+        ):
+            raise SystemExit(f"{key} cannot override the installed compiler's roots or target.")
     options = ["--target", "codex", "--workspace", "--project", str(Path.cwd())]
-    if verb != "profile":
+    if verb != "profile" or args[:1] == ["default"]:
         options += ["--base", str(root / "base")]
     return compile_command([verb, *args, *options])
 

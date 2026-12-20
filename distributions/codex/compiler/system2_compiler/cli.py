@@ -6,11 +6,12 @@ import os
 import shutil
 import sys
 import tempfile
+from contextlib import ExitStack
 from typing import List, Optional, Tuple
 
-from system2_compiler import ir
+from system2_compiler import ir, selection
 from system2_compiler.channel_version import _ReleaseVersionError
-from system2_compiler.ir import profiles as ir_profiles
+from system2_compiler.ir import manifest, profiles as ir_profiles
 from system2_compiler.ir.graph import System2Graph
 from system2_compiler.backends._guidance import supports_overlay_scope
 from system2_compiler.backends.base import Backend, DoctorReport, UninstallResult, validate_project_target
@@ -491,6 +492,74 @@ def _uninstall_report(
     return report, claude_text
 
 
+def _consumer_uninstall(args, base, project, backend, options):
+    def lock_revision():
+        try:
+            name = os.path.relpath(backend.lock_path(project), project).replace(os.sep, "/")
+            return manifest._revision(os.lstat(validate_project_target(project, name)))
+        except (OSError, ValueError):
+            return None  # Preserve backend diagnostics, but never apply an uncertain plan.
+
+    revision = None if args.dry_run else lock_revision()
+    preview = backend.uninstall(project, args.name, dry_run=True, **options)
+    if preview.errors:
+        return preview
+    with ExitStack() as guards:
+        if not args.dry_run:
+            guards.enter_context(selection._project_guard(project))
+        if preview.is_last_overlay:
+            if not args.dry_run:
+                guards.enter_context(ir_profiles.user_state_guard(exclusive=False))
+            if ir_profiles.read_default() is not None:
+                if not args.dry_run:
+                    raise ir_profiles.ProfileError(
+                        "A default is configured. Preview uninstall with --review --dry-run "
+                        "--format json, then use --apply-reviewed only after confirmation."
+                    )
+                plan = selection.review_change(base, project, backend, "uninstall", {"name": args.name})
+                report = plan["report"]
+                if not plan["review_id"]:
+                    raise ir_profiles.ProfileError("; ".join(report["errors"]), report["exit_code"])
+                if not report["is_last_overlay"] or not report["default"]:
+                    raise ir_profiles.ProfileError("Removal plan changed. Preview uninstall again.", 2)
+                preview.files_written.extend(plan["writes"])
+
+        def verify_claude():
+            try:
+                lock, agents, removed = selection._verify_claude_removal(base, project, args.name)
+            except selection._READ_ERRORS as exc:
+                raise selection._change_error("uninstall", exc, {}) from exc
+            remaining = [entry for entry in lock["overlays"] if entry["name"] != args.name]
+            if (preview.is_last_overlay != (not remaining)
+                    or not args.dry_run and revision != lock_revision()):
+                raise selection._changed()
+            if remaining:
+                preview.artifacts_removed[:] = removed
+            return lock, agents, remaining
+
+        preview_only = args.dry_run or (preview.injection_warnings and not args.allow_injection)
+        if backend.name == "claude-code" and (preview_only or preview.is_last_overlay):
+            verify_claude()
+        if preview_only:
+            return preview
+        # Another removal must not turn a partial plan into an unprotected last removal.
+        if revision is None or revision != lock_revision():
+            raise ir_profiles.ProfileError("Removal plan changed. Preview uninstall again.", 2)
+        if backend.name == "claude-code" and not preview.is_last_overlay:
+            sources = _remaining_source_paths(backend, project, args.name)
+            if not sources:
+                raise selection._changed()
+            result = ir.compose(base, sources, project, **options)
+            if (result.errors or result.graph is None or revision != lock_revision()
+                    or result.report["injection_warnings"] != preview.injection_warnings):
+                raise selection._changed()
+            preview.files_written[:] = backend._emit_graph(
+                result.graph, project, dry_run=False, verify_previous=verify_claude,
+            )
+            return preview
+        return backend.uninstall(project, args.name, dry_run=False, **options)
+
+
 def _do_uninstall(args, target: str) -> int:
     """Run the uninstall pipeline (ports ``composer.main()``'s ``--uninstall`` block)."""
     base_path = os.path.abspath(args.base)
@@ -498,12 +567,17 @@ def _do_uninstall(args, target: str) -> int:
     fmt = args.format
 
     backend = _backend_for(target, base_path, workspace=args.workspace)
-    options = {"allow_injection": args.allow_injection} if target != "claude-code" else {}
+    options = {"allow_newer_schema": args.allow_newer_schema}
+    if target != "claude-code":
+        options["allow_injection"] = args.allow_injection
     try:
-        result = backend.uninstall(
-            project_path, args.name, dry_run=args.dry_run,
-            allow_newer_schema=args.allow_newer_schema, **options,
-        )
+        if target == "claude-code" or args.workspace:
+            result = _consumer_uninstall(args, base_path, project_path, backend, options)
+        else:
+            result = backend.uninstall(project_path, args.name, dry_run=args.dry_run, **options)
+    except ir_profiles.ProfileError as exc:
+        _emit_error(exc.message, fmt)
+        return exc.exit_code
     except OSError as exc:
         _emit_error(f"I/O error during uninstall: {exc}", fmt)
         return 3
@@ -789,11 +863,17 @@ def _reject_inapplicable_subflags(args, mode: str, offenders, fmt: str) -> Optio
 
 def _run_profile_mutation(
     project_path: str, op: str, name: str,
-    paths=None, adds=None, removes=None, force=False, lock_file=None,
+    paths=None, adds=None, removes=None, force=False, lock_file=None, *, lock_name=None,
 ) -> dict:
     """Dispatch a profile mutation to ``ir.profiles`` (ports ``composer._run_profile_mutation``)."""
     base_cwd = os.getcwd()
     try:
+        # The guarded writer repeats this check against the latest choice.
+        ir_profiles._assert_mutable(name, ir_profiles.read_default())
+        if lock_name is not None:
+            lock_file = validate_project_target(project_path, lock_name)
+            if os.path.lexists(lock_file) and not os.path.isfile(lock_file):
+                raise ValueError("target lock is not a regular file")
         was_active = (
             False if op == "delete"
             else ir_profiles.active_profile_for_lock(project_path, name, lock_file=lock_file)
@@ -842,22 +922,19 @@ def _do_profile_mutation(args, op: str, name: str) -> int:
         )
         return 1
 
-    lock_file = None
-    if args.target != "claude-code":
-        try:
-            backend = _backend_for(args.target, "", workspace=args.workspace)
-            lock_file = validate_project_target(project_path, backend.lock_name)
-            if os.path.lexists(lock_file) and not os.path.isfile(lock_file):
-                raise ValueError("target lock is not a regular file")
-        except ValueError as exc:
-            _emit_error(str(exc), fmt)
-            return 1
     paths = [p.strip() for p in (args.paths or "").split(",") if p.strip()]
-    result = _run_profile_mutation(
-        project_path, op, name,
-        paths=paths, adds=args.add or [], removes=args.remove or [],
-        force=args.force, lock_file=lock_file,
-    )
+    try:
+        lock_name = None
+        if args.target != "claude-code":
+            lock_name = _backend_for(args.target, "", workspace=args.workspace).lock_name
+        result = _run_profile_mutation(
+            project_path, op, name,
+            paths=paths, adds=args.add or [], removes=args.remove or [],
+            force=args.force, lock_name=lock_name,
+        )
+    except ValueError as exc:
+        _emit_error(str(exc), fmt)
+        return 1
 
     if result["errors"]:
         exit_code = result.get("exit_code", 1)
@@ -1027,6 +1104,114 @@ def _add_common(parser: argparse.ArgumentParser, *, require_base: bool = True) -
     )
 
 
+# Keep the installed selection protocol disjoint from legacy compose/config fallback.
+_SELECTION_FLAGS = (
+    "--set-default", "--clear-default", "--opt-out-default", "--enable-default",
+    "--default", "--no-default", "--workflow", "--pin", "--role", "--review", "--apply-reviewed",
+)
+
+
+def _uses_selection(argv):
+    # Reserve prefixes too: e.g. --work must not become legacy --workspace.
+    for arg in argv:
+        key = arg.partition("=")[0]
+        if key.startswith("--") and key != "--" and any(flag.startswith(key) for flag in _SELECTION_FLAGS):
+            return True
+    return False
+
+
+class _SelectionParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError(message)
+
+
+def _parse_selection(verb, argv):
+    parser = _SelectionParser(allow_abbrev=False, add_help=False)
+    _add_common(parser)
+    keys = [arg.partition("=")[0] for arg in argv if arg.startswith("--")]
+    if len(keys) != len(set(keys)):
+        raise ValueError("Repeated options are not allowed on default or workflow commands.")
+    if verb == "doctor":
+        parser.add_argument("--default", action="store_true", required=True)
+        parser.add_argument("--no-default", action="store_true")
+    elif verb == "compile" and "--workflow" in keys:
+        parser.add_argument("--workflow", action="store_true")
+        reuse = parser.add_mutually_exclusive_group()
+        reuse.add_argument("--no-default", action="store_true")
+        reuse.add_argument("--pin")
+        parser.add_argument("--role")
+    elif verb in ("compile", "uninstall"):
+        if verb == "compile":
+            operation = parser.add_mutually_exclusive_group(required=True)
+            operation.add_argument("--set-default", metavar="NAME")
+            operation.add_argument("--clear-default", action="store_true")
+            operation.add_argument("--opt-out-default", action="store_true")
+            operation.add_argument("--enable-default", choices=["project", "here"])
+        else:
+            parser.add_argument("--name", required=True)
+        mode = parser.add_mutually_exclusive_group(required=True)
+        mode.add_argument("--review", action="store_true")
+        mode.add_argument("--apply-reviewed", action="store_true")
+        parser.add_argument("--dry-run", action="store_true")
+    elif verb != "profile":
+        raise ValueError(f"Default operations do not apply to {verb}.")
+    args = parser.parse_args(argv)
+    if any(isinstance(value, str) and not value.strip() for value in vars(args).values()):
+        raise ValueError("Option values must not be empty.")
+    if args.format != "json" or args.workspace != (args.target != "claude-code"):
+        raise ValueError("Use --format json with Claude Code or a Codex/Pi --workspace.")
+    if getattr(args, "role", None) and not args.pin:
+        raise ValueError("--role requires the original workflow --pin.")
+    if hasattr(args, "review") and args.review != args.dry_run:
+        raise ValueError("Use --review --dry-run for preview or --apply-reviewed for confirmed changes.")
+    return args
+
+
+def _do_selection(verb, argv):
+    try:
+        args = _parse_selection(verb, argv)
+        base = os.path.abspath(args.base)
+        if verb == "profile":
+            result = selection.inspect_default(base, args.target)
+            print(json.dumps(result))
+            return int(result["configured"]["validity"] not in ("absent", "valid"))
+
+        project = os.path.abspath(args.project)
+        backend = _backend_for(args.target, base, workspace=args.workspace)
+        if verb == "doctor":
+            result = selection.predict_default(base, project, backend, bypass=args.no_default)
+        elif getattr(args, "workflow", False):
+            result = selection.resolve(
+                base, project, backend, bypass=args.no_default, pin=args.pin, role=args.role,
+            )
+        else:
+            if verb == "uninstall":
+                operation, operands = "uninstall", {"name": args.name}
+            elif args.set_default:
+                operation, operands = "set-default", {"name": args.set_default}
+            elif args.enable_default:
+                operation, operands = "enable-default", {"scope": args.enable_default}
+            else:
+                operation, operands = ("clear-default" if args.clear_default else "opt-out-default"), {}
+            if args.review:
+                result = selection.review_change(base, project, backend, operation, operands)
+            else:
+                if sys.stdin.isatty():
+                    raise ValueError("Provide the reviewed consent references as JSON on stdin.")
+                consent = manifest._json_object(sys.stdin.read().encode("utf-8"), "Consent on stdin")
+                result = selection.apply_reviewed(base, project, backend, operation, operands, consent)
+        print(json.dumps(result))
+        if result.get("effective", result).get("source") == "blocked":
+            return 1
+        return result.get("report", {}).get("exit_code", 0)
+    except ir_profiles.ProfileError as exc:
+        _emit_error(exc.message, "json")
+        return exc.exit_code
+    except (ValueError, OSError) as exc:
+        _emit_error(str(exc), "json")
+        return 3 if isinstance(exc, OSError) else 1
+
+
 def _build_compile_parser(prog: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=prog,
@@ -1068,12 +1253,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         rest = argv
 
     if verb == "profile":
+        if rest and rest[0] == "default":
+            return _do_selection(verb, rest[1:])
         return _do_profile(rest)
 
     if verb == "quality":
         from system2_compiler.quality.cli import run_quality_cli
 
         return run_quality_cli(rest)
+
+    if _uses_selection(rest):
+        return _do_selection(verb, rest)
 
     if verb == "compile":
         parser = _build_compile_parser("system2 compile")

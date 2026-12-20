@@ -7,6 +7,12 @@ Claude Code integration. See the [Overlays index](../overlays.md) for channel av
 
 Overlays are entirely optional: without overlays, `/system2:run` uses the base System2 workflow. Configuring or activating overlays does not create or modify `CLAUDE.md` or `AGENTS.md` and does not start an engineering workflow.
 
+## Inherit or compose?
+
+See [Choose a shared default](../overlays.md#choose-a-shared-default) for a complete example. `/system2:compose --set-default backend-stack` reviews an existing profile for future eligible workflows on all three harnesses. `/system2:compose --profile backend-stack` instead writes a composition for this project on Claude Code. That composition takes precedence.
+
+Inheritance passes full additions (including non-inline text) to native System2 specialists. It does not register auxiliary agents. A selected auxiliary needs a compatible native delegate; a matching name is not enough. If native discovery is required, separately review explicit composition and start a fresh session.
+
 ## Composing overlays
 
 System2 includes an opt-in overlay mechanism for extending the base workflow without forking the plugin. Overlays are local directories with a `system2.overlay.json` manifest and referenced content files.
@@ -46,13 +52,13 @@ To remove an overlay without affecting others, use `--uninstall` with the overla
 /system2:compose --uninstall my-overlay
 ```
 
-This recomposes the project with the remaining overlays and cleans up the removed overlay's cached content, auxiliary agents, and lock file entries. If the removed overlay was the last one, System2 removes `.system2/claude-code/orchestrator.md`, `spec/overlay-manifest.lock`, and the overlay's cached content and auxiliary agents, returning `/system2:run` to the base workflow without touching `CLAUDE.md` or `AGENTS.md`. A dry-run preview is always shown before any files are modified.
+This recomposes the project with the remaining overlays and cleans up the removed overlay's cached content, auxiliary agents, and lock file entries. If the removed overlay was the last one, System2 removes `.system2/claude-code/orchestrator.md`, `spec/overlay-manifest.lock`, and the overlay's cached content and auxiliary agents, returning `/system2:run` to the base workflow without touching `CLAUDE.md` or `AGENTS.md`. Review and confirm the removal preview first. If a default is configured, last removal keeps a Claude opt-out here. To remove just that protection later, use `/system2:compose --enable-default here`. See [overlapping scopes and recovery](../overlays.md#change-or-remove-a-choice).
 
 Overlay composition is explicit and never starts a workflow on its own. Invoke `/system2:run <task>` when you want to run System2.
 
 ## Overlay profiles
 
-A profile is a named, reusable set of overlays. Once you have settled on a useful combination of overlays, you can save it as a profile and activate it by name in any project instead of retyping overlay paths. Profiles are stored at `~/.system2/profiles.json` (user-level, shared across every project on your machine) and are independent of per-project state: the optional `.system2/overlays.json` input list, `spec/overlay-manifest.lock`, and `.system2/overlays/` cache.
+A profile is a named, ordered list of overlays. Once you have settled on a useful combination of overlays, you can save it as a profile and activate it by name in any project instead of retyping overlay paths. Profiles are stored at `~/.system2/profiles.json` (user-level, shared across every project on your machine) and are independent of per-project state: the optional `.system2/overlays.json` input list, `spec/overlay-manifest.lock`, and `.system2/overlays/` cache.
 
 The `/system2:compose` namespace creates, activates, and changes profiles. Activate a profile to compose its overlay set in the current project (a dry-run preview is shown before any files are written):
 
@@ -72,7 +78,7 @@ Define a profile explicitly from overlay paths:
 /system2:compose create backend-stack /path/to/overlay-a /path/to/overlay-b
 ```
 
-Adjust a profile by adding paths or removing overlays by name (flags are repeatable):
+If the profile is your default, switch or use `/system2:compose --clear-default` before editing or deleting it. Adjust a profile by adding paths or removing overlays by name (flags are repeatable):
 
 ```
 /system2:compose edit backend-stack --add /path/to/overlay-c --remove overlay-a

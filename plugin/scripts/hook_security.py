@@ -100,7 +100,9 @@ _SUBPROCESS_CALL_RE = re.compile(
 )
 
 
-def check_no_external_deps(hook_path: str) -> List[str]:
+def check_no_external_deps(
+    hook_path: str, *, source: Optional[str] = None
+) -> List[str]:
     """Check a hook script for non-stdlib imports.
 
     Args:
@@ -113,7 +115,8 @@ def check_no_external_deps(hook_path: str) -> List[str]:
     path = Path(hook_path)
     violations: List[str] = []
     try:
-        source = path.read_text(encoding="utf-8")
+        if source is None:
+            source = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return violations
 
@@ -167,7 +170,9 @@ _NETWORK_MODULES = {
 }
 
 
-def check_no_network_calls(hook_path: str) -> List[str]:
+def check_no_network_calls(
+    hook_path: str, *, source: Optional[str] = None
+) -> List[str]:
     """Check a hook script for network call patterns using AST analysis.
 
     Tracks import aliases (``import socket as s``, ``from urllib import
@@ -177,7 +182,8 @@ def check_no_network_calls(hook_path: str) -> List[str]:
     path = Path(hook_path)
     violations: List[str] = []
     try:
-        source = path.read_text(encoding="utf-8")
+        if source is None:
+            source = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return violations
 
@@ -250,7 +256,9 @@ _DYNAMIC_IMPORT_RE = re.compile(
 )
 
 
-def check_no_banned_overlay_modules(hook_path: str) -> List[str]:
+def check_no_banned_overlay_modules(
+    hook_path: str, *, source: Optional[str] = None
+) -> List[str]:
     """Check an overlay hook for modules that are banned in overlay context.
 
     Overlay hooks must not use subprocess, multiprocessing, or ctypes because
@@ -262,7 +270,8 @@ def check_no_banned_overlay_modules(hook_path: str) -> List[str]:
     path = Path(hook_path)
     violations: List[str] = []
     try:
-        source = path.read_text(encoding="utf-8")
+        if source is None:
+            source = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return violations
 
@@ -413,7 +422,9 @@ def check_no_banned_overlay_modules(hook_path: str) -> List[str]:
     return violations
 
 
-def check_hook_security(hook_path: str, overlay: bool = False) -> Dict:
+def check_hook_security(
+    hook_path: str, overlay: bool = False, *, source: Optional[str] = None
+) -> Dict:
     """Run all security checks on a hook script.
 
     Args:
@@ -426,11 +437,11 @@ def check_hook_security(hook_path: str, overlay: bool = False) -> Dict:
             ``passed`` (bool): True if no violations found.
             ``violations`` (list of str): All violation strings from all checks.
     """
-    dep_violations = check_no_external_deps(hook_path)
-    net_violations = check_no_network_calls(hook_path)
+    dep_violations = check_no_external_deps(hook_path, source=source)
+    net_violations = check_no_network_calls(hook_path, source=source)
     all_violations = dep_violations + net_violations
     if overlay:
-        all_violations.extend(check_no_banned_overlay_modules(hook_path))
+        all_violations.extend(check_no_banned_overlay_modules(hook_path, source=source))
     return {
         "passed": len(all_violations) == 0,
         "violations": all_violations,

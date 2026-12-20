@@ -7,6 +7,7 @@ import os
 import stat
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from evals import matrix, oracle, run_goldens
 from system2_compiler import cli, ir
@@ -273,6 +274,27 @@ class ClaudeEmitLockSafetyTest(unittest.TestCase):
 
 
 class ClaudeUninstallLockSafetyTest(unittest.TestCase):
+    def test_last_uninstall_requires_exact_cache_and_commits_lock_last(self):
+        with tempfile.TemporaryDirectory() as project:
+            backend = ClaudeCodeBackend(base_path=_BASE)
+            backend.emit(_compose_graph(project), project)
+            extra = os.path.join(project, ".system2/overlays/test-overlay/agents/notes.txt")
+            with open(extra, "wb") as stream:
+                stream.write(b"caller file")
+            _assert_uninstall_refusal_without_mutation(
+                self, lambda: backend.uninstall(project, "test-overlay"), project
+            )
+            os.unlink(extra)
+            # The legacy backend path is separate from reviewed removal.
+            owned = {os.path.join(project, rel) for rel, kind, *_ in _tree_fingerprint(project)
+                     if kind == "file"}
+            with patch.object(os, "unlink", wraps=os.unlink) as unlink:
+                result = backend.uninstall(project, "test-overlay")
+            self.assertEqual(result.errors, [])
+            removed = [call.args[0] for call in unlink.call_args_list if call.args[0] in owned]
+            self.assertCountEqual(removed, owned)
+            self.assertEqual(removed[-1], backend.lock_path(project))
+
     def test_uninstall_refuses_malformed_and_escaping_auxiliary_selectors(self):
         cases = (
             {},

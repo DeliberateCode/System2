@@ -108,6 +108,18 @@ def main_composer_contract(argv: Optional[List[str]] = None) -> int:
     if argv is None:
         argv = sys.argv[1:]
 
+    if cli._uses_selection(argv):
+        # Translate only the flat verb; the strict CLI must see every other option.
+        args = list(argv)
+        if "--doctor" in args:
+            args[args.index("--doctor")] = f"--target={_TARGET}"
+            return cli.main(["doctor", *args])
+        for index, arg in enumerate(args):
+            if arg.partition("=")[0] == "--uninstall":
+                args[index] = arg.replace("--uninstall", "--name", 1)
+                return cli.main(["uninstall", "--target", _TARGET, *args])
+        return cli.main(["compile", "--target", _TARGET, *args])
+
     args = _build_parser().parse_args(argv)
     fmt = args.format
 

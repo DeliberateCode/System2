@@ -11,8 +11,8 @@ from ._generated import GeneratedArtifactBackend
 from ._guidance import (
     overlay_commands,
     overlay_doctor_guidance,
-    render_orchestrator_guidance,
-    render_role_guidance,
+    _render_orchestrator_guidance,
+    _render_role_guidance,
     role_contracts,
     use_workspace_overlay,
     workflow_status,
@@ -32,12 +32,13 @@ _RUNTIME_BOUNDARY = (
     "separate permission boundary."
 )
 _DISPATCH = (
-    "For each specialist step, resolve the matching System2 role skill and use "
-    "Codex's native `spawn_agent` tool to start a fresh subagent thread. Do not "
-    "fork the parent conversation. Pass the handoff as a text item and attach the "
+    "Use Codex's native `spawn_agent` tool to start a fresh subagent thread. Do not "
+    "fork the parent conversation. For pipeline roles use the verified installed "
+    "skill. Send the handoff and any full inherited additions as text and attach the "
     "resolved role `SKILL.md` path as a skill item when the tool accepts `items`; "
-    "otherwise give the path and instruct the child to read the skill before acting. "
-    "If the child cannot read the path, include the full role guidance in the handoff. "
+    "otherwise require the child to read the absolute path first or supply the full "
+    "verified skill text. For an inherited auxiliary send its full verified contract "
+    "as text instead of a skill item. "
     "Wait for the result and close the completed thread once its evidence is collected. "
     "If the tools are unavailable, ask the user to enable subagents (`agents.enabled`) and start "
     "a new session; do not emulate them in the parent."
@@ -80,7 +81,7 @@ def _openai_yaml(display_name: str, short_description: str) -> str:
     })
 
 
-def _build_orchestrator_skill(ir: System2Graph, workspace: bool) -> str:
+def _build_orchestrator_skill(ir: System2Graph, workspace: bool, content=None) -> str:
     lines = _frontmatter(
         "system2",
         "Explicitly run the System2 gate workflow and role contracts in Codex when invoked with $system2:system2.",
@@ -95,22 +96,22 @@ def _build_orchestrator_skill(ir: System2Graph, workspace: bool) -> str:
         "",
     ])
     if workspace:
-        lines.extend(render_orchestrator_guidance(
+        lines.extend(_render_orchestrator_guidance(
             ir, lambda name: f"`.system2/codex/skills/system2-role-{name}/SKILL.md`",
             "Delegate using Codex's native `spawn_agent` with fresh context. "
             "Use the exact composed role file below, not the installed base skill. "
             "Read it and pass its full guidance and the task handoff in the spawn message; "
             "these project files are not registered Codex skills. Wait for the result "
             "and close the completed thread after collecting evidence. If delegation "
-            "is unavailable, report it and stop.",
+            "is unavailable, report it and stop.", content,
         ))
     else:
         lines.extend(use_workspace_overlay(
             "codex", f".system2/codex/{_CODEX_LOCK}", ".system2/codex/skills/system2/SKILL.md",
             "`$system2:system2-compose`",
         ))
-        lines.extend(render_orchestrator_guidance(
-            ir, lambda name: f"`$system2:system2-role-{name}`", _DISPATCH
+        lines.extend(_render_orchestrator_guidance(
+            ir, lambda name: f"`$system2:system2-role-{name}`", _DISPATCH, content
         ))
     lines.extend([
         "",
@@ -127,13 +128,14 @@ def _build_doctor_skill() -> str:
     lines.extend([
         "# System2 doctor (Codex)",
         "",
+        *overlay_doctor_guidance("codex", f".system2/codex/{_CODEX_LOCK}"),
         *workflow_status(), "",
-        *overlay_doctor_guidance("codex", f".system2/codex/{_CODEX_LOCK}"), _RUNTIME_BOUNDARY,
+        _RUNTIME_BOUNDARY,
     ])
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _build_role_skill(ir: System2Graph, name: str, contract: str) -> str:
+def _build_role_skill(ir: System2Graph, name: str, contract: str, content=None) -> str:
     lines = _frontmatter(
         f"system2-role-{name}",
         f"System2 {name} specialist role for Codex. Use only during an active System2 workflow or when explicitly requested for this specialist.",
@@ -148,7 +150,7 @@ def _build_role_skill(ir: System2Graph, name: str, contract: str) -> str:
         "bounded assignment without starting the full workflow. This skill "
         "supplies guidance only; Codex controls permissions and approvals.",
         "",
-        *render_role_guidance(ir, name, contract),
+        *_render_role_guidance(ir, name, contract, content),
     ])
     return "\n".join(lines).rstrip() + "\n"
 
@@ -175,8 +177,8 @@ def _build_degradation_report(ir: System2Graph) -> dict:
     }
 
 
-def _planned_files(ir: System2Graph, workspace: bool) -> List[Tuple[str, str]]:
-    planned = [("skills/system2/SKILL.md", _build_orchestrator_skill(ir, workspace))]
+def _planned_files(ir: System2Graph, workspace: bool, content=None) -> List[Tuple[str, str]]:
+    planned = [("skills/system2/SKILL.md", _build_orchestrator_skill(ir, workspace, content))]
     if not workspace:
         planned.extend([
             (
@@ -211,10 +213,10 @@ def _planned_files(ir: System2Graph, workspace: bool) -> List[Tuple[str, str]]:
                 f"skills/{name}/agents/openai.yaml",
                 _openai_yaml(display_name, description),
             ))
-    for name, contract in role_contracts(ir):
+    for name, contract in role_contracts(ir, content):
         planned.append((
             os.path.join("skills", f"system2-role-{name}", "SKILL.md"),
-            _build_role_skill(ir, name, contract),
+            _build_role_skill(ir, name, contract, content),
         ))
         if not workspace:
             planned.append((
@@ -236,8 +238,8 @@ class CodexBackend(GeneratedArtifactBackend):
     version_key = "codex_plugin_version"
     runtime_boundary = _RUNTIME_BOUNDARY
 
-    def _planned_files(self, ir: System2Graph) -> List[Tuple[str, str]]:
-        return _planned_files(ir, bool(self._prefix))
+    def _planned_files(self, ir: System2Graph, content=None) -> List[Tuple[str, str]]:
+        return _planned_files(ir, bool(self._prefix), content)
 
     def _lock_details(self, ir: System2Graph) -> dict:
         return _build_degradation_report(ir)

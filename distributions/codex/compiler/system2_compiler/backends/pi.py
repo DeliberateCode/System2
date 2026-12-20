@@ -11,8 +11,8 @@ from ._generated import GeneratedArtifactBackend
 from ._guidance import (
     overlay_commands,
     overlay_doctor_guidance,
-    render_orchestrator_guidance,
-    render_role_guidance,
+    _render_orchestrator_guidance,
+    _render_role_guidance,
     role_contracts,
     use_workspace_overlay,
     workflow_status,
@@ -36,10 +36,7 @@ _RUNTIME_BOUNDARY = (
     "and user configuration remain authoritative."
 )
 _DISPATCH = (
-    "For each specialist step, use the exact role skill path listed below when "
-    "present. Otherwise resolve the skill from the active inventory; for a direct "
-    "project build prefer its `.pi/skills` role over the base package copy. Call "
-    "`subagent` in single mode with `agent: \"system2-specialist\"`, "
+    "Call `subagent` in single mode with `agent: \"system2-specialist\"`, "
     "`agentScope: \"user\"`, and `task` containing the absolute role `SKILL.md` "
     "path and the handoff below. Keep the project working directory. Instruct the "
     "child to read that skill before acting and wait for its returned summary; "
@@ -59,10 +56,10 @@ def _frontmatter(fields: dict) -> List[str]:
     return ["---", *yaml.splitlines(), "---", ""]
 
 
-def _build_orchestrator_prompt(ir: System2Graph, workspace: bool) -> str:
+def _build_orchestrator_prompt(ir: System2Graph, workspace: bool, content=None) -> str:
     lines = _frontmatter({
         "description": "Start the System2 engineering workflow.",
-        "argument-hint": "<task>",
+        "argument-hint": "<task>" if workspace else "[--no-default] [--] <task>",
     })
     lines.extend(["# System2 orchestrator (Pi)", ""])
     if not workspace:
@@ -76,13 +73,25 @@ def _build_orchestrator_prompt(ir: System2Graph, workspace: bool) -> str:
     ])
     if workspace:
         role_ref = lambda name: f"`.system2/pi/.pi/skills/system2-role-{name}/SKILL.md`"
+        role_source = (
+            "For each specialist step, use the exact role skill path listed below when "
+            "present. Otherwise resolve the skill from the active inventory; for a direct "
+            "project build prefer its `.pi/skills` role over the base package copy. "
+        )
     else:
         lines.extend(use_workspace_overlay(
             "pi", f".system2/pi/{_PI_LOCK}", ".system2/pi/.pi/prompts/system2.md",
             "`/system2-compose`",
         ))
         role_ref = lambda name: f"`system2-role-{name}`"
-    lines.extend(render_orchestrator_guidance(ir, role_ref, _DISPATCH))
+        role_source = (
+            "For inheritance use only the verified installation containing `compiler/run.py`: "
+            "`skills/system2-role-<role>/SKILL.md` plus full pipeline additions, or the "
+            "private reader `compiler/auxiliary/SKILL.md` plus the complete auxiliary "
+            "contract. Pi has no per-call tool filter. For base use the installed skill; "
+            "only for a trusted direct project build prefer its `.pi/skills` role. "
+        )
+    lines.extend(_render_orchestrator_guidance(ir, role_ref, role_source + _DISPATCH, content))
     lines.extend([
         "",
         "## Pi workflow state, continuation guard, and human input",
@@ -152,6 +161,7 @@ def _build_doctor_prompt() -> str:
     lines.extend([
         "# System2 doctor (Pi)",
         "",
+        *overlay_doctor_guidance("pi", f".system2/pi/{_PI_LOCK}"),
         *workflow_status(), "",
         "4. Call the read-only `system2_runtime_diagnostics` tool and report:",
         "   - Installed System2 version, source path, and revision/provenance alongside the Pi version.",
@@ -159,12 +169,13 @@ def _build_doctor_prompt() -> str:
         "   - Whether a System2 workflow and the lead-only continuation guard are active on the current session branch, including any pending user-input request, current budget/stalled state, and explicit stop boundaries.",
         "   - Any legacy or shadowing System2 files in the project (`.pi/SYSTEM.md`, root `system2.pi.lock.json`, `.pi/extensions/system2.ts`, or local `.pi/prompts/system2*.md` / `.pi/skills/system2-role-*`). Inspect any detected file before recommending archival; preserve custom user content and never recommend deleting `.pi/` wholesale.",
         "   - The reason and terminal metadata (`stopReason`, `rawStopReason`, `endTurn`, tool call count, disposition) for the most recent legitimate or premature settlement, if recorded.", "",
-        *overlay_doctor_guidance("pi", f".system2/pi/{_PI_LOCK}"), _RUNTIME_BOUNDARY,
+        _RUNTIME_BOUNDARY,
+        "", "## User request", "", "$ARGUMENTS",
     ])
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _build_role_skill(ir: System2Graph, name: str, contract: str) -> str:
+def _build_role_skill(ir: System2Graph, name: str, contract: str, content=None) -> str:
     lines = _frontmatter({
         "name": f"system2-role-{name}",
         "description": (
@@ -182,7 +193,7 @@ def _build_role_skill(ir: System2Graph, name: str, contract: str) -> str:
         "bounded assignment without starting the full workflow. This skill "
         "supplies guidance only; Pi controls active tools and project trust.",
         "",
-        *render_role_guidance(ir, name, contract),
+        *_render_role_guidance(ir, name, contract, content),
     ])
     return "\n".join(lines).rstrip() + "\n"
 
@@ -209,8 +220,8 @@ def _build_degradation_report(ir: System2Graph) -> dict:
     }
 
 
-def _planned_files(ir: System2Graph, workspace: bool) -> List[Tuple[str, str]]:
-    planned = [(".pi/prompts/system2.md", _build_orchestrator_prompt(ir, workspace))]
+def _planned_files(ir: System2Graph, workspace: bool, content=None) -> List[Tuple[str, str]]:
+    planned = [(".pi/prompts/system2.md", _build_orchestrator_prompt(ir, workspace, content))]
     if not workspace:
         planned.append((".pi/prompts/system2-doctor.md", _build_doctor_prompt()))
         for name, description, profiles in (
@@ -229,10 +240,10 @@ def _planned_files(ir: System2Graph, workspace: bool) -> List[Tuple[str, str]]:
             lines.extend([f"# {description}", "", *overlay_commands("pi", profiles=profiles),
                           "", "## User request", "", "$ARGUMENTS"])
             planned.append((f".pi/prompts/{name}.md", "\n".join(lines).rstrip() + "\n"))
-    for name, contract in role_contracts(ir):
+    for name, contract in role_contracts(ir, content):
         planned.append((
             os.path.join(".pi", "skills", f"system2-role-{name}", "SKILL.md"),
-            _build_role_skill(ir, name, contract),
+            _build_role_skill(ir, name, contract, content),
         ))
 
     return planned
@@ -246,8 +257,8 @@ class PiBackend(GeneratedArtifactBackend):
     version_key = "pi_package_version"
     runtime_boundary = _RUNTIME_BOUNDARY
 
-    def _planned_files(self, ir: System2Graph) -> List[Tuple[str, str]]:
-        return _planned_files(ir, bool(self._prefix))
+    def _planned_files(self, ir: System2Graph, content=None) -> List[Tuple[str, str]]:
+        return _planned_files(ir, bool(self._prefix), content)
 
     def _lock_details(self, ir: System2Graph) -> dict:
         return _build_degradation_report(ir)

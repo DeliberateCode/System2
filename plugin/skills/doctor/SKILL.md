@@ -1,7 +1,7 @@
 ---
 name: doctor
 description: Read-only drift and status check for System2 projects. Reports whether overlays, .system2/claude-code/orchestrator.md, and the vendored compiler bundle are current, stale, or broken, and surfaces any legacy System2 persona in CLAUDE.md without editing files or starting an engineering workflow.
-argument-hint: ""
+argument-hint: "[--default [--no-default]]"
 disable-model-invocation: true
 ---
 
@@ -13,7 +13,17 @@ You are executing the /system2:doctor skill. Follow these steps exactly.
 
 This is a **read-only** diagnostic command. It inspects the project's `spec/overlay-manifest.lock` and `.system2/claude-code/orchestrator.md` and reports whether the current composition is up to date, stale, or broken. It never writes any files and never starts a System2 engineering workflow.
 
-## Steps
+## Default prediction
+
+For `/system2:doctor --default [--no-default]` only, skip ordinary diagnostics below. Reject invalid, repeated or conflicting options. Confirm the home, trusted project and installed plugin roots with the host. From the project root use trusted Python and fixed arguments, adding `--no-default` only if requested. Never evaluate shell input, accept root overrides, download a substitute or run project code.
+
+```sh
+python3 -ISB "${CLAUDE_PLUGIN_ROOT}/scripts/composer.py" --base "${CLAUDE_PLUGIN_ROOT}" --project . --doctor --default --format json
+```
+
+Report `configured` (absent, unreadable or named profile; ordered source paths, overlay names and versions; local validity, reason and next step). Separately report `effective` for a hypothetical new run: target, source, reason, scopes and recovery. A configured problem need not block that run. Preserve verified facts even on failure; label unknowns and unavailable checks. If verification cannot run, suggest installation repair, never infer absence. Do not infer session state, apply guidance or grant trust. Stop here.
+
+## Steps for ordinary doctor
 
 ### 1. Determine paths
 
@@ -95,5 +105,5 @@ For `bundle_tampered`:
 
 - This command is strictly read-only. It does not modify any files and does not start an engineering workflow.
 - If `Findings` mentions legacy System2 persona instructions in `CLAUDE.md`, remind the user to review and remove only the legacy System2 sections manually while preserving project-specific guidance.
-- It does not re-validate overlay manifests or check for conflicts — those checks happen during `/system2:compose`.
-- The exit code is 0 when status is "current", 1 otherwise. This is informational, not an error.
+- Ordinary drift status (including `no_lock`) concerns explicit composition only. It does not re-validate overlay manifests or check for conflicts — those checks happen during `/system2:compose`.
+- For ordinary drift the exit code is 0 when status is "current", 1 otherwise. This is informational, not an error.
