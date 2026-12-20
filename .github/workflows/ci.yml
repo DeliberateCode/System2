@@ -29,6 +29,9 @@ jobs:
 
   compiler-evals:
     runs-on: ubuntu-latest
+    env:
+      # On a cold cache, space out Maven Central's 429/503 retries (15s, 30s, 45s).
+      MAVEN_OPTS: -Daether.connector.http.retryHandler.interval.central=15000
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -55,6 +58,12 @@ jobs:
           ninja --version
           clang-format --version
           clang-tidy --version
+
+      - name: Cache Maven dependencies for the live Java fixture
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('compiler/evals/fixtures/quality_consumers/java_maven_app/pom.xml') }}
 
       - name: Run compiler eval suite
         working-directory: compiler
