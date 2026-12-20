@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import tempfile
+from collections import Counter
 from typing import Callable, Dict, List, Optional, Tuple
 
 from system2_compiler.channel_version import _resolve_system2_version as _get_system2_version
@@ -1362,61 +1363,316 @@ def _cache_digest(files, read):
 
 def _check_auxiliary_inventory(lock, names):
     # Older locks reported only the final name. Accept just that exact legacy
-    # form, deriving every deployed path and its expected bytes from manifests.
+    # form, deriving every deployed path independently of the recorded names.
     recorded = lock["contributions_applied"].get("auxiliary_agents", [])
     if len(set(names)) != len(names) or recorded not in (names, names[-1:]):
         raise ValueError("Auxiliary inventory does not match the composition")
 
 
-def _verified_cache(project, base, entry):
+def _claude_timestamp(lock):
+    timestamp = lock["composed_at"]
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", timestamp):
+        raise ValueError("Invalid Claude composition timestamp")
+    datetime.datetime.strptime(timestamp, "%Y-%m-%dT%H:%M:%SZ")
+    return timestamp
+
+
+def _check_claude_lock(lock, version):
+    fields = {"schema_version", "system2_version", "composed_at", "content_fingerprint",
+              "warnings", "overlays", "contributions_applied", "degradation_report"}
+    if (set(lock) - {"removal"} != fields
+            or lock["schema_version"] != "1.0.0" or lock["system2_version"] != version
+            or not isinstance(lock.get("warnings"), list)
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", lock.get("content_fingerprint", ""))):
+        raise ValueError("Invalid or stale Claude lock or installed release")
+    _claude_timestamp(lock)
+    for entry in lock["overlays"]:
+        if (set(entry) != {"name", "version", "source_path", "local_path", "manifest_hash", "content_hash"}
+                or entry["local_path"] != f".system2/overlays/{entry['name']}/"
+                or not all(re.fullmatch(r"sha256:[0-9a-f]{64}", entry.get(key, ""))
+                           for key in ("content_hash", "manifest_hash"))):
+            raise ValueError("Invalid Claude cache selector or digest")
+
+
+def _removal_proof(workflow, timestamp, auxiliary, files):
+    """Bind the render except its separately checked, incidental header timestamp."""
+    stable = workflow.replace(f"<!-- Composed at: {timestamp} -->".encode(), b"<!-- Composed at:  -->", 1)
+    proof = {"workflow_hash": "sha256:" + hashlib.sha256(stable).hexdigest()}
+    if auxiliary:
+        proof["agents"] = {a["name"]: a["agent_file"] for a in auxiliary}
+    # Both historical hashes count references; the deployed tree has one copy.
+    if len(files) != len(set(files)):
+        proof["repeated"] = sorted((Counter(files) - Counter(set(files))).elements())
+    return proof
+
+
+def _original_manifest(entry):
+    """Only a byte-identical source manifest can describe a legacy deployment."""
+    name, source = entry["name"], entry["source_path"]
+    try:
+        os.stat(source)
+        manifest_file = validate_project_target(source, "system2.overlay.json")
+        _generated._file_stamp(manifest_file)
+        with open(manifest_file, "rb") as stream:
+            raw = stream.read()
+    except FileNotFoundError:
+        return None
+    if "sha256:" + hashlib.sha256(raw).hexdigest() != entry.get("manifest_hash"):
+        return None
+    manifest = json.loads(raw)
+    if manifest["name"] != name or manifest["version"] != entry.get("version"):
+        raise ValueError(f"Manifest identity does not match {name}")
+    return manifest
+
+
+def _cache_inventory(project, cache):
+    """Enumerate candidates only. The lock digest must account for the whole tree."""
+    folders = [cache]
+    files = []
+    while folders:
+        parent = folders.pop()
+        for member in os.listdir(validate_project_target(project, parent)):
+            relative = f"{parent}/{member}"
+            path = validate_project_target(project, relative)
+            if os.path.isdir(path):
+                folders.append(relative)
+            else:
+                files.append(relative[len(cache) + 1:])
+    return files
+
+
+def _deployed_auxiliary(lock, workflow, content, anchors):
+    """Resolve proof references only inside the enumerated, digest-checked cache."""
+    names = lock["contributions_applied"].get("auxiliary_agents", [])
+    files = content.keys()
+    if "removal" in lock:
+        bound = lock["removal"].get("agents", {})
+        if not isinstance(bound, dict) or not all(isinstance(p, str) and p in content for p in bound.values()):
+            raise ValueError("Invalid Claude auxiliary mapping")
+        files = bound.values()
+        if set(names) != set(bound):
+            names = list(bound)  # Older inventories sometimes record only the last name.
+    _check_auxiliary_inventory(lock, names)
+    if not names:
+        return []
+
+    candidates = {}
+    for rel in files:
+        text = content[rel].decode().replace("\r\n", "\n").replace("\r", "\n")
+        front, sep, role = text.partition("\n---\n")
+        if front.startswith("---\n") and sep and role.strip():
+            fields = (line.partition(":") for line in front.splitlines())
+            labels = [value.strip() for key, colon, value in fields if colon and key.strip() == "name"]
+            if len(labels) == 1:
+                candidates.setdefault(labels[0], []).append(rel)
+
+    # Anchor the declarations after the renderer's introduction, not to examples
+    # in inline guidance. The last two entries are the sample block and blank line.
+    overlay = lock["overlays"][0]["name"]
+    section = []
+    _insert_overlay_sections(section, {}, {}, [(overlay, {}, "")], [], [], {})
+    remaining = workflow.rpartition("\n".join(section[:-2]))[2]
+    auxiliary = []
+    for agent in names:
+        matches = candidates.get(agent, [])
+        if not _KEBAB_RE.fullmatch(agent) or agent in anchors or len(matches) != 1:
+            raise ValueError(f"Unverified Claude auxiliary mapping: {agent}")
+        record = {"name": agent, "agent_file": matches[0], "role": "\0"}
+        for policy in ("orchestrator_optional", "orchestrator_recommended"):
+            record["delegation_policy"] = policy
+            prefix, suffix = _render_contribution(record, overlay, "", "auxiliary_agents").split("\0")
+            _, found, rest = remaining.partition(suffix + "\n")
+            if remaining.startswith("\n" + prefix) and found:
+                auxiliary.append(record)
+                remaining = rest
+                break
+        else:
+            raise ValueError(f"Unverified Claude auxiliary deployment: {agent}")
+    return auxiliary
+
+
+def _legacy_workflow(project, path, workflow, template, lock, content, auxiliary):
+    """Replay the renderer, leaving only lost single-line manifest fields unknown."""
+    lock_path = validate_project_target(project, "spec/overlay-manifest.lock")
+    # The writer publishes the workflow first. A later edit vetoes recovery;
+    # the old fingerprint alone cannot distinguish changes to manifest-only labels.
+    if os.stat(path).st_mtime_ns > os.stat(lock_path).st_mtime_ns:
+        raise ValueError("Claude orchestrator changed after composition")
+
+    entry = lock["overlays"][0]
+    name = entry["name"]
+    agent_files = {a["agent_file"] for a in auxiliary}
+    captured = {("", rel): data for rel, data in content.items() if rel not in agent_files}
+    field = "<unknown-manifest-field>"
+    if (field in template or field in json.dumps(lock)
+            or any(field in rel or field.encode() in data for rel, data in content.items())):
+        raise ValueError("Ambiguous legacy Claude workflow")
+
+    def pattern(rendered):
+        return r"[^\r\n]*".join(map(re.escape, rendered.split(field)))
+
+    def placed(scope, variants, count):
+        # Locate candidates only. The complete replay below must match in place.
+        matches = []
+        start = "" if scope.endswith(".consultation") else "^"
+        for record in variants:
+            rendered = _render_contribution(record, name, "", scope, captured)
+            if not rendered.strip():
+                continue
+            for match in re.finditer(start + pattern(rendered) + "\n", workflow, re.MULTILINE):
+                matches.append((match.start(), record))
+        if len(matches) != count:
+            raise ValueError(f"Ambiguous legacy Claude contributions: {scope}")
+        return [record for _, record in sorted(matches, key=lambda m: m[0])]
+
+    ordered = {}
+    used = []
+    for scope, ids in lock["contributions_applied"].items():
+        if (not isinstance(ids, list) or not ids
+                or any(not isinstance(i, str) or "\n" in i or "\r" in i for i in [scope, *ids])):
+            raise ValueError("Invalid legacy Claude contribution inventory")
+        if scope == "orchestrator.principles":
+            records = placed(scope, ({"content_file": rel} for _, rel in captured), len(ids))
+        elif re.fullmatch(r"orchestrator\.gates\.\d+\.consultation", scope):
+            records = []
+            for cid in ids:
+                variants = ({"id": cid, "phase": phase, "content_file": rel}
+                            for phase in ("pre-delegation", "post-completion") for _, rel in captured)
+                records.extend(placed(scope, variants, 1))
+        elif re.fullmatch(r"agents\.[^.]+\.prompt_sections\.[^.]+", scope):
+            variants = ({"content_file": rel, "inline": inline, "summary": field}
+                        for _, rel in captured for inline in (True, False))
+            records = placed(scope, variants, len(ids))
+        elif scope == "auxiliary_agents":
+            records = [dict(agent, role=field) for agent in auxiliary]
+        elif scope == "delegation.advisory_sources":
+            records = [{"name": field, "description": field, "resolution": field} for _ in ids]
+        elif re.fullmatch(r"spec\.[^.]+\.required_sections", scope):
+            records = [{"section_heading": field, "description": field} for _ in ids]
+        elif scope == "permissions":
+            records = [{"tool": tool, "reason": field} for tool in ids]
+        elif scope == "mcp_servers":
+            records = [{"name": server, "description": field, "config": {field: 0}} for server in ids]
+        else:
+            raise ValueError(f"Unverified legacy Claude scope: {scope}")
+        used.extend(r["content_file"] for r in records if "content_file" in r)
+        ordered[scope, scope] = [(name, record, "") for record in records]
+
+    expected, _ = _generate_claude_md(
+        template, ordered, [(name, entry["version"], "")], lock["composed_at"], content=captured,
+    )
+    expected = expected.replace(json.dumps({field: 0}), "{" + field + "}")
+    lines, actual = expected.split("\n"), workflow.split("\n")
+    if sorted(used) != sorted(content.keys() - agent_files) or len(lines) != len(actual):
+        raise ValueError("Unverified legacy Claude inventory or line count")
+    for line, deployed in zip(lines, actual):
+        if line != deployed and (field not in line or not re.fullmatch(pattern(line), deployed)):
+            raise ValueError("Unverified legacy Claude orchestrator")
+
+
+def _recover_deployment(project, base, entry, lock, files, content, installed):
+    """Verify a single deployment without using its overlay source as authority."""
+    name = entry["name"]
+    if installed is None:
+        version = _get_system2_version(base)
+        with open(validate_project_target(base, "skills/run/SKILL.md"), encoding="utf-8") as stream:
+            _, body = stream.read().split("<!-- BEGIN SYSTEM2 WORKFLOW -->", 1)
+        template, _ = body.split("<!-- END SYSTEM2 WORKFLOW -->", 1)
+        template = template.strip("\n") + "\n"
+    else:
+        version, template = installed.system2_version, installed.base_template.text
+        if lock["degradation_report"] != _build_degradation_report(installed):
+            raise ValueError("Unverified Claude capabilities")
+    _check_claude_lock(lock, version)
+    if lock["overlays"] != [entry] or version == "unknown":
+        raise ValueError("Invalid final Claude overlay inventory")
+    fingerprint = hashlib.sha256((version + template + entry["manifest_hash"]).encode())
+    for rel in sorted(files):
+        fingerprint.update(content[rel])
+    if "sha256:" + fingerprint.hexdigest() != lock["content_fingerprint"]:
+        raise ValueError("Claude cache does not reproduce the locked fingerprint")
+
+    path = validate_project_target(project, ".system2/claude-code/orchestrator.md")
+    _generated._file_stamp(path)
+    with open(path, "rb") as stream:
+        workflow = stream.read()
+    timestamp = lock["composed_at"]
+    header, _ = _generate_claude_md("", {}, [(name, entry["version"], "")], timestamp)
+    if not workflow.startswith(header.encode()):
+        raise ValueError("Invalid Claude orchestrator header")
+    rendered = workflow.decode()
+    anchors = installed.anchors.anchors_by_agent() if installed else _load_anchor_map(base)["agents"]
+    auxiliary = _deployed_auxiliary(lock, rendered, content, anchors)
+    if "removal" in lock:
+        if lock["removal"] != _removal_proof(workflow, timestamp, auxiliary, files):
+            raise ValueError("Unverified Claude removal proof or changed orchestrator")
+    else:
+        _legacy_workflow(project, path, rendered, template, lock, content, auxiliary)
+    return workflow, auxiliary
+
+
+def _verified_cache(project, base, entry, *, final_lock=None, installed=None):
     """Expand verified cache files and actual auxiliary mappings, never a tree deletion."""
     name = entry["name"]
+    cache = f".system2/overlays/{name}"
     source = entry.get("source_path")
     if not isinstance(source, str) or not os.path.isabs(source) or os.path.normpath(source) != source:
         raise ValueError(f"Cannot establish the source of {name}")
     roots = os.path.realpath(project), os.path.realpath(source)
     if os.path.commonpath(roots) in roots:
         raise ValueError(f"Project overlaps source of {name}")
-    manifest_file = validate_project_target(source, "system2.overlay.json")
-    _generated._file_stamp(manifest_file)
-    with open(manifest_file, "rb") as stream:
-        raw = stream.read()
-    if "sha256:" + hashlib.sha256(raw).hexdigest() != entry.get("manifest_hash"):
-        raise ValueError(f"Changed manifest for {name}; repair before removal")
-    manifest = json.loads(raw)
-    if manifest["name"] != name or manifest["version"] != entry.get("version"):
-        raise ValueError(f"Manifest identity does not match {name}")
-    anchors = {k: list(v["anchors"]) for k, v in _load_anchor_map(base)["agents"].items()}
-    files = _collect_content_files(manifest, anchors)
-    cache = f".system2/overlays/{name}"
+    has_proof = final_lock is not None and "removal" in final_lock
+    manifest = None if has_proof else _original_manifest(entry)
+    if manifest is None:
+        if final_lock is None:
+            raise ValueError(f"Missing or changed manifest for {name}; repair before removal")
+        files = _cache_inventory(project, cache)
+        if has_proof:
+            repeated = final_lock["removal"].get("repeated", [])
+            if not isinstance(repeated, list) or not set(repeated) <= set(files):
+                raise ValueError("Invalid repeated Claude cache references")
+            files.extend(repeated)
+    else:
+        anchors = {k: list(v["anchors"]) for k, v in _load_anchor_map(base)["agents"].items()}
+        files = _collect_content_files(manifest, anchors)
     for rel, names in _cache_members(cache, files).items():
         if set(os.listdir(validate_project_target(project, rel))) != names:
             raise ValueError(f"Unverified Claude cache inventory: {rel}")
     content = {}
-    for rel in sorted(files):
+    for rel in sorted(set(files)):
         path = validate_project_target(project, f"{cache}/{rel}")
         _generated._file_stamp(path)
         with open(path, "rb") as stream:
             content[rel] = stream.read()
     if _cache_digest(files, content.__getitem__) != entry.get("content_hash"):
         raise ValueError(f"Changed cache for {name}; repair before removal")
+    deployment = None
+    if manifest is None:
+        workflow, auxiliary = _recover_deployment(project, base, entry, final_lock, files, content, installed)
+        deployment = {".system2/claude-code/orchestrator.md": workflow}
+        deployment.update({f"{cache}/{rel}": data for rel, data in content.items()})
+    else:
+        auxiliary = manifest["contributions"].get("auxiliary_agents", [])
     agents = {}
-    for aux in manifest["contributions"].get("auxiliary_agents", []):
+    for aux in auxiliary:
         agent = aux["name"]
         if not _KEBAB_RE.fullmatch(agent) or agent in agents:
             raise ValueError(f"Unverified auxiliary agent: {agent}")
         path = validate_project_target(project, f".claude/agents/{agent}.md")
         _generated._file_stamp(path)
         text = content[aux["agent_file"]].decode().replace("\r\n", "\n").replace("\r", "\n")
+        scoped = _scope_auxiliary_agent_markdown(text).encode()
         with open(path, "rb") as stream:
-            if stream.read() != _scope_auxiliary_agent_markdown(text).encode():
+            if stream.read() != scoped:
                 raise ValueError(f"Changed auxiliary agent: {path}")
         agents[agent] = path
-    return manifest, content, agents
+        if deployment is not None:
+            deployment[f".claude/agents/{agent}.md"] = scoped
+    return manifest, content, agents, deployment
 
 
 def _last_cache(project, base, entry, lock):
-    _, content, agents = _verified_cache(project, base, entry)
+    _, content, agents, _ = _verified_cache(project, base, entry, final_lock=lock)
     _check_auxiliary_inventory(lock, list(agents))
     cache = f".system2/overlays/{entry['name']}"
     return [f"{cache}/{rel}" for rel in content], list(agents.values())
@@ -1724,6 +1980,13 @@ def _prepare_emit(
         degradation_report=_build_degradation_report(ir),
     )
 
+    if len(ir.overlay_inputs) == 1:
+        manifest = ir.overlay_inputs[0].manifest
+        lock["removal"] = _removal_proof(
+            composed_orchestrator.encode(), timestamp, manifest["contributions"].get("auxiliary_agents", []),
+            _collect_content_files(manifest, ir.anchors.anchors_by_agent()),
+        )
+
     auxiliary_agents: List[dict] = []
     for oi in ir.overlay_inputs:
         source_path = oi.source_path
@@ -1911,6 +2174,8 @@ class ClaudeCodeBackend:
         except ValueError as exc:
             return _err([f"Lock file is malformed: {exc}"])
         overlays = lock_data["overlays"]
+        if "removal" in lock_data and (len(overlays) != 1 or not isinstance(lock_data["removal"], dict)):
+            return _err(["Lock file is malformed: invalid Claude removal proof"])
 
         # 4. Find and remove the target overlay.
         target_entry = None

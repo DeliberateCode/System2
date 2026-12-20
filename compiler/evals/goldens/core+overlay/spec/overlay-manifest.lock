@@ -33,5 +33,11 @@
       "test-scout"
     ]
   },
-  "warnings": []
+  "warnings": [],
+  "removal": {
+    "workflow_hash": "sha256:426808f53d80e43586112ee9d2bd90c42f53c3d60b061a38f6601b7be3d07062",
+    "agents": {
+      "test-scout": "agents/test-scout.md"
+    }
+  }
 }

@@ -1,7 +1,6 @@
 """Verify workflow guidance and apply explicitly reviewed lifecycle changes."""
 
 import base64
-import datetime
 import hashlib
 import json
 import os
@@ -82,9 +81,10 @@ def _markers(project, target):
     return scopes
 
 
-def _snapshot(base, paths, project, report=None, *, recovered=None):
-    if recovered:
-        result, content = ir._compose_snapshot(base, paths, project, recovered=recovered)
+def _snapshot(base, paths, project, report=None, *, recovered=None, allow_newer_schema=False):
+    if recovered or allow_newer_schema:
+        result, content = ir._compose_snapshot(base, paths, project, recovered=recovered,
+                                               allow_newer_schema=allow_newer_schema)
     else:
         result, content = ir.compose_snapshot(base, paths, project_path=project)
     if result.graph is None or result.errors:
@@ -129,18 +129,12 @@ def _for_snapshot(backend, result, content):
     return reader
 
 
-def _claude_timestamp(lock):
-    timestamp = lock["composed_at"]
-    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", timestamp):
-        raise ValueError("Invalid Claude composition timestamp")
-    datetime.datetime.strptime(timestamp, "%Y-%m-%dT%H:%M:%SZ")
-    return timestamp
-
-
 def _verify_claude(project, lock, graph, content):
     """Check the actual cache tree and agent mapping, not names supplied by the lock."""
     prepared = claude_code._prepare_emit(graph, project, dry_run=True, content=content, previous_lock=lock)
     expected = prepared["lock"]
+    if "removal" not in lock:
+        expected.pop("removal", None)  # Historical locks predate the optional proof.
     names = [agent["name"] for agent in prepared["auxiliary_agents"]]
     claude_code._check_auxiliary_inventory(lock, names)
     if names:
@@ -210,19 +204,7 @@ def _verify_project(base, project, backend, data, *, removing=None):
         raise ValueError(f"Missing overlay inventory: {lock_path}")
     if target == "claude-code":
         claude_code._validate_lock_deletion_targets(project, lock)
-        if (set(lock) != {"schema_version", "system2_version", "composed_at", "content_fingerprint",
-                          "warnings", "overlays", "contributions_applied", "degradation_report"}
-                or lock["schema_version"] != "1.0.0" or lock["system2_version"] != installed.system2_version
-                or not isinstance(lock.get("warnings"), list)
-                or not re.fullmatch(r"sha256:[0-9a-f]{64}", lock.get("content_fingerprint", ""))):
-            raise ValueError("Invalid or stale Claude lock or installed release")
-        _claude_timestamp(lock)
-        for entry in entries:
-            if (set(entry) != {"name", "version", "source_path", "local_path", "manifest_hash", "content_hash"}
-                    or entry["local_path"] != f".system2/overlays/{entry['name']}/"
-                    or not all(re.fullmatch(r"sha256:[0-9a-f]{64}", entry.get(key, ""))
-                               for key in ("content_hash", "manifest_hash"))):
-                raise ValueError("Invalid Claude cache selector or digest")
+        claude_code._check_claude_lock(lock, installed.system2_version)
     else:
         _generated._overlay_records(lock)
         details = backend._lock_details(installed)
@@ -251,7 +233,11 @@ def _verify_project(base, project, backend, data, *, removing=None):
             # overlay's verified cache. Retained sources must still match.
             if removed["source_path"] == base:
                 raise ValueError("Cannot substitute cache files for installed inputs")
-            _, files, _ = claude_code._verified_cache(project, base, removed)
+            _, files, _, deployment = claude_code._verified_cache(
+                project, base, removed, final_lock=lock if len(entries) == 1 else None, installed=installed,
+            )
+            if deployment is not None:
+                return _verified_inventory(project, deployment)
             recovered[removed["source_path"]] = {
                 path: data for path, data in files.items() if path != "system2.overlay.json"
             }
@@ -261,7 +247,11 @@ def _verify_project(base, project, backend, data, *, removing=None):
                 raise ValueError("Project overlaps the removed overlay source")
             return _workspace_removal(project, backend, installed, lock, owned, role_pattern)
         # Partial workspace output hashes cover the combined render, not individual sources.
-    result, content, roots = _snapshot(base, sources, project, recovered=recovered)
+    # Only explicit Claude replay binds the raw manifest hashes in _verify_claude.
+    result, content, roots = _snapshot(
+        base, sources, project, recovered=recovered,
+        allow_newer_schema=target == "claude-code" and removing is None,
+    )
     graph = result.graph
     if target == "claude-code":
         artifacts = _verify_claude(project, lock, graph, content)
@@ -284,6 +274,10 @@ def _verify_project(base, project, backend, data, *, removing=None):
             raise ValueError(f"Cannot verify {lock_path}: {check.status}")
     _recheck({(source, path): data for (source, path), data in content.items()
               if path not in recovered.get(source, ())}, roots)
+    return _verified_inventory(project, artifacts)
+
+
+def _verified_inventory(project, artifacts):
     inventory = {}
     for path, expected in artifacts.items():
         actual = manifest._read_regular(Path(project), path)
@@ -685,10 +679,15 @@ def _verify_claude_removal(base, project, name):
         overlay = entry["name"]
         if entry["local_path"] != f".system2/overlays/{overlay}/":
             raise ValueError(f"Invalid cache selector for {overlay}")
-        obj, files, deployed = claude_code._verified_cache(project, base, entry)
+        obj, files, deployed, artifacts = claude_code._verified_cache(
+            project, base, entry, final_lock=lock if len(targets) == 1 else None, installed=installed,
+        )
         agents.extend(deployed)
         if overlay == name:
             removed.extend(deployed.values())
+        if artifacts is not None:
+            _verified_inventory(project, artifacts)
+            return lock, agents, removed
         manifests.append(obj)
         source = sources[overlay] = entry["source_path"]
         labels.append((overlay, entry["version"], source))
@@ -697,7 +696,7 @@ def _verify_claude_removal(base, project, name):
     ordered, _ = build._build_ordered_contributions(manifests, sources, installed.anchors, strict=True)
     expected, _ = claude_code._generate_claude_md(
         installed.base_template.text, claude_code._ordered_entries(ordered),
-        labels, timestamp=_claude_timestamp(lock), content=content,
+        labels, timestamp=claude_code._claude_timestamp(lock), content=content,
     )
     actual = _project_file(project, workflow)
     if not actual or actual[0] != expected.encode("utf-8"):

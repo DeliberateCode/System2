@@ -10,6 +10,10 @@ from typing import Any, Callable, Dict, List, Optional
 from ._hook_security import check_hook_security
 
 SUPPORTED_SCHEMA_VERSIONS = frozenset({"1.0.0"})
+_KNOWN_CONTRIBUTION_KEYS = {
+    "orchestrator", "delegation", "agents", "spec",
+    "auxiliary_agents", "mcp_servers", "permissions",
+}
 
 
 # Data types
@@ -17,12 +21,13 @@ SUPPORTED_SCHEMA_VERSIONS = frozenset({"1.0.0"})
 class ValidationResult:
     """Container for manifest validation outcomes."""
 
-    __slots__ = ("valid", "errors", "warnings")
+    __slots__ = ("valid", "errors", "warnings", "schema_warning")
 
     def __init__(self) -> None:
         self.valid: bool = True
         self.errors: List[str] = []
         self.warnings: List[str] = []
+        self.schema_warning: Optional[str] = None
 
     def add_error(self, msg: str) -> None:
         self.valid = False
@@ -251,6 +256,7 @@ def validate_manifest(
     overlay_path: str,
     anchor_map: dict,
     *,
+    allow_newer_schema: bool = False,
     read_reference: Optional[Callable[[str], str]] = None,
     _removing: bool = False,
 ) -> ValidationResult:
@@ -302,12 +308,17 @@ def validate_manifest(
     # Block unsupported schema versions by default; --allow-newer-schema opts out.
     if _expect_type(manifest["schema_version"], "string", "schema_version", result):
         if manifest["schema_version"] not in SUPPORTED_SCHEMA_VERSIONS:
-            result.add_error(
+            action = "Degraded mode active" if allow_newer_schema else "Use --allow-newer-schema"
+            message = (
                 f"schema_version: {manifest['schema_version']!r} is not "
                 f"supported; supported: {sorted(SUPPORTED_SCHEMA_VERSIONS)}. "
-                f"Use --allow-newer-schema to attempt degraded composition "
+                f"{action} to attempt degraded composition "
                 f"(unknown contribution types will be skipped)"
             )
+            if allow_newer_schema:
+                result.schema_warning = message
+            else:
+                result.add_error(message)
 
     if "description" in manifest:
         _expect_type(manifest["description"], "string", "description", result)
@@ -345,11 +356,7 @@ def validate_manifest(
                 or not _SEMVER_RE.fullmatch(manifest["version"])):
             result.add_error(f"Invalid overlay name or version: {overlay_path}")
 
-    known_contribution_keys = {
-        "orchestrator", "delegation", "agents", "spec",
-        "auxiliary_agents", "mcp_servers", "permissions",
-    }
-    unknown_keys = set(contribs.keys()) - known_contribution_keys
+    unknown_keys = contribs.keys() - _KNOWN_CONTRIBUTION_KEYS
     schema_version = manifest.get("schema_version", "")
     for uk in sorted(unknown_keys):
         if schema_version in SUPPORTED_SCHEMA_VERSIONS:
@@ -407,7 +414,7 @@ def validate_manifest(
     # Check uniqueness only for known contribution keys.
     known_contribs = {
         k: v for k, v in contribs.items()
-        if k in known_contribution_keys
+        if k in _KNOWN_CONTRIBUTION_KEYS
     }
     all_ids: List[str] = []
     _collect_ids(known_contribs, all_ids)
@@ -972,9 +979,10 @@ def _validate_has_fields(
 # Content-file collection
 
 def _collect_content_files_from_manifest(manifest: dict, out: List[str]) -> None:
-    """Collect all content_file and agent_file paths from a manifest."""
-    contribs = manifest.get("contributions", {})
-    _collect_file_refs(contribs, out)
+    """Collect references from known contributions, including deferred ones."""
+    for key, value in manifest.get("contributions", {}).items():
+        if key in _KNOWN_CONTRIBUTION_KEYS:
+            _collect_file_refs(value, out)
 
 
 def _collect_applied_content_files(

@@ -46,13 +46,21 @@ The lock file records the overlay source paths used during composition. On subse
 /system2:compose --from-lock
 ```
 
-To remove an overlay without affecting others, use `--uninstall` with the overlay's name (not its path):
+For a newer manifest schema, `/system2:compose --allow-newer-schema /path/to/my-overlay` requests degraded composition. System2 warns and skips unknown contribution types. `/system2:run` can reuse the verified project composition without that flag. Other validation and drift checks still apply, and shared defaults still require supported schemas.
+
+To remove an overlay, use `--uninstall` with the overlay's name (not its path):
 
 ```
 /system2:compose --uninstall my-overlay
 ```
 
-This recomposes the project with the remaining overlays and cleans up the removed overlay's cached content, auxiliary agents, and lock file entries. If the removed overlay was the last one, System2 removes `.system2/claude-code/orchestrator.md`, `spec/overlay-manifest.lock`, and the overlay's cached content and auxiliary agents, returning `/system2:run` to the base workflow without touching `CLAUDE.md` or `AGENTS.md`. Review and confirm the removal preview first. If a default is configured, last removal keeps a Claude opt-out here. To remove just that protection later, use `/system2:compose --enable-default here`. See [overlapping scopes and recovery](../overlays.md#change-or-remove-a-choice).
+Review and confirm the removal preview. If other overlays remain, System2 checks their sources against the lock before recomposing the project and removing the named overlay's cached content and auxiliary agents.
+
+You can remove the **last overlay** even if its source moved or its manifest changed, provided System2 can verify the deployed workflow, cache and auxiliary agents. New single-overlay locks include a workflow hash in the optional `removal` proof. Older locks may need the original manifest at its recorded path.
+
+If ownership is ambiguous or System2 detects edits to deployed files, removal stops without deleting them. Back up edits, restore the originals as needed and preview again. Never delete the lock to force removal.
+
+On success, System2 removes the verified files, then `spec/overlay-manifest.lock`, returning `/system2:run` to the base workflow. If a default is configured, System2 keeps a Claude opt-out here. To remove just that protection later, use `/system2:compose --enable-default here`. See [overlapping scopes and recovery](../overlays.md#change-or-remove-a-choice).
 
 Overlay composition is explicit and never starts a workflow on its own. Invoke `/system2:run <task>` when you want to run System2.
 

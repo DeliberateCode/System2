@@ -259,13 +259,13 @@ def compose_snapshot(
     return _compose_snapshot(base_path, overlay_paths, project_path)
 
 
-def _compose_snapshot(base_path, overlay_paths, project_path, *, recovered=None):
+def _compose_snapshot(base_path, overlay_paths, project_path, *, recovered=None, allow_newer_schema=False):
     try:
         for path in overlay_paths:
             if not os.path.isabs(path) or os.path.normpath(path) != path:
                 raise ValueError(f"Expected a normalized absolute overlay path: {path!r}")
         snapshot = _Snapshot([base_path, *overlay_paths], project_path, recovered)
-        result = _compose(base_path, overlay_paths, project_path, None, True, False, snapshot)
+        result = _compose(base_path, overlay_paths, project_path, None, True, allow_newer_schema, snapshot)
         if result.errors:
             return result, {}
         snapshot.verify()
@@ -318,33 +318,17 @@ def _compose(
             continue
 
         vr = _manifest.validate_manifest(
-            man, schema, overlay_path, anchor_map,
+            man, schema, overlay_path, anchor_map, allow_newer_schema=allow_newer_schema,
             read_reference=partial(snapshot.text, overlay_path) if snapshot else None,
             _removing=snapshot is not None and overlay_path in snapshot.recovered,
         )
         overlay_label = man.get("name", overlay_path)
-        if vr.warnings:
-            for w in vr.warnings:
-                validation_warnings.append(f"[{overlay_label}] {w}")
+        validation_warnings.extend(f"[{overlay_label}] {w}" for w in vr.warnings)
+        if vr.schema_warning:
+            validation_warnings.append(vr.schema_warning)
         if not vr.valid:
-            if allow_newer_schema:
-                remaining_errors = []
-                for e in vr.errors:
-                    if "schema_version:" in e and "is not supported" in e:
-                        validation_warnings.append(
-                            e.replace(
-                                "Use --allow-newer-schema", "Degraded mode active"
-                            )
-                        )
-                    else:
-                        remaining_errors.append(e)
-                if remaining_errors:
-                    errors.extend(remaining_errors)
-                    continue
-                vr.valid = True
-            else:
-                errors.extend(vr.errors)
-                continue
+            errors.extend(vr.errors)
+            continue
 
         name = man.get("name", "<unknown>")
         if name in overlay_path_map:

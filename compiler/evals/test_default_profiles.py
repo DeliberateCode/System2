@@ -410,6 +410,44 @@ class DefaultSelectionTest(_DefaultHome):
             lock.write_text(json.dumps(record))
             self._blocked(args, bypass=True)
 
+    def test_explicit_newer_schema_workflow_does_not_grant_default_trust(self):
+        args = self._consumer()
+        base, project, backend = args
+        path = self.overlay / "system2.overlay.json"
+        choice = self._select(paths=self.paths[:1])
+        data = json.loads(path.read_bytes())
+        data["schema_version"] = "2.0.0"
+        data["contributions"]["future"] = {"content_file": "not-installed.md"}
+        path.write_text(json.dumps(data))
+        self.assertIn("schema_version", self._blocked(args))
+        profiles.write_default(None, expected=choice)
+        result = ir.compose(base, [], project, profile="first", allow_newer_schema=True)
+        self.assertIsNotNone(result.graph, result.errors)
+        self.assertIn("contributions.future: unknown contribution type (ignored)", "\n".join(result.warnings.validation))
+        backend.emit(result.graph, project)
+        check = backend.doctor(project)
+        self.assertEqual((check.status, check.composed, check.exit_code), ("current", True, 0))
+
+        before = self._files()
+        refused = selection.review_change(*args, "set-default", {"name": "first"})
+        self.assertIsNone(refused["review_id"])
+        self.assertIn("schema_version", "\n".join(refused["report"]["errors"]))
+        self.assertEqual(self._files(), before)
+        workflow = self.project / ".system2/claude-code/orchestrator.md"
+        with self.subTest(workflow="current"):
+            selected = self._decision(args, "project", "absent")
+            self.assertEqual(selected["lead"], workflow.read_text())
+        workflow.write_bytes(before[workflow] + b"local edit")
+        self._blocked(args, bypass=True)
+        workflow.write_bytes(before[workflow])
+
+        aux = self.overlay / "agents/test-scout.md"
+        aux.write_bytes(aux.read_bytes().replace(b"- Read", b"- Task"))
+        invalid = ir.compose(base, [], project, profile="first", allow_newer_schema=True)
+        self.assertIsNone(invalid.graph)
+        self.assertIn("forbidden tool", "\n".join(invalid.errors))
+        self.assertIn("forbidden tool", self._blocked(args))
+
     def test_order_raw_inputs_warnings_and_release_require_new_trust(self):
         args = self._consumer()
         self._select()
@@ -1081,9 +1119,92 @@ class DefaultSelectionTest(_DefaultHome):
         self.assertIn("clear or switch", refused["errors"][0].lower())
         self.assertEqual(self._files(), before)
 
-    def _raw_claude_uninstall(self, name, *, expected=0):
+    def _raw_claude_uninstall(self, name, *flags, **options):
         return self._json_cli(plugin_adapter.main, "--base", self.base, "--project", str(self.project),
-                              "--format", "json", "--uninstall", name, expected=expected)
+                              "--format", "json", "--uninstall", name, *flags, **options)
+
+    def _refuse_claude_workflow_edit(self, original, replacement, *flags):
+        workflow = self.project / ".system2/claude-code/orchestrator.md"
+        saved = workflow.read_bytes()
+        self.assertIn(original, saved)
+        stamp = workflow.stat()
+        workflow.write_bytes(saved.replace(original, replacement, 1))
+        # Require evidence from the deployed bytes, not just a later modification time.
+        os.utime(workflow, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        edited = self._files()
+        self._raw_claude_uninstall("test-overlay", *flags, expected=1)
+        self.assertEqual(self._files(), edited)
+        workflow.write_bytes(saved)
+        os.utime(workflow, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+
+    def test_raw_claude_last_uninstall_after_source_move(self):
+        args = self._consumer()
+        aux = self.overlay / "agents/test-scout.md"
+        aux.write_text(aux.read_text().replace("name: test-scout\n", "name: test-scout  \n"))
+        lock = self._compose(args)
+        cache = self.project / ".system2/overlays/test-overlay"
+        agent = self.project / ".claude/agents/test-scout.md"
+        workflow = self.project / ".system2/claude-code/orchestrator.md"
+        other = agent.with_name("personal.md")
+        other.write_bytes(b"caller-owned")
+        moved = self.overlay.rename(self.root / "moved")
+        self._blocked(args, bypass=True)
+        before = self._files()
+        plan = self._raw_claude_uninstall("test-overlay", "--dry-run")
+        self.assertCountEqual(plan["report"]["files_to_write"],
+                              [f"(remove) {p}" for p in (lock, cache, agent, workflow)])
+        self.assertEqual(self._files(), before)
+
+        self._refuse_claude_workflow_edit(b"Test Section", b"Edit Section")
+        workflow.write_bytes(before[workflow] + b"local edit")
+        edited = self._files()
+        self._raw_claude_uninstall("test-overlay", expected=1)
+        self.assertEqual(self._files(), edited)
+        workflow.write_bytes(before[workflow])
+        self._raw_claude_uninstall("test-overlay")
+        self.assertFalse(cache.exists())
+        self.assertEqual(self._files(), {other: b"caller-owned"})
+
+        # A pre-proof lock can still corroborate inline guidance against its cache.
+        moved.rename(self.overlay)
+        self._compose(args)
+        legacy = json.loads(lock.read_bytes())
+        del legacy["removal"]
+        lock.write_text(json.dumps(legacy))
+        self.assertEqual(selection.resolve(*args)["source"], "project")
+        self.overlay.rename(moved)
+        self._refuse_claude_workflow_edit(b"always validate", b"rarely validate")
+        self._refuse_claude_workflow_edit(b"available for optional delegation", b"available for required delegation")
+        self._raw_claude_uninstall("test-overlay", "--dry-run")
+        self._apply(args, "uninstall", name="test-overlay")
+        self.assertEqual(self._files(), {other: b"caller-owned"})
+
+    def test_reviewed_claude_last_uninstall_after_manifest_change(self):
+        args = self._consumer()
+        self._select(paths=self.paths[1:])
+        expected = self._files()
+        self._compose(args)
+        path = self.overlay / "system2.overlay.json"
+        data = json.loads(path.read_bytes())
+        data["contributions"]["auxiliary_agents"][0]["name"] = "personal"
+        path.write_text(json.dumps(data))
+        other = self.project / ".claude/agents/personal.md"
+        other.write_bytes(b"caller-owned")
+        expected[other] = b"caller-owned"
+        self._blocked(args, bypass=True)
+        before = self._files()
+        marker = self.project / ".system2/no-default.claude-code.json"
+        self._refuse_claude_workflow_edit(b"Test Section", b"Edit Section", "--review", "--dry-run")
+        plan = self._raw_claude_uninstall("test-overlay", "--review", "--dry-run")
+        self.assertEqual(plan["writes"], [str(marker)])
+        self.assertCountEqual(plan["removals"], map(str, before.keys() - expected.keys()))
+        self.assertEqual(self._files(), before)
+        consent = json.dumps({"review_id": plan["review_id"], "approval_ref": "fixture:remove"})
+        self._raw_claude_uninstall("test-overlay", "--apply-reviewed", stdin=consent)
+        expected[marker] = b'{"schema_version":"1.0.0","scope":"claude-code"}\n'
+        self.assertEqual(self._files(), expected)
+        self.assertFalse((self.project / ".system2/overlays/test-overlay").exists())
+        self.assertEqual(self._decision(args, "base", "valid")["scopes"], ["claude-code"])
 
     def test_raw_claude_removal_checks_ownership_before_partial_and_last_writes(self):
         lock = self._compose(self._consumer(), self.paths)
