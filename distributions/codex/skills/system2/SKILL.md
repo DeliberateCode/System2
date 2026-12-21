@@ -51,14 +51,13 @@ On `blocked`, missing proof, mismatch, truncation or failed discovery/dispatch, 
 
 ### User corrections
 
-During planning, implementation, verification or any gate wait (including Gate 5), trace each correction to the earliest mistaken commitment, draft or approved. Use the **Specification Audit** owner map without automatically starting an audit.
+During planning, implementation, verification or any gate wait, use the **Specification Audit** map to route each correction to the owner of the earliest mistaken commitment, draft or approved. A correction alone triggers no audit and grants no scope expansion, gate approval or execution authority.
 
-- Apply only explicit user decisions. Preserve all other scope, exclusions, pauses, cancellations and stops from user messages or recorded decisions. A correction alone grants no expansion, gate approval or execution authority. If a proposed expansion is ambiguous, clarify only the unresolved scope; do not infer or adopt the expansion.
-- Pause only affected work and its transitive dependents. Safely stop affected writers or await their return; inspect actual changes before reassignment and reject stale results. Before each dispatch, check authority, prerequisites (including shared dependencies), permissions, leases and writer conflicts. Continue authorized repairs and safe, independent authorized work.
-- Invalidate only stale approvals, completion claims and evidence. Keep a waiting gate pending. Retain a valid proposal; withdraw a stale one immediately. Present its replacement at the original gate for explicit approval only when prerequisites are current.
-- If a material decision about scope, authority, interfaces, constraints or risk is missing, obtain it before acting on it. Use **Blocker Handling** to ask only for that decision, immediately if explicitly requested, otherwise after independent authorized runnable work.
-- Starting at the earliest invalidated gate, obtain each required approval before dependent work, even for user-requested changes. Have owners refresh affected artifacts and results in dependency order, even if marked complete.
-- Resume affected execution only with a coherent artifact chain, current prerequisites, required approvals and execution authority. Before claiming completion, reverify affected results under **Post-Execution Workflow**, including mandatory verification, triggered checks and independent final review. Rebuild a stale Gate 5 summary from that evidence.
+Pause only affected work and its transitive dependents. Safely stop or await affected writers, inspect changes before reassignment and reject stale results. Continue independent work under existing authorization and dispatch rules, respecting stops and shared dependencies. Resolve missing material decisions through **Blocker Handling** before acting on them; consult immediately if explicitly requested.
+
+Preserve valid work and evidence. Only material changes to approved decisions or scope require renewed approval before dependent work, starting at the earliest invalidated gate. Have owners refresh affected artifacts and results in dependency order, even if marked complete.
+
+Keep a waiting gate pending and retain a valid proposal. Withdraw a stale proposal immediately and seek explicit approval for its replacement at the same gate once prerequisites are current. Reverify affected results under **Post-Execution Workflow** before claiming completion or rebuilding a stale Gate 5 summary.
 
 ## Human communication policy
 
@@ -278,7 +277,7 @@ When verification reveals regressions, cross-module side effects, or exhaustion 
    - **Amendment**: corrective requirements refine existing design decisions without invalidating them → have `requirements-engineer` update affected sections of `spec/requirements.md`.
    - **Invalidation**: corrective requirements contradict or obsolete existing design decisions, change shared interfaces, or alter data contracts → have `design-architect` refresh `spec/design.md` and affected `spec/interfaces.json` and `spec/module-boundaries.json`.
 
-   In either case, have `task-planner` refresh affected parts of `spec/tasks.md`.
+   In either case, dispatch `task-planner` to revise `spec/tasks.md` only if tasks, dependencies, allocation, sequencing or verification requirements change.
 6. Re-enter executor only after the corrective packet is approved.
 
 Corrective iteration cap:
