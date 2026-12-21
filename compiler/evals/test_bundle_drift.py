@@ -101,7 +101,7 @@ class BundleDriftTest(unittest.TestCase):
             pkg_entries,
             {
                 "__init__.py", "ir", "backends", "quality", "plugin_adapter.py", "cli.py",
-                "channel_version.py",
+                "channel_version.py", "selection.py",
             },
             "unexpected product-package file set inside the bundle",
         )

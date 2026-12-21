@@ -1,6 +1,6 @@
 {
-  "source_sha256": "fdb89a901efa09b10405f64c9106811909a1b1948df66595a4eff8bcef0bfd9c",
-  "artifact_sha256": "f885ab600d3bd677dad8a29db1e5c04e711173ec33516d324993fae03568717b",
+  "source_sha256": "8f475913dd7d198eb68274f064a9680104f5b5ee987e00bb6dde5e7101394a83",
+  "artifact_sha256": "7825c86dea6adaf0b7d5d0fddd87d15c10cda89ddaf00184b8abfb034fb28f6c",
   "artifact_inventory": [
     ".codex-plugin/plugin.json",
     "compiler/LICENSE",
@@ -87,6 +87,7 @@
     "compiler/system2_compiler/quality/runner.py",
     "compiler/system2_compiler/quality/schemas/quality-policy.schema.json",
     "compiler/system2_compiler/quality/structural.py",
+    "compiler/system2_compiler/selection.py",
     "skills/system2-compose/SKILL.md",
     "skills/system2-compose/agents/openai.yaml",
     "skills/system2-doctor/SKILL.md",
@@ -123,9 +124,9 @@
     "skills/system2/agents/openai.yaml",
     "system2.codex.lock.json"
   ],
-  "generated_from": "System2@944bb45",
+  "generated_from": "System2@b35fe5f",
   "generator": "compiler/tools/regen_all.py",
-  "channel_version": "1.4.2",
+  "channel_version": "1.5.0",
   "compiler_version": "0.1.0",
-  "generated_at": "2026-12-18T05:54:06.926419+00:00"
+  "generated_at": "2026-12-21T01:05:30.768277+00:00"
 }

@@ -2,13 +2,18 @@
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
+import secrets
 import sys
 import tempfile
+import threading
 from collections import namedtuple
-from typing import List, Optional, Set
+from contextlib import contextmanager, nullcontext
+from pathlib import Path
+from typing import ContextManager, List, Optional, Set
 
 DEFAULT_STORE_PATH = os.path.join(os.path.expanduser("~"), ".system2", "profiles.json")
 SCHEMA_VERSION = "1.0.0"
@@ -24,7 +29,239 @@ class ProfileError(Exception):
         self.exit_code = exit_code
 
 
-def _validate_store(store: dict) -> None:
+_HOME = Path(DEFAULT_STORE_PATH).parent.parent
+_DEFAULT_PATH = _HOME / ".system2" / "default-profile.json"
+_guard = threading.local()
+
+
+def _conflict():
+    return ProfileError("User state changed or is busy. Inspect it again before retrying.", 2)
+
+
+def _home_identity():
+    from .manifest import _checked_stat, _identity
+
+    if not _HOME.is_absolute():
+        raise ProfileError("Cannot establish an absolute user home.", 3)
+    home = _checked_stat(_HOME, directory=True, user=True)
+    if getattr(_guard, "pid", None) == os.getpid():
+        if not os.path.samestat(home, os.fstat(_guard.fd)):
+            raise _conflict()
+    return _identity(home)
+
+
+@contextmanager
+def _directory_guard(root, *, exclusive):
+    """Lock a stable, read-open directory, not a file that writers replace."""
+    fd = None
+    try:
+        try:
+            import fcntl
+
+            before = os.lstat(root)
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            mode = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+            fcntl.flock(fd, mode | fcntl.LOCK_NB)
+            if not (os.path.samestat(before, os.fstat(fd)) and os.path.samestat(before, os.lstat(root))):
+                raise ProfileError(f"Directory changed at {root}. Inspect and retry.", 2)
+        except BlockingIOError as exc:
+            raise ProfileError(f"State at {root} is busy. Inspect and retry.", 2) from exc
+        except (ImportError, AttributeError, OSError, ValueError, NotImplementedError) as exc:
+            raise ProfileError(f"Cannot safely coordinate state at {root}: {exc}", 3) from exc
+        yield fd
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+@contextmanager
+def user_state_guard(*, exclusive: bool) -> ContextManager[None]:
+    """Coordinate cooperating commands on the stable, read-open home directory."""
+    if getattr(_guard, "pid", None) == os.getpid():
+        raise _conflict()
+    try:
+        home = _home_identity()
+    except (OSError, ValueError) as exc:
+        raise ProfileError(f"Cannot safely coordinate user state at {_HOME}: {exc}", 3) from exc
+    with _directory_guard(_HOME, exclusive=exclusive) as fd:
+        info = os.fstat(fd)
+        if home != (info.st_dev, info.st_ino):
+            raise _conflict()
+        _guard.pid, _guard.fd, _guard.exclusive = os.getpid(), fd, exclusive
+        try:
+            yield
+        finally:
+            _guard.pid = None
+
+
+def _read_state(path: Path):
+    """Read one fixed user object and its revision; only verified absence is None."""
+    from .manifest import _checked_stat, _identity, _json_object, _read_regular
+
+    try:
+        home = _home_identity()
+        parent = None
+        try:
+            parent = _identity(_checked_stat(path.parent, directory=True, user=True))
+            os.lstat(path)
+        except FileNotFoundError:
+            if home != _home_identity():
+                raise _conflict()
+            if parent is not None:
+                current = _checked_stat(path.parent, directory=True, user=True)
+                if _identity(current) != parent:
+                    raise _conflict()
+            return None, None
+        data, revision = _read_regular(
+            _HOME, f".system2/{path.name}", user=True, expected_root=home
+        )
+        if parent != _identity(_checked_stat(path.parent, directory=True, user=True)):
+            raise _conflict()
+        return _json_object(data, str(path)), (parent, revision, hashlib.sha256(data).hexdigest())
+    except ValueError as exc:
+        raise ProfileError(f"Cannot use {path}: {exc}. Restore it before retrying.") from exc
+    except OSError as exc:
+        raise ProfileError(f"Cannot read {path}: {exc}. Check access and retry.", 3) from exc
+
+
+def _validate_default(record: dict) -> None:
+    from system2_compiler.channel_version import _SEMVER_RE
+
+    def digest(value):
+        return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value)
+
+    keys = {"schema_version", "profile", "release", "common_sha256", "targets", "warning_ack_sha256"}
+    if not (
+        isinstance(record, dict) and set(record) == keys
+        and record["schema_version"] == SCHEMA_VERSION
+        and isinstance(record["profile"], str) and _PROFILE_NAME_RE.fullmatch(record["profile"])
+        and isinstance(record["release"], str) and _SEMVER_RE.fullmatch(record["release"])
+        and digest(record["common_sha256"])
+        and isinstance(record["targets"], dict)
+        and set(record["targets"]) == {"claude-code", "codex", "pi"}
+        and all(digest(value) for value in record["targets"].values())
+        and (record["warning_ack_sha256"] is None or digest(record["warning_ack_sha256"]))
+    ):
+        raise ProfileError(f"Invalid or unsupported {_DEFAULT_PATH}. Restore it before retrying.")
+
+
+def _read_default():
+    record, revision = _read_state(_DEFAULT_PATH)
+    if record is not None:
+        _validate_default(record)
+    return record, revision
+
+
+def read_default() -> Optional[dict]:
+    """Read the choice independently of profile health and project state."""
+    return _read_default()[0]
+
+
+def _read_store(*, require_schema=True):
+    """Read ordered definitions for review or update without opening any sources."""
+    store, revision = _read_state(Path(DEFAULT_STORE_PATH))
+    if store is None:
+        store = {"schema_version": SCHEMA_VERSION, "profiles": {}}
+    _validate_store(store, require_schema=require_schema)
+    return store, revision
+
+
+def _publish(path, record, revision, *, choice_revision=None):
+    """Stage privately and compare the live revisions just before publication."""
+    from .manifest import _checked_stat, _identity, _read_regular, _revision
+
+    directory = None
+    staged = None
+    try:
+        _home_identity()
+        try:
+            parent = _checked_stat(path.parent, directory=True, user=True)
+        except FileNotFoundError:
+            if revision is not None or record is None:
+                raise _conflict()
+            os.mkdir(".system2", 0o700, dir_fd=_guard.fd)
+            parent = _checked_stat(path.parent, directory=True, user=True)
+        directory = os.open(
+            ".system2", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=_guard.fd
+        )
+        if not os.path.samestat(parent, os.fstat(directory)):
+            raise _conflict()
+        if record is not None:
+            temp = f".{path.name}.{secrets.token_hex(12)}.tmp"
+            fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+            with os.fdopen(fd, "wb") as fh:
+                staged = os.fstat(fd)
+                payload = (json.dumps(record, indent=2, allow_nan=False) + "\n").encode()
+                fh.write(payload)
+            data, staged_revision = _read_regular(
+                path.parent, temp, user=True, expected_root=_identity(parent)
+            )
+            if data != payload or staged_revision[0] != _identity(staged):
+                raise _conflict()
+        if path != _DEFAULT_PATH and _read_default()[1] != choice_revision:
+            raise _conflict()
+        if (_read_state(path)[1] != revision
+                or not os.path.samestat(parent, os.lstat(path.parent))):
+            raise _conflict()
+        if record is None:
+            os.unlink(path.name, dir_fd=directory)
+        else:
+            live = os.stat(temp, dir_fd=directory, follow_symlinks=False)
+            if _revision(live) != staged_revision:
+                raise _conflict()
+            os.replace(temp, path.name, src_dir_fd=directory, dst_dir_fd=directory)
+            staged = None
+    except (OSError, ValueError, NotImplementedError) as exc:
+        raise ProfileError(f"Failed to write {path}: {exc}. Inspect state before retrying.", 3) from exc
+    finally:
+        if staged is not None:
+            try:
+                if os.path.samestat(staged, os.stat(temp, dir_fd=directory, follow_symlinks=False)):
+                    os.unlink(temp, dir_fd=directory)
+            except OSError:
+                pass
+        if directory is not None:
+            os.close(directory)
+
+
+def write_default(record: Optional[dict], *, expected: Optional[dict]) -> None:
+    """Compare and replace one reviewed choice, optionally within an apply guard."""
+    if record is not None:
+        _validate_default(record)
+    held = getattr(_guard, "pid", None) == os.getpid() and _guard.exclusive
+    with nullcontext() if held else user_state_guard(exclusive=True):
+        current, revision = _read_default()
+        if expected != current:
+            raise _conflict()
+        if record != current:
+            _publish(_DEFAULT_PATH, record, revision)
+
+
+def _assert_mutable(name, choice):
+    if choice is not None and choice["profile"] == name:
+        raise ProfileError(
+            f"Profile '{name}' is the selected default. Clear or switch the default first.", 2
+        )
+
+
+@contextmanager
+def _edit_store(name, store_path):
+    if not _shared_store(store_path):
+        # Explicit alternate stores are independent of the shared user choice.
+        store = load_store(store_path)
+        yield store
+        save_store_atomic(store, store_path)
+        return
+    with user_state_guard(exclusive=True):
+        choice, choice_revision = _read_default()
+        _assert_mutable(name, choice)
+        store, revision = _read_store()
+        yield store
+        _validate_store(store)
+        _publish(Path(DEFAULT_STORE_PATH), store, revision, choice_revision=choice_revision)
+
+
+def _validate_store(store: dict, *, require_schema=False) -> None:
     """Structural validation of a loaded store. Raises ProfileError (exit 1)."""
     if not isinstance(store, dict):
         raise ProfileError(
@@ -32,6 +269,8 @@ def _validate_store(store: dict) -> None:
             "Fix or remove the file.",
             exit_code=1,
         )
+    if require_schema and store.get("schema_version") != SCHEMA_VERSION:
+        raise ProfileError("Unsupported profiles.json schema_version. Restore version 1.0.0.")
     profiles = store.get("profiles")
     if not isinstance(profiles, dict):
         raise ProfileError(
@@ -40,7 +279,7 @@ def _validate_store(store: dict) -> None:
             exit_code=1,
         )
     for name, entry in profiles.items():
-        if not isinstance(name, str) or not _PROFILE_NAME_RE.match(name):
+        if not isinstance(name, str) or not _PROFILE_NAME_RE.fullmatch(name):
             raise ProfileError(
                 "~/.system2/profiles.json is malformed: invalid profile name "
                 f"{name!r} (must be kebab-case). Fix or remove the file.",
@@ -61,7 +300,7 @@ def _validate_store(store: dict) -> None:
                     exit_code=1,
                 )
             path = overlay.get("path")
-            if not isinstance(path, str) or not path:
+            if not isinstance(path, str) or not path or "\x00" in path:
                 raise ProfileError(
                     "~/.system2/profiles.json is malformed: profile "
                     f"'{name}' overlay #{index} has no string 'path'. "
@@ -70,8 +309,21 @@ def _validate_store(store: dict) -> None:
                 )
 
 
+def _shared_store(path):
+    if os.path.abspath(path) == os.path.abspath(DEFAULT_STORE_PATH):
+        return True
+    try:
+        return os.path.samefile(path, DEFAULT_STORE_PATH)
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise ProfileError(f"Cannot identify profile store {path}: {exc}", 3) from exc
+
+
 def load_store(store_path: str = DEFAULT_STORE_PATH) -> dict:
     """Load and validate the profile store."""
+    if __package__ and _shared_store(store_path):
+        return _read_store(require_schema=False)[0]
     if not os.path.exists(store_path):
         return {"schema_version": SCHEMA_VERSION, "profiles": {}}
     try:
@@ -93,6 +345,17 @@ def load_store(store_path: str = DEFAULT_STORE_PATH) -> dict:
 
 def save_store_atomic(store: dict, store_path: str = DEFAULT_STORE_PATH) -> None:
     """Atomically write the store: mkdirs, temp file, os.replace."""
+    if _shared_store(store_path):
+        with user_state_guard(exclusive=True):
+            choice, choice_revision = _read_default()
+            current, revision = _read_store()
+            _validate_store(store, require_schema=True)
+            if choice is not None:
+                name = choice["profile"]
+                if current["profiles"].get(name) != store["profiles"].get(name):
+                    _assert_mutable(name, choice)
+            _publish(Path(DEFAULT_STORE_PATH), store, revision, choice_revision=choice_revision)
+        return
     store_dir = os.path.dirname(store_path)
     tmp_path: Optional[str] = None
     try:
@@ -372,7 +635,7 @@ def create_profile(
     store_path: str = DEFAULT_STORE_PATH,
 ) -> dict:
     """Create a new profile from *raw_paths*. Composes nothing."""
-    if not isinstance(name, str) or not _PROFILE_NAME_RE.match(name):
+    if not isinstance(name, str) or not _PROFILE_NAME_RE.fullmatch(name):
         raise ProfileError(
             f"Invalid profile name '{name}': must be kebab-case "
             "([a-z0-9] segments joined by '-').",
@@ -384,23 +647,22 @@ def create_profile(
             exit_code=1,
         )
 
-    store = load_store(store_path)
-    if name in store.get("profiles", {}) and not force:
-        raise ProfileError(
-            f"Profile '{name}' already exists. Re-run with force to overwrite.",
-            exit_code=1,
-        )
+    with _edit_store(name, store_path) as store:
+        if name in store.get("profiles", {}) and not force:
+            raise ProfileError(
+                f"Profile '{name}' already exists. Re-run with force to overwrite.",
+                exit_code=1,
+            )
 
-    paths = dedup_paths([normalize_path(p, base_cwd) for p in raw_paths])
-    now = _now_iso()
-    entry = {
-        "overlays": [_overlay_entry(p) for p in paths],
-        "created_at": now,
-        "updated_at": now,
-    }
-    store.setdefault("profiles", {})[name] = entry
-    save_store_atomic(store, store_path)
-    return _summary(name, entry, store_path)
+        paths = dedup_paths([normalize_path(p, base_cwd) for p in raw_paths])
+        now = _now_iso()
+        entry = {
+            "overlays": [_overlay_entry(p) for p in paths],
+            "created_at": now,
+            "updated_at": now,
+        }
+        store.setdefault("profiles", {})[name] = entry
+        return _summary(name, entry, store_path)
 
 
 def edit_profile(
@@ -411,16 +673,21 @@ def edit_profile(
     store_path: str = DEFAULT_STORE_PATH,
 ) -> dict:
     """Add and/or remove overlays on an existing profile in one call."""
-    store = load_store(store_path)
-    entry = store.get("profiles", {}).get(name)
-    if entry is None:
-        raise ProfileError(
-            _unknown_profile_error(name, available_profiles(store))["json"][
-                "message"
-            ],
-            exit_code=1,
-        )
+    with _edit_store(name, store_path) as store:
+        entry = store.get("profiles", {}).get(name)
+        if entry is None:
+            raise ProfileError(
+                _unknown_profile_error(name, available_profiles(store))["json"][
+                    "message"
+                ],
+                exit_code=1,
+            )
 
+        _edit_entry(name, entry, adds, removes, base_cwd)
+        return _summary(name, entry, store_path)
+
+
+def _edit_entry(name, entry, adds, removes, base_cwd):
     overlays = [dict(o) for o in entry.get("overlays", []) if isinstance(o, dict)]
 
     if removes:
@@ -479,8 +746,6 @@ def edit_profile(
         )
     entry["overlays"] = deduped
     entry["updated_at"] = _now_iso()
-    save_store_atomic(store, store_path)
-    return _summary(name, entry, store_path)
 
 
 def delete_profile(
@@ -488,20 +753,19 @@ def delete_profile(
     store_path: str = DEFAULT_STORE_PATH,
 ) -> dict:
     """Delete a profile entry and atomically save. Touches no project artifact."""
-    store = load_store(store_path)
-    profiles = store.get("profiles", {})
-    entry = profiles.get(name)
-    if entry is None:
-        raise ProfileError(
-            _unknown_profile_error(name, available_profiles(store))["json"][
-                "message"
-            ],
-            exit_code=1,
-        )
-    summary = _summary(name, entry, store_path)
-    del profiles[name]
-    save_store_atomic(store, store_path)
-    return summary
+    with _edit_store(name, store_path) as store:
+        profiles = store.get("profiles", {})
+        entry = profiles.get(name)
+        if entry is None:
+            raise ProfileError(
+                _unknown_profile_error(name, available_profiles(store))["json"][
+                    "message"
+                ],
+                exit_code=1,
+            )
+        summary = _summary(name, entry, store_path)
+        del profiles[name]
+        return summary
 
 
 def save_profile_from_lock(
@@ -513,13 +777,28 @@ def save_profile_from_lock(
     lock_file: Optional[str] = None,
 ) -> dict:
     """Capture a project's current composition (from its lock) as a profile."""
-    if not isinstance(name, str) or not _PROFILE_NAME_RE.match(name):
+    if not isinstance(name, str) or not _PROFILE_NAME_RE.fullmatch(name):
         raise ProfileError(
             f"Invalid profile name '{name}': must be kebab-case "
             "([a-z0-9] segments joined by '-').",
             exit_code=1,
         )
 
+    with _edit_store(name, store_path) as store:
+        paths, cached = _lock_entries(project_path, lock_file)
+        if name in store["profiles"] and not force:
+            raise ProfileError(
+                f"Profile '{name}' already exists. Re-run with force to overwrite.",
+                exit_code=1,
+            )
+        now = _now_iso()
+        overlays = [_overlay_entry(path, *cached[path]) for path in paths]
+        entry = {"overlays": overlays, "created_at": now, "updated_at": now}
+        store["profiles"][name] = entry
+        return _summary(name, entry, store_path)
+
+
+def _lock_entries(project_path, lock_file):
     lock_file = lock_file or os.path.join(project_path, "spec", "overlay-manifest.lock")
     try:
         with open(lock_file, "r", encoding="utf-8") as fh:
@@ -559,25 +838,10 @@ def save_profile_from_lock(
     cwd = os.getcwd()
     paths = dedup_paths([normalize_path(p, cwd) for p in ordered_raw])
 
-    store = load_store(store_path)
-    if name in store.get("profiles", {}) and not force:
-        raise ProfileError(
-            f"Profile '{name}' already exists. Re-run with force to overwrite.",
-            exit_code=1,
-        )
-
-    now = _now_iso()
-    raw_by_norm = {}
+    by_norm = {}
     for raw in ordered_raw:
-        raw_by_norm.setdefault(normalize_path(raw, cwd), raw)
-    overlays = []
-    for norm in paths:
-        c_name, c_version = cached.get(raw_by_norm.get(norm), (None, None))
-        overlays.append(_overlay_entry(norm, c_name, c_version))
-    entry = {"overlays": overlays, "created_at": now, "updated_at": now}
-    store.setdefault("profiles", {})[name] = entry
-    save_store_atomic(store, store_path)
-    return _summary(name, entry, store_path)
+        by_norm.setdefault(normalize_path(raw, cwd), cached[raw])
+    return paths, by_norm
 
 
 def main() -> None:

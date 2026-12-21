@@ -30,6 +30,7 @@ import check_bundle_fresh  # noqa: E402
 from system2_compiler import ir  # noqa: E402
 from system2_compiler.ir import build as ir_build  # noqa: E402
 from system2_compiler.ir import manifest as ir_manifest  # noqa: E402
+from system2_compiler.backends._guidance import PI_AUXILIARY_READER  # noqa: E402
 from system2_compiler.backends.codex import CodexBackend  # noqa: E402
 from system2_compiler.backends.pi import PiBackend  # noqa: E402
 from system2_compiler.channel_version import _read_source_version  # noqa: E402
@@ -366,6 +367,9 @@ def _build_pi(dest_abs: str, ctx: _Context) -> None:
     package = _read_release_json(os.path.join(dest_abs, surface), trusted_root=dest_abs, surface=surface)
     _require_channel_version(surface, package.get("version"), ctx.release_version)
     _bundle_channel_compiler(dest_abs, "pi", ctx)
+    reader = Path(dest_abs, "compiler", "auxiliary", "SKILL.md")
+    reader.parent.mkdir()
+    reader.write_bytes(PI_AUXILIARY_READER.encode("utf-8"))
     _provenance.write_provenance(
         dest_abs,
         inputs=_distribution_inputs("pi", ctx),

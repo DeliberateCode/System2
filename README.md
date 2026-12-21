@@ -168,7 +168,19 @@ Use the harness's normal settings for permissions and trust. Workflow instructio
 
 All three harnesses can preview and apply extra project rules (overlays) and switch between saved sets (profiles). Codex and Pi include the compiler in the normal install; overlay and profile commands need Python 3.11 or newer.
 
-See [Overlays and profiles](docs/overlays.md).
+### Default overlay profiles
+
+You can [choose a saved profile as your default](docs/overlays.md#choose-a-shared-default) across Claude Code, Codex, and Pi. New System2 workflows then use its guidance without creating project-level overlay files. Saving a profile alone does not make it the default.
+
+For example, if you have a profile named `design`, run **one** of these commands and confirm the preview. All three harnesses share the choice under the same home directory.
+
+| Harness | Set or replace the default |
+|---------|----------------------------|
+| Claude Code | `/system2:compose --set-default design` |
+| Codex | `$system2:system2-compose --set-default design` |
+| Pi | `/system2-compose --set-default design` |
+
+Explicit project compositions take precedence. Use your harness's doctor command with `--default` to see what a new workflow would use, or put `--no-default` before the task to skip the default once. Resuming a workflow keeps its original selection.
 
 ## Shared cross-language quality checks
 

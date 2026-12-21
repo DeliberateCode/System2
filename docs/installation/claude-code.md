@@ -23,7 +23,7 @@ Open your project and invoke System2 explicitly for the task you want orchestrat
 
 - Ordinary conversations in the same repository remain outside System2 even when `spec/`, `spec/overlay-manifest.lock`, a saved profile, or earlier workflow evidence exists.
 - Existing project instruction files (`CLAUDE.md`, `AGENTS.md`, `.claude/rules/`) remain readable under Claude Code's normal instruction hierarchy.
-- `/system2:run` uses the base workflow by default, or loads the validated project composition from `.system2/claude-code/orchestrator.md` when `spec/overlay-manifest.lock` is present and current.
+- `/system2:run` uses the verified project composition from `.system2/claude-code/orchestrator.md` when `spec/overlay-manifest.lock` exists. Without that lock it can inherit your shared default; otherwise it uses base. Unverifiable guidance blocks affected work.
 - To continue an existing System2 project, run `/system2:run` and ask it to read the current `spec/` files and diff, then continue the next unfinished task.
 - Directly requesting a System2 specialist performs only that bounded assignment without starting the full workflow.
 - Use `/system2:doctor` for a read-only summary of overlay drift, bundle integrity, and legacy `CLAUDE.md` checks. Doctor, profile, and compose commands do not start an engineering workflow.
@@ -43,6 +43,19 @@ Pause any other agent before allowing Claude Code to edit the same checkout.
 ## Optional overlays and profiles
 
 Claude Code exposes `/system2:compose` and `/system2:profile` for optional workflow extensions. Composed Claude workflows are written to passive System2-owned storage at `.system2/claude-code/orchestrator.md` rather than `CLAUDE.md`. See [Overlays and profiles](../overlays/claude-code.md).
+
+With an existing profile named `design`, run these in Claude Code. The first command previews the shared change and waits for confirmation.
+
+```text
+/system2:compose --set-default design
+/system2:profile --default
+/system2:doctor --default
+/system2:run Review the import queue
+```
+
+Profile shows your choice; doctor predicts a new start here. To skip inheritance once instead, use `/system2:run --no-default Review the import queue`. This does **not** bypass explicit composition. Quoted `"--no-default"` and later options are literal; use `--` to end option parsing. The remaining task keeps its quotes and newlines.
+
+After an update, check `/system2:doctor --default`. Restore changed sources or review the same name again to renew trust. To stop inheriting, use `/system2:compose --clear-default`. See the [worked example and recovery guide](../overlays.md#choose-a-shared-default).
 
 ## Migrating from earlier releases that wrote `CLAUDE.md`
 

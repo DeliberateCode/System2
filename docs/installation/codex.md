@@ -29,9 +29,24 @@ Open your project and invoke `$system2:system2 <your task>` explicitly. System2'
 - Use `$system2:system2-doctor` for a read-only summary of the current workflow state. `$system2:system2-compose` and `$system2:system2-profile` work with the bundled compiler and do not start an engineering workflow. See [examples for overlays and profiles](../overlays/codex-pi.md).
 - Completion (after Gate 5 approval or bounded completion), cancellation, or explicit user exit ends System2 workflow obligations while preserving `spec/` evidence; waiting at an approval gate (including Gate 5) is not completion. Ending a workflow does not erase instructions already present in chat history; start a fresh conversation for clean context separation.
 
+### Optional shared default
+
+With an existing profile named `design`, run these in Codex, not your shell:
+
+```text
+$system2:system2-compose --set-default design
+$system2:system2-profile --default
+$system2:system2-doctor --default
+$system2:system2 Review the import queue
+```
+
+Review and confirm the shared choice. Profile shows what you chose; doctor predicts a new start here. To skip inheritance once instead, use `$system2:system2 --no-default Review the import queue`. This does not bypass a Codex composition. Quoted `"--no-default"` and later options are literal; `--` ends option parsing. The remaining task keeps its quotes and newlines.
+
+After updating, check `$system2:system2-doctor --default`. If inherited guidance changed, repair the sources and review the same name again, or use `$system2:system2-compose --clear-default`. For a stale explicit lock, preview `$system2:system2-compose --from-lock`. See the [worked example and recovery guide](../overlays.md#choose-a-shared-default).
+
 ## Runtime boundary
 
-The orchestrator delegates each specialist step to a fresh Codex subagent thread with the corresponding System2 role skill. Use `/subagents` in Codex to inspect the threads. The parent handles approvals and waits for the required evidence. Separate threads are not separate permission sandboxes: System2 does not install hooks or modify Codex configuration.
+The orchestrator delegates each pipeline step to a fresh Codex subagent thread with the corresponding System2 role skill. Inherited auxiliary assignments carry the verified contract as text. Use `/subagents` in Codex to inspect the threads. The parent handles approvals and waits for the required evidence. Separate threads are not separate permission sandboxes: System2 does not install hooks or modify Codex configuration.
 
 Pause any other agent before allowing Codex to edit the same checkout.
 

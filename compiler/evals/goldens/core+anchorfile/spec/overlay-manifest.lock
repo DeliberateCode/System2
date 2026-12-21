@@ -18,5 +18,8 @@
       "af-known"
     ]
   },
-  "warnings": []
+  "warnings": [],
+  "removal": {
+    "workflow_hash": "sha256:c2284c10a00769ffb59dc03a31eb28d2b2f17db243d5603e998b1ce07c62893a"
+  }
 }

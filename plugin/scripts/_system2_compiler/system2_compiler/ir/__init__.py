@@ -3,9 +3,12 @@
 import json
 import os
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from functools import partial
+from pathlib import Path
+from types import MappingProxyType
+from typing import Dict, List, Mapping, Optional, Tuple
 
-from system2_compiler.channel_version import _ReleaseVersionError
+from system2_compiler.channel_version import _ReleaseVersionError, _SEMVER_RE
 
 from . import build as _build
 from . import conflicts as _conflicts
@@ -13,7 +16,7 @@ from . import manifest as _manifest
 from . import profiles as _profiles
 from .graph import ProfileRef, System2Graph, Warnings
 
-__all__ = ["compose", "CompileResult", "System2Graph"]
+__all__ = ["compose", "compose_snapshot", "CompileResult", "System2Graph"]
 
 
 @dataclass(frozen=True)
@@ -97,8 +100,6 @@ def compose(
     allow_newer_schema: bool = False,
 ) -> CompileResult:
     """Orchestrate the front-end composition pipeline and return a ``CompileResult``."""
-    errors: List[str] = []
-
     # Refuse every resolved project/source overlap before reading source files.
     real_base = os.path.realpath(base_path)
     real_project = os.path.realpath(project_path)
@@ -146,10 +147,153 @@ def compose(
                 {},
             )
 
-    # 1. Load schema and anchor map.
+    return _compose(
+        base_path, overlay_paths, project_path, active_profile, dry_run, allow_newer_schema
+    )
+
+
+class _SnapshotReadError(RuntimeError):
+    """Carry I/O failures past legacy schema and role validation handlers."""
+
+
+class _Snapshot:
+    """Read each input once. Resolve all roots before opening even the schema."""
+
+    def __init__(self, sources, project_path, recovered=None):
+        # Even an empty verified inventory identifies a source being removed.
+        self.recovered = recovered or {}
+        self.content = {(source, path): data for source, files in self.recovered.items()
+                        for path, data in files.items()}
+        self.revisions = {}
+        self.roots = {}
+        self.identities = {}
+        self.project = Path(project_path) if project_path is not None else None
+        project = None
+        if self.project is not None:
+            project = self.project.resolve(strict=True)
+            if not project.is_dir():
+                raise ValueError(f"Not a project directory: {project}")
+            self.project_id = _manifest._identity(project.stat())
+        for source in sources:
+            root = Path(source).resolve(strict=True)
+            info = _manifest._checked_stat(root, directory=True)
+            if project is not None and (
+                any(project.samefile(p) for p in (root, *root.parents))
+                or any(root.samefile(p) for p in project.parents)
+            ):
+                raise ValueError(f"Project {project} and source {source} overlap")
+            self.roots[source] = root
+            self.identities[source] = _manifest._identity(info)
+
+    def read(self, source, relative):
+        key = source, relative
+        if key not in self.content:
+            try:
+                data, revision = _manifest._read_regular(
+                    self.roots[source], relative, expected_root=self.identities[source]
+                )
+            except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+                raise
+            except OSError as exc:
+                raise _SnapshotReadError(f"Cannot read {source}/{relative}: {exc}") from exc
+            self.content[key] = data
+            self.revisions[key] = revision
+        return self.content[key]
+
+    def json(self, source, relative):
+        data = self.read(source, relative)
+        return _manifest._json_object(data, str(self.roots[source] / relative))
+
+    def installed_inputs(self, base):
+        schema = self.json(base, "schemas/overlay.schema.json")
+        anchor_map = self.json(base, "schemas/anchor-map.json")
+        meta = schema.get("_meta")
+        agents = anchor_map.get("agents")
+        if not (
+            isinstance(meta, dict) and isinstance(agents, dict)
+            and anchor_map.get("schema_version") == "1.0.0"
+            and set(agents) == _conflicts._PIPELINE_AGENTS
+            and set(meta.get("valid_pipeline_agents", [])) == set(agents)
+            and all(isinstance(info.get("anchors"), dict) for info in agents.values())
+            and all(isinstance(meta.get(key), list) and meta[key]
+                    for key in ("valid_spec_artifacts", "valid_gate_numbers"))
+        ):
+            raise ValueError(f"Invalid installed schema or anchor map: {base}")
+        version = self.json(base, ".claude-plugin/plugin.json").get("version")
+        if not isinstance(version, str) or not _SEMVER_RE.fullmatch(version):
+            raise ValueError(f"Invalid installed System2 release: {base}")
+        return schema, anchor_map, version
+
+    def text(self, source, relative):
+        try:
+            text = self.read(source, relative).decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"Invalid UTF-8 in {source}/{relative}") from exc
+        return text.replace("\r\n", "\n").replace("\r", "\n")
+
+    def verify(self):
+        if self.project is not None and _manifest._identity(self.project.stat()) != self.project_id:
+            raise ValueError(f"Project changed during capture: {self.project}")
+        for source, root in self.roots.items():
+            if (Path(source).resolve(strict=True) != root
+                    or _manifest._identity(root.stat()) != self.identities[source]):
+                raise ValueError(f"Source changed during capture: {source}")
+        for (source, relative), revision in self.revisions.items():
+            path = self.roots[source] / relative
+            if (path.resolve(strict=True) != path
+                    or _manifest._revision(_manifest._checked_stat(path)) != revision):
+                raise ValueError(f"Input changed during capture: {path}")
+
+
+def compose_snapshot(
+    base_path: str,
+    overlay_paths: List[str],
+    *,
+    project_path: Optional[str] = None,
+) -> Tuple[CompileResult, Mapping[Tuple[str, str], bytes]]:
+    """Validate installed inputs; key bytes by (supplied root, relative path).
+
+    All paths below the resolved roots are link-free. Never expose a partial
+    capture or plan project writes, including on validation failure.
+    """
+    return _compose_snapshot(base_path, overlay_paths, project_path)
+
+
+def _compose_snapshot(base_path, overlay_paths, project_path, *, recovered=None, allow_newer_schema=False):
     try:
-        schema = _manifest.load_schema(base_path)
-        anchor_map = _manifest.load_anchor_map(base_path)
+        for path in overlay_paths:
+            if not os.path.isabs(path) or os.path.normpath(path) != path:
+                raise ValueError(f"Expected a normalized absolute overlay path: {path!r}")
+        snapshot = _Snapshot([base_path, *overlay_paths], project_path, recovered)
+        result = _compose(base_path, overlay_paths, project_path, None, True, allow_newer_schema, snapshot)
+        if result.errors:
+            return result, {}
+        snapshot.verify()
+        result.report["resolved_sources"] = {
+            source: str(root) for source, root in snapshot.roots.items()
+        }
+        return result, MappingProxyType(snapshot.content)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError, OverflowError) as exc:
+        io_error = isinstance(exc, (OSError, _SnapshotReadError)) and not isinstance(
+            exc, (FileNotFoundError, NotADirectoryError, IsADirectoryError)
+        )
+        return _refusal([f"Cannot verify composition inputs: {exc}"], {"exit_code": 3} if io_error else {}), {}
+
+
+def _compose(
+    base_path: str, overlay_paths: List[str], project_path: Optional[str],
+    active_profile: Optional[ProfileRef], dry_run: bool, allow_newer_schema: bool,
+    snapshot: Optional[_Snapshot] = None,
+) -> CompileResult:
+    errors: List[str] = []
+    # 1. Load schema and anchor map.
+    version = None
+    try:
+        if snapshot:
+            schema, anchor_map, version = snapshot.installed_inputs(base_path)
+        else:
+            schema = _manifest.load_schema(base_path)
+            anchor_map = _manifest.load_anchor_map(base_path)
     except (OSError, json.JSONDecodeError) as exc:
         return _refusal([f"Cannot load schema or anchor map: {exc}"], {})
 
@@ -160,7 +304,10 @@ def compose(
 
     for overlay_path in overlay_paths:
         try:
-            man = _manifest.read_manifest(overlay_path)
+            if snapshot:
+                man = snapshot.json(overlay_path, "system2.overlay.json")
+            else:
+                man = _manifest.read_manifest(overlay_path)
         except FileNotFoundError:
             errors.append(f"system2.overlay.json not found in {overlay_path}")
             continue
@@ -170,30 +317,18 @@ def compose(
             )
             continue
 
-        vr = _manifest.validate_manifest(man, schema, overlay_path, anchor_map)
+        vr = _manifest.validate_manifest(
+            man, schema, overlay_path, anchor_map, allow_newer_schema=allow_newer_schema,
+            read_reference=partial(snapshot.text, overlay_path) if snapshot else None,
+            _removing=snapshot is not None and overlay_path in snapshot.recovered,
+        )
         overlay_label = man.get("name", overlay_path)
-        if vr.warnings:
-            for w in vr.warnings:
-                validation_warnings.append(f"[{overlay_label}] {w}")
+        validation_warnings.extend(f"[{overlay_label}] {w}" for w in vr.warnings)
+        if vr.schema_warning:
+            validation_warnings.append(vr.schema_warning)
         if not vr.valid:
-            if allow_newer_schema:
-                remaining_errors = []
-                for e in vr.errors:
-                    if "schema_version:" in e and "is not supported" in e:
-                        validation_warnings.append(
-                            e.replace(
-                                "Use --allow-newer-schema", "Degraded mode active"
-                            )
-                        )
-                    else:
-                        remaining_errors.append(e)
-                if remaining_errors:
-                    errors.extend(remaining_errors)
-                    continue
-                vr.valid = True
-            else:
-                errors.extend(vr.errors)
-                continue
+            errors.extend(vr.errors)
+            continue
 
         name = man.get("name", "<unknown>")
         if name in overlay_path_map:
@@ -212,6 +347,11 @@ def compose(
     # 3. Conflict detection.
     conflict_report = _conflicts.detect_conflicts(validated_manifests, anchor_map)
 
+    if snapshot:
+        # Unresolved-after diagnostics contain an unordered set of peers.
+        for tension in conflict_report.semantic_tensions:
+            tension["overlays"] = sorted(tension["overlays"])
+
     if conflict_report.has_structural_conflicts:
         for sc in conflict_report.structural_conflicts:
             parts = [f"Structural conflict: {sc['message']}"]
@@ -227,7 +367,8 @@ def compose(
             {"conflicts": _conflict_report_to_dict(conflict_report)},
         )
 
-    # 4. Injection scan over applied overlay content files.
+    # 4. Ordinary composition scans only applied content. A trust review
+    # also binds manifest text and every reference, even if deferred.
     anchors_by_agent = {
         name: list(info.get("anchors", {}).keys())
         for name, info in anchor_map.get("agents", {}).items()
@@ -237,6 +378,18 @@ def compose(
         name = man.get("name", "<unknown>")
         source_path = overlay_path_map.get(name, "")
         content_files: List[str] = []
+        if snapshot:
+            if source_path in snapshot.recovered:
+                content_files.extend(snapshot.recovered[source_path])
+            else:
+                _manifest._collect_content_files_from_manifest(man, content_files)
+            for cf in content_files:
+                if not snapshot.text(source_path, cf).strip():
+                    raise ValueError(f"Empty guidance: {source_path}/{cf}")
+            injection_warnings.extend(
+                _manifest._scan_snapshot(man, source_path, snapshot.content)
+            )
+            continue
         _manifest._collect_applied_content_files(
             man, content_files, anchors_by_agent
         )
@@ -271,12 +424,14 @@ def compose(
             project_path=project_path,
             profile=active_profile,
             warnings=warnings,
+            read_text=snapshot.text if snapshot else _build._read_text,
+            system2_version=version,
         )
     except (_build.RoleContractError, _ReleaseVersionError) as exc:
         errors = [str(exc)]
         return _refusal(errors, {"validation_errors": errors})
 
-    files_to_write = _compute_files_to_write(
+    files_to_write = [] if snapshot else _compute_files_to_write(
         project_path, validated_manifests, overlay_path_map
     )
 

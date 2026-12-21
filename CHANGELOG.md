@@ -7,6 +7,19 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-20
+
+### Added
+
+- [Default overlay profiles](docs/overlays.md#choose-a-shared-default) shared across Claude Code, Codex, and Pi. Use the compose command with `--set-default NAME` to review and select a saved profile once. New workflows can then use its guidance without writing a project composition. This is opt-in and requires no migration.
+- Add `--default` to your harness’s profile command to inspect the configured choice, or to its doctor command to see what a new workflow would use and why. Explicit project compositions take precedence. Skip the default for one run with `--no-default` or for a project with `--opt-out-default`.
+- System2 verifies the approved overlay content before use. Changed guidance requires a fresh review. Use `--clear-default` to stop inheriting a profile without deleting it.
+
+### Changed
+
+- Switch or clear the default before editing or deleting the selected profile.
+- When a default is configured, removing the last explicit overlay now keeps that harness on base System2 in the project. Use the compose command with `--enable-default here` to remove that opt-out.
+
 ## [1.4.2] - 2026-12-17
 
 ### Changed

@@ -2,7 +2,7 @@
 
 import os
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from system2_compiler.channel_version import _resolve_system2_version
 
@@ -65,13 +65,16 @@ class RoleContractError(ValueError):
 
 # Base workflow template (loaded exclusively from plugin/skills/run/SKILL.md)
 
-def _load_base_template(base_path: str) -> str:
+def _read_text(root: str, relative: str) -> str:
+    with open(os.path.join(root, relative), "r", encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _load_base_template(base_path: str, read_text=_read_text) -> str:
     """Read the canonical System2 workflow body from ``skills/run/SKILL.md``."""
-    relative_path = os.path.join("skills", "run", "SKILL.md")
-    run_skill_path = os.path.join(base_path, relative_path)
+    relative_path = "skills/run/SKILL.md"
     try:
-        with open(run_skill_path, "r", encoding="utf-8") as fh:
-            skill_content = fh.read()
+        skill_content = read_text(base_path, relative_path)
     except (OSError, UnicodeError):
         raise RoleContractError(
             f"Canonical workflow source is missing or unreadable: {relative_path}"
@@ -132,6 +135,8 @@ def _build_ordered_contributions(
     validated_manifests: List[dict],
     overlay_path_map: Dict[str, str],
     anchor_table: AnchorTable,
+    *,
+    strict: bool = False,
 ) -> Tuple[OrderedContributions, List[str]]:
     """Build the per-scope, topologically-sorted ``OrderedContributions``."""
     index = _contributions.build_contribution_index(
@@ -144,6 +149,8 @@ def _build_ordered_contributions(
         try:
             sorted_entries, sw = _contributions.topological_sort(entries, type_path)
         except ValueError:
+            if strict:
+                raise
             continue
         sort_warnings.extend(sw)
 
@@ -187,16 +194,16 @@ _ROLE_ALLOWLISTS = {
 }
 
 
-def _load_write_scope(name: str, base_path: str) -> str:
+def _load_write_scope(name: str, base_path: str, read_text=_read_text) -> str:
     """Return the path-allow regex for *name* from its mapped allowlist file."""
     filename = _ROLE_ALLOWLISTS.get(name)
     if not filename:
         return ""
-    path = os.path.join(base_path, "allowlists", filename)
     try:
-        with open(path, "r", encoding="utf-8") as fh:
-            lines = fh.read().splitlines()
+        lines = read_text(base_path, f"allowlists/{filename}").splitlines()
     except OSError:
+        if read_text is not _read_text:
+            raise
         return ""
     patterns = [
         stripped
@@ -210,13 +217,11 @@ def _load_write_scope(name: str, base_path: str) -> str:
     return "|".join(f"(?:{pattern})" for pattern in patterns)
 
 
-def _load_role_tools(name: str, base_path: str) -> List[str]:
+def _load_role_tools(name: str, base_path: str, read_text=_read_text) -> List[str]:
     """Load the canonical role's frontmatter tool list in source order."""
     relative_path = os.path.join("plugin", "agents", f"{name}.md")
-    path = os.path.join(base_path, "agents", f"{name}.md")
     try:
-        with open(path, "r", encoding="utf-8") as fh:
-            lines = fh.read().splitlines()
+        lines = read_text(base_path, f"agents/{name}.md").splitlines()
     except (OSError, UnicodeError):
         raise RoleContractError(
             f"Role contract {name!r} is missing or unreadable: {relative_path}"
@@ -253,13 +258,11 @@ def _load_role_tools(name: str, base_path: str) -> List[str]:
     return tools
 
 
-def _load_role_contract(name: str, base_path: str) -> str:
+def _load_role_contract(name: str, base_path: str, read_text=_read_text) -> str:
     """Load and validate a harness-neutral canonical role body."""
     relative_path = os.path.join("plugin", "agents", f"{name}.md")
-    path = os.path.join(base_path, "agents", f"{name}.md")
     try:
-        with open(path, "r", encoding="utf-8") as fh:
-            text = fh.read()
+        text = read_text(base_path, f"agents/{name}.md")
     except (OSError, UnicodeError):
         raise RoleContractError(
             f"Role contract {name!r} is missing or unreadable: {relative_path}"
@@ -290,7 +293,7 @@ def _load_role_contract(name: str, base_path: str) -> str:
 
 
 def _derive_roles(
-    anchor_map: dict, capabilities: CapabilitySet, base_path: str
+    anchor_map: dict, capabilities: CapabilitySet, base_path: str, read_text=_read_text
 ) -> List[Role]:
     """Derive the 13-agent role inventory from ``anchor-map.json``."""
     names = sorted(anchor_map.get("agents", {}).keys())
@@ -298,12 +301,12 @@ def _derive_roles(
         Role(
             name=name,
             gate_role="",
-            write_scope=_load_write_scope(name, base_path),
+            write_scope=_load_write_scope(name, base_path, read_text),
             model_hint=None,
             capabilities=list(capabilities.by_agent.get(name, [])),
             pipeline=True,
-            contract_text=_load_role_contract(name, base_path),
-            tools=_load_role_tools(name, base_path),
+            contract_text=_load_role_contract(name, base_path, read_text),
+            tools=_load_role_tools(name, base_path, read_text),
         )
         for name in names
     ]
@@ -497,14 +500,17 @@ def build_graph(
     overlay_path_map: Dict[str, str],
     anchor_map: dict,
     schema: dict,
-    project_path: str,
+    project_path: Optional[str],
     profile: Optional[ProfileRef],
     warnings: Warnings,
+    *,
+    read_text: Callable[[str, str], str] = _read_text,
+    system2_version: Optional[str] = None,
 ) -> System2Graph:
     """Assemble a ``System2Graph`` from validated inputs."""
     anchor_table = _anchors.build_anchor_table(anchor_map)
     ordered, sort_warnings = _build_ordered_contributions(
-        validated_manifests, overlay_path_map, anchor_table
+        validated_manifests, overlay_path_map, anchor_table, strict=read_text is not _read_text
     )
     for sw in sort_warnings:
         if sw not in warnings.validation:
@@ -516,12 +522,13 @@ def build_graph(
         if cw not in warnings.validation:
             warnings.validation.append(cw)
 
-    base_text = _load_base_template(base_path)
+    base_text = _load_base_template(base_path, read_text)
     base_template = BaseTemplate(
         text=base_text,
         section_offsets=_section_offsets(base_text),
     )
-    system2_version = _resolve_system2_version(base_path)
+    if system2_version is None:
+        system2_version = _resolve_system2_version(base_path)
 
     overlay_inputs = [
         OverlayInput(
@@ -534,7 +541,7 @@ def build_graph(
     return System2Graph(
         schema_version=SCHEMA_VERSION,
         system2_version=system2_version,
-        roles=_derive_roles(anchor_map, capabilities, base_path),
+        roles=_derive_roles(anchor_map, capabilities, base_path, read_text),
         gate_graph=_derive_gate_graph(base_text, ordered),
         delegation_contract=_derive_delegation_contract(base_text, ordered),
         post_execution=_derive_post_execution(base_text),

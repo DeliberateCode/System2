@@ -1,10 +1,11 @@
 {
-  "source_sha256": "8eb5396c847ea00633ac9ccef19aaee49bcf7f52715828dbb8ccf788a261eb41",
-  "artifact_sha256": "8e03eaa3977387ae99513611cd8f68061f89367b1255d28e511e5faa3c0d733b",
+  "source_sha256": "119521af09c77c88ee861291a57c63dd0e383fe3fececcbb5effd682c283028e",
+  "artifact_sha256": "af01db75df1df2bccf6bd83584a8fbe21646ccee5f604dca2c95498be4b1c216",
   "artifact_inventory": [
     "LICENSE",
     "README.md",
     "compiler/LICENSE",
+    "compiler/auxiliary/SKILL.md",
     "compiler/base/.claude-plugin/plugin.json",
     "compiler/base/agents/code-reviewer.md",
     "compiler/base/agents/design-architect.md",
@@ -88,6 +89,7 @@
     "compiler/system2_compiler/quality/runner.py",
     "compiler/system2_compiler/quality/schemas/quality-policy.schema.json",
     "compiler/system2_compiler/quality/structural.py",
+    "compiler/system2_compiler/selection.py",
     "package.json",
     "prompts/system2-compose.md",
     "prompts/system2-doctor.md",
@@ -114,9 +116,9 @@
     "subagents/upstream/index.ts",
     "subagents/workflow.ts"
   ],
-  "generated_from": "System2@944bb45",
+  "generated_from": "System2@b35fe5f",
   "generator": "compiler/tools/regen_all.py",
-  "channel_version": "1.4.2",
+  "channel_version": "1.5.0",
   "compiler_version": "0.1.0",
-  "generated_at": "2026-12-18T05:54:07.105577+00:00"
+  "generated_at": "2026-12-21T01:05:30.844256+00:00"
 }

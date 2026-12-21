@@ -2473,6 +2473,43 @@ def check_drift_check_returns_no_lock_when_lock_file_is_absent():
     )
 
 
+def check_default_profile_entry_commands():
+    """Check shipped instructions, independently of the argv used by compiler tests."""
+    errors = []
+    composer = 'python3 -ISB "${CLAUDE_PLUGIN_ROOT}/scripts/composer.py" --base "${CLAUDE_PLUGIN_ROOT}" --project .'
+    runner = 'python3 -ISB "$SYSTEM2_COMPILER"'
+    for target, path in (
+        ("claude-code", "plugin/skills/{}/SKILL.md"),
+        ("codex", "distributions/codex/skills/{}/SKILL.md"),
+        ("pi", "distributions/pi/prompts/{}.md"),
+    ):
+        claude = target == "claude-code"
+        entry = read_file(path.format("run" if claude else "system2")).partition("## Operating principles")[0]
+        compose, profile, doctor = (
+            read_file(path.format(name if claude else "system2-" + name))
+            for name in ("compose", "profile", "doctor")
+        )
+        start = composer if claude else runner + " compile"
+        if start + " --workflow --format json" not in entry.splitlines():
+            errors.append(f"{target}: missing fixed workflow command before bootstrap")
+        if "--workflow --pin TOKEN --format json" not in entry or "--role NAME" not in entry:
+            errors.append(f"{target}: missing pinned reuse or role lookup")
+        if "--workflow" in compose + profile + doctor or "--apply-reviewed" in profile + doctor:
+            errors.append(f"{target}: workflow or apply flags in the wrong utility")
+        status = 'python3 -ISB "${CLAUDE_PLUGIN_ROOT}/scripts/default_status.py"' if claude else runner + " profile default"
+        predict = composer + " --doctor" if claude else runner + " doctor"
+        if status + " --format json" not in profile or predict + " --default --format json" not in doctor:
+            errors.append(f"{target}: missing read-only default inspection or prediction command")
+        preview = compose.partition("--review --dry-run --format json")[2]
+        consent, apply, payload = preview.partition("--apply-reviewed --format json")
+        if not (apply and "confirmation" in consent and "separate explicit acknowledgment" in consent
+                and "{review_id,approval_ref,warning_ack_ref?}" in payload):
+            errors.append(f"{target}: expected review, distinct consents, then referenced apply")
+
+    record("Overlay: default profile entry commands", "Workflow, inspection and reviewed changes stay separate",
+           not errors, "; ".join(errors))
+
+
 def check_doctor_skill_file_exists_with_correct_frontmatter():
     """doctor skill file exists with correct frontmatter"""
     path = f"{PLUGIN_DIR}/skills/doctor/SKILL.md"
@@ -2618,6 +2655,7 @@ ALL_EVALS = [
     check_from_lock_recomposes_using_locked_overlay_paths,
     check_drift_check_returns_no_lock_when_lock_file_is_absent,
     check_doctor_skill_file_exists_with_correct_frontmatter,
+    check_default_profile_entry_commands,
     check_drift_check_detects_mutated_project_local_overlay_copy,
 ]
 

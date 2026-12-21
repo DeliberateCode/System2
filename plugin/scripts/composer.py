@@ -1,5 +1,6 @@
 """Production entry point and compatibility facade for the vendored System2 compiler."""
 
+import argparse
 import os
 import sys
 from typing import Dict, List, Optional, Tuple
@@ -23,7 +24,22 @@ _makedirs_tracked = _claude._makedirs_tracked
 _compute_stale_artifacts = _claude._compute_stale_artifacts
 _run_profile_mutation = _cli._run_profile_mutation
 drift_check = _claude._drift_check
-main = _plugin_adapter.main_composer_contract
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    if _cli._uses_selection(argv):
+        if not sys.flags.isolated or not sys.flags.no_site or not sys.dont_write_bytecode:
+            raise SystemExit("Run the installed composer with python3 -ISB.")
+        parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        parser.add_argument("--base", required=True)
+        parser.add_argument("--project", required=True)
+        roots, _ = parser.parse_known_args(argv)
+        if (os.path.abspath(roots.base) != os.path.dirname(_SCRIPT_DIR)
+                or os.path.abspath(roots.project) != os.getcwd()):
+            raise SystemExit("Use the installed plugin as --base and the current project as --project.")
+    return _plugin_adapter.main_composer_contract(argv)
 
 
 def _activate_profile(

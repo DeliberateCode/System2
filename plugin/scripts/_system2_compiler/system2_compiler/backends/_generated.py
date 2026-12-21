@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import tempfile
 from typing import Callable, List, Optional, Tuple
 
@@ -179,6 +180,100 @@ def write_outputs(
     return written
 
 
+def _file_stamp(path):
+    info = os.lstat(path)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError(f"Not an owned regular file: {path}")
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _apply_uninstall(project, changes, check=None):
+    """Replace or unlink existing owned files only, committing the lock last."""
+    def target(rel):
+        return validate_project_target(project, rel)
+
+    original = {rel: _file_stamp(target(rel)) for rel in changes}
+    backups = {}
+    published = {}
+    try:
+        for rel, text in changes.items():
+            path = target(rel)
+            if check:
+                check(rel)
+            parent = os.path.dirname(path)
+            fd, backup = tempfile.mkstemp(prefix=f".{os.path.basename(path)}.", suffix=".bak", dir=parent)
+            created = os.fstat(fd)
+            os.close(fd)
+            try:
+                shutil.copy2(path, backup)
+                if not os.path.samestat(created, os.lstat(backup)):
+                    raise ValueError(f"Backup changed during uninstall: {rel}")
+                backups[rel] = (backup, _file_stamp(backup))
+            except Exception:
+                if os.path.samestat(created, os.lstat(backup)):
+                    os.unlink(backup)
+                raise
+            staged = None
+            try:
+                if text is not None:
+                    fd, staged = tempfile.mkstemp(dir=parent, suffix=".tmp")
+                    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                        created = os.fstat(fd)
+                        stream.write(text)
+                        stream.flush()
+                        os.fchmod(fd, _default_file_mode(path))
+                    written = _file_stamp(staged)
+                    if written[:2] != (created.st_dev, created.st_ino):
+                        raise ValueError(f"Staged file changed during uninstall: {rel}")
+                if check:
+                    check(rel)
+                if _file_stamp(target(rel)) != original[rel]:
+                    raise ValueError(f"Owned file changed during uninstall: {rel}")
+                if text is None:
+                    os.unlink(path)
+                    published[rel] = None
+                else:
+                    if _file_stamp(staged) != written:
+                        raise ValueError(f"Staged file changed during uninstall: {rel}")
+                    os.replace(staged, path)
+                    staged = None
+                    current = _file_stamp(path)
+                    if current[:4] != written[:4]:
+                        raise ValueError(f"Published file changed during uninstall: {rel}")
+                    published[rel] = current
+            finally:
+                if staged and os.path.lexists(staged) and os.path.samestat(created, os.lstat(staged)):
+                    os.unlink(staged)
+    except Exception:
+        # Do not overwrite a concurrent edit, including a replacement lock.
+        lock = next(reversed(changes))
+        for rel, (backup, saved) in reversed(backups.items()):
+            try:
+                path = target(rel)
+                if _file_stamp(target(lock)) != original[lock] or _file_stamp(backup) != saved:
+                    continue
+                if rel not in published:
+                    if _file_stamp(path) == original[rel]:
+                        os.unlink(backup)
+                elif published[rel] is None:
+                    if not os.path.lexists(path):
+                        os.replace(backup, path)
+                elif _file_stamp(path) == published[rel]:
+                    os.replace(backup, path)
+            except (OSError, ValueError):
+                pass  # Leave the backup for inspection and repair.
+        raise
+
+    # On interruption the caller needs these backups; clean only on success.
+    for rel, (backup, saved) in backups.items():
+        try:
+            target(rel)
+            if _file_stamp(backup) == saved:
+                os.unlink(backup)
+        except (OSError, ValueError):
+            pass
+
+
 class GeneratedArtifactBackend:
     """Common owned-artifact lifecycle for Codex and Pi guidance projections."""
 
@@ -197,11 +292,12 @@ class GeneratedArtifactBackend:
     ) -> None:
         self._base_path = base_path
         self._compose_fn = compose_fn
+        self._captured_content = None
         self._overlay_sources = list(overlay_sources) if overlay_sources else None
         self._prefix = f".system2/{self.name}/" if workspace else ""
         self.lock_name = self._prefix + self.lock_name
 
-    def _planned_files(self, ir: System2Graph) -> List[Tuple[str, str]]:
+    def _planned_files(self, ir: System2Graph, content=None) -> List[Tuple[str, str]]:
         raise NotImplementedError
 
     def _lock_details(self, ir: System2Graph) -> dict:
@@ -209,7 +305,7 @@ class GeneratedArtifactBackend:
 
     def _artifacts(self, ir: System2Graph) -> List[Tuple[str, str]]:
         return [(self._prefix + path.replace(os.sep, "/"), text)
-                for path, text in self._planned_files(ir)]
+                for path, text in self._planned_files(ir, self._captured_content)]
 
     def _validate_legacy_overlay_sources(self, ir: System2Graph) -> None:
         if (
@@ -244,6 +340,15 @@ class GeneratedArtifactBackend:
         dry_run: bool = False,
         recompose: bool = False,
     ) -> List[str]:
+        planned = self._outputs(ir)
+        planned_paths, stale_paths = preflight_artifact_write(
+            project_path, planned, self.lock_name, recompose=recompose
+        )
+        if dry_run or bool(getattr(ir, "dry_run", False)):
+            return planned_paths + ["(remove) " + path for path in stale_paths]
+        return write_outputs(project_path, planned, stale_paths)
+
+    def _outputs(self, ir: System2Graph) -> List[Tuple[str, str]]:
         self._validate_legacy_overlay_sources(ir)
         planned = self._artifacts(ir)
         lock = self._lock_details(ir)
@@ -251,12 +356,7 @@ class GeneratedArtifactBackend:
         lock["overlay_sources"] = list(ir.overlay_sources)
         lock["overlays"] = _graph_overlays(ir)
         planned.append((self.lock_name, json.dumps(lock, indent=2) + "\n"))
-        planned_paths, stale_paths = preflight_artifact_write(
-            project_path, planned, self.lock_name, recompose=recompose
-        )
-        if dry_run or bool(getattr(ir, "dry_run", False)):
-            return planned_paths + ["(remove) " + path for path in stale_paths]
-        return write_outputs(project_path, planned, stale_paths)
+        return planned
 
     def lock_path(self, project_path: str) -> str:
         return os.path.join(project_path, self.lock_name)
@@ -419,40 +519,7 @@ class GeneratedArtifactBackend:
                 errors=[],
             )
 
-        backups: List[Tuple[str, str]] = []
-        try:
-            for rel in relative_paths:
-                path = validate_project_target(project_path, rel)
-                if not os.path.isfile(path):
-                    raise ValueError(
-                        f"owned artifact is no longer a regular file: {rel}"
-                    )
-                fd, backup = tempfile.mkstemp(
-                    prefix=f".{os.path.basename(path)}.",
-                    suffix=".bak",
-                    dir=os.path.dirname(path),
-                )
-                os.close(fd)
-                shutil.copy2(path, backup)
-                backups.append((path, backup))
-            for rel in relative_paths:
-                os.unlink(validate_project_target(project_path, rel))
-        except Exception:
-            for original, backup in reversed(backups):
-                try:
-                    if os.path.exists(backup):
-                        shutil.copy2(backup, original)
-                        os.unlink(backup)
-                except Exception:
-                    pass
-            raise
-
-        for _original, backup in backups:
-            try:
-                if os.path.exists(backup):
-                    os.unlink(backup)
-            except OSError:
-                pass
+        _apply_uninstall(project_path, dict.fromkeys(relative_paths))
         return UninstallResult(
             removed={"name": overlay_name_to_remove},
             remaining=[],

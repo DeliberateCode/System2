@@ -1,12 +1,19 @@
 """Read and validate manifests, paths, referenced content, and hook security."""
 
+import json
 import os
 import re
-from typing import Any, Dict, List, Optional
+import stat
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
 
 from ._hook_security import check_hook_security
 
 SUPPORTED_SCHEMA_VERSIONS = frozenset({"1.0.0"})
+_KNOWN_CONTRIBUTION_KEYS = {
+    "orchestrator", "delegation", "agents", "spec",
+    "auxiliary_agents", "mcp_servers", "permissions",
+}
 
 
 # Data types
@@ -14,12 +21,13 @@ SUPPORTED_SCHEMA_VERSIONS = frozenset({"1.0.0"})
 class ValidationResult:
     """Container for manifest validation outcomes."""
 
-    __slots__ = ("valid", "errors", "warnings")
+    __slots__ = ("valid", "errors", "warnings", "schema_warning")
 
     def __init__(self) -> None:
         self.valid: bool = True
         self.errors: List[str] = []
         self.warnings: List[str] = []
+        self.schema_warning: Optional[str] = None
 
     def add_error(self, msg: str) -> None:
         self.valid = False
@@ -29,10 +37,83 @@ class ValidationResult:
         self.warnings.append(msg)
 
 
+# Strict reads for reviewed inputs and user state. Legacy composition retains
+# its original JSON and path policy.
+
+def _json_object(data: bytes, path: str) -> dict:
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate JSON key")
+        return obj
+
+    try:
+        obj = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
+        if not isinstance(obj, dict):
+            raise ValueError("expected a JSON object")
+        # Reject non-finite numbers and lone surrogates, including escaped ones.
+        json.dumps(obj, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        return obj
+    except (ValueError, RecursionError) as exc:
+        raise ValueError(f"{path} is malformed: {exc}") from exc
+
+
+def _identity(info):
+    return info.st_dev, info.st_ino
+
+
+def _checked_stat(path, *, directory=False, user=False):
+    info = os.lstat(path)
+    if directory:
+        valid = stat.S_ISDIR(info.st_mode)
+    else:
+        valid = stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+    if not valid:
+        raise ValueError(f"Unsafe file type or link: {path}")
+    if hasattr(os, "geteuid"):
+        owners = (os.geteuid(),) if user else (os.geteuid(), 0)
+        if info.st_uid not in owners or info.st_mode & 0o022:
+            raise ValueError(f"Unsafe owner or write access: {path}")
+    return info
+
+
+def _revision(info):
+    return _identity(info), info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _read_regular(root: Path, relative: str, *, user=False, expected_root=None):
+    """Check components and the opened descriptor before consuming any bytes."""
+    parts = relative.split("/")
+    if (not relative or any(p in ("", ".", "..") for p in parts)
+            or "\\" in relative or ":" in relative or "\x00" in relative):
+        raise ValueError(f"Unsafe relative path: {relative!r}")
+    path = root
+    parents = {}
+    for part in parts:
+        parents[path] = _identity(_checked_stat(path, directory=True, user=user))
+        path = path / part
+    if expected_root is not None and parents[root] != expected_root:
+        raise ValueError(f"Source directory changed: {root}")
+    before = _revision(_checked_stat(path, user=user))
+
+    def verify(fd):
+        if (_revision(os.fstat(fd)) != before
+                or any(_identity(_checked_stat(p, directory=True, user=user)) != original
+                       for p, original in parents.items())
+                or _revision(_checked_stat(path, user=user)) != before):
+            raise ValueError(f"Input changed during read: {path}; inspect and retry.")
+
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        verify(stream.fileno())
+        data = stream.read()
+        verify(stream.fileno())
+    return data, before
+
+
 # Schema / anchor-map loading
 
 def _load_json(path: str) -> dict:
-    import json
     with open(path, "r", encoding="utf-8") as fh:
         return json.load(fh)
 
@@ -49,7 +130,6 @@ def load_anchor_map(base_path: str) -> dict:
 
 def read_manifest(overlay_path: str) -> dict:
     """Read and parse ``system2.overlay.json`` from *overlay_path*."""
-    import json
     manifest_file = os.path.join(overlay_path, "system2.overlay.json")
     with open(manifest_file, "r", encoding="utf-8") as fh:
         return json.load(fh)
@@ -101,16 +181,24 @@ def _check_path_containment(
 
 
 def _check_content_file(
-    file_path: str, overlay_path: str, result: ValidationResult, field_label: str
-) -> None:
-    """Validate a content_file reference: containment + existence."""
+    file_path: str, overlay_path: str, result: ValidationResult, field_label: str,
+    read_reference: Optional[Callable[[str], str]] = None, *, missing="content_file not found",
+) -> bool:
+    """Validate containment and existence, including captured references."""
     if not _check_path_containment(file_path, overlay_path, result, field_label):
-        return
-    full = os.path.join(overlay_path, file_path)
-    if not os.path.isfile(full):
-        result.add_error(
-            f"{field_label}: content_file not found: {file_path}"
-        )
+        return False
+    if os.path.isfile(os.path.join(overlay_path, file_path)):
+        return True
+    if read_reference:
+        # isfile also returns False on denied access. Let the checked reader
+        # distinguish that case from absence or an already captured input.
+        try:
+            read_reference(file_path)
+            return True
+        except FileNotFoundError:
+            pass
+    result.add_error(f"{field_label}: {missing}: {file_path}")
+    return False
 
 
 # Type / value helpers
@@ -167,8 +255,16 @@ def validate_manifest(
     schema: dict,
     overlay_path: str,
     anchor_map: dict,
+    *,
+    allow_newer_schema: bool = False,
+    read_reference: Optional[Callable[[str], str]] = None,
+    _removing: bool = False,
 ) -> ValidationResult:
-    """Validate *manifest* structure, content file references, and hook security."""
+    """Validate *manifest* structure, content file references, and hook security.
+
+    Only verified removal checks skipped sections and deferred hooks as
+    declarations and paths, without requiring their undeployed files.
+    """
     result = ValidationResult()
 
     meta = schema.get("_meta", {})
@@ -212,12 +308,17 @@ def validate_manifest(
     # Block unsupported schema versions by default; --allow-newer-schema opts out.
     if _expect_type(manifest["schema_version"], "string", "schema_version", result):
         if manifest["schema_version"] not in SUPPORTED_SCHEMA_VERSIONS:
-            result.add_error(
+            action = "Degraded mode active" if allow_newer_schema else "Use --allow-newer-schema"
+            message = (
                 f"schema_version: {manifest['schema_version']!r} is not "
                 f"supported; supported: {sorted(SUPPORTED_SCHEMA_VERSIONS)}. "
-                f"Use --allow-newer-schema to attempt degraded composition "
+                f"{action} to attempt degraded composition "
                 f"(unknown contribution types will be skipped)"
             )
+            if allow_newer_schema:
+                result.schema_warning = message
+            else:
+                result.add_error(message)
 
     if "description" in manifest:
         _expect_type(manifest["description"], "string", "description", result)
@@ -248,12 +349,14 @@ def validate_manifest(
     contribs = manifest["contributions"]
     if not _expect_type(contribs, "object", "contributions", result):
         return result
+    if read_reference:
+        if not result.valid:
+            return result
+        if (not _KEBAB_RE.fullmatch(manifest["name"])
+                or not _SEMVER_RE.fullmatch(manifest["version"])):
+            result.add_error(f"Invalid overlay name or version: {overlay_path}")
 
-    known_contribution_keys = {
-        "orchestrator", "delegation", "agents", "spec",
-        "auxiliary_agents", "mcp_servers", "permissions",
-    }
-    unknown_keys = set(contribs.keys()) - known_contribution_keys
+    unknown_keys = contribs.keys() - _KNOWN_CONTRIBUTION_KEYS
     schema_version = manifest.get("schema_version", "")
     for uk in sorted(unknown_keys):
         if schema_version in SUPPORTED_SCHEMA_VERSIONS:
@@ -271,7 +374,7 @@ def validate_manifest(
     if "orchestrator" in contribs:
         orch = contribs["orchestrator"]
         if _expect_type(orch, "object", "contributions.orchestrator", result):
-            _validate_orchestrator(orch, overlay_path, valid_gate_numbers, result)
+            _validate_orchestrator(orch, overlay_path, valid_gate_numbers, result, read_reference)
 
     # -- delegation --
     if "delegation" in contribs:
@@ -285,7 +388,7 @@ def validate_manifest(
         if _expect_type(agents_block, "object", "contributions.agents", result):
             _validate_agents(
                 agents_block, overlay_path, valid_agents,
-                valid_anchors_by_agent, result,
+                valid_anchors_by_agent, result, read_reference, _removing,
             )
 
     # -- spec --
@@ -297,7 +400,7 @@ def validate_manifest(
     # -- auxiliary_agents --
     if "auxiliary_agents" in contribs:
         _validate_auxiliary_agents(
-            contribs["auxiliary_agents"], overlay_path, valid_agents, result,
+            contribs["auxiliary_agents"], overlay_path, valid_agents, result, read_reference,
         )
 
     # -- mcp_servers --
@@ -311,7 +414,7 @@ def validate_manifest(
     # Check uniqueness only for known contribution keys.
     known_contribs = {
         k: v for k, v in contribs.items()
-        if k in known_contribution_keys
+        if k in _KNOWN_CONTRIBUTION_KEYS
     }
     all_ids: List[str] = []
     _collect_ids(known_contribs, all_ids)
@@ -335,6 +438,7 @@ def _validate_orchestrator(
     overlay_path: str,
     valid_gate_numbers: set,
     result: ValidationResult,
+    read_reference: Optional[Callable[[str], str]] = None,
 ) -> None:
     known_orch_keys = {"principles", "gates"}
     for uk in sorted(set(orch.keys()) - known_orch_keys):
@@ -358,7 +462,7 @@ def _validate_orchestrator(
                     if _expect_type(entry["content_file"], "string", f"{label}.content_file", result):
                         _check_content_file(
                             entry["content_file"], overlay_path, result,
-                            f"{label}.content_file",
+                            f"{label}.content_file", read_reference,
                         )
                 if "after" in entry and entry["after"] is not None:
                     _expect_type(entry["after"], "string", f"{label}.after", result)
@@ -403,7 +507,7 @@ def _validate_orchestrator(
                                 if _expect_type(centry["content_file"], "string", f"{celabel}.content_file", result):
                                     _check_content_file(
                                         centry["content_file"], overlay_path,
-                                        result, f"{celabel}.content_file",
+                                        result, f"{celabel}.content_file", read_reference,
                                     )
                             if "phase" in centry:
                                 if _expect_type(centry["phase"], "string", f"{celabel}.phase", result):
@@ -458,6 +562,8 @@ def _validate_agents(
     valid_agents: set,
     valid_anchors_by_agent: Dict[str, List[str]],
     result: ValidationResult,
+    read_reference: Optional[Callable[[str], str]],
+    removing: bool,
 ) -> None:
     for agent_name, agent_obj in agents_block.items():
         agent_label = f"contributions.agents.{agent_name}"
@@ -510,10 +616,15 @@ def _validate_agents(
                             _expect_type(entry["id"], "string", f"{elabel}.id", result)
                         if "content_file" in entry:
                             if _expect_type(entry["content_file"], "string", f"{elabel}.content_file", result):
-                                _check_content_file(
-                                    entry["content_file"], overlay_path,
-                                    result, f"{elabel}.content_file",
-                                )
+                                if removing and anchor_name not in agent_valid_anchors:
+                                    _check_path_containment(
+                                        entry["content_file"], overlay_path, result, f"{elabel}.content_file"
+                                    )
+                                else:
+                                    _check_content_file(
+                                        entry["content_file"], overlay_path,
+                                        result, f"{elabel}.content_file", read_reference,
+                                    )
                         if "after" in entry and entry["after"] is not None:
                             _expect_type(entry["after"], "string", f"{elabel}.after", result)
 
@@ -589,19 +700,21 @@ def _validate_agents(
                                     f"filename {cmd_basename!r}; overlay hooks "
                                     f"must not collide with base safety hooks"
                                 )
-                            elif _check_path_containment(cmd, overlay_path, result, f"{hlabel}.command"):
-                                hook_full = os.path.join(overlay_path, cmd)
-                                if not os.path.isfile(hook_full):
-                                    result.add_error(
-                                        f"{hlabel}.command: hook file does not exist: {cmd}"
-                                    )
-                                else:
-                                    sec = check_hook_security(hook_full, overlay=True)
-                                    if not sec["passed"]:
-                                        for violation in sec["violations"]:
-                                            result.add_error(
-                                                f"{hlabel}: hook security violation: {violation}"
-                                            )
+                            elif removing:
+                                _check_path_containment(cmd, overlay_path, result, f"{hlabel}.command")
+                            elif _check_content_file(
+                                cmd, overlay_path, result, f"{hlabel}.command",
+                                read_reference, missing="hook file does not exist",
+                            ):
+                                sec = check_hook_security(
+                                    os.path.join(overlay_path, cmd), overlay=True,
+                                    source=read_reference(cmd) if read_reference else None,
+                                )
+                                if not sec["passed"]:
+                                    for violation in sec["violations"]:
+                                        result.add_error(
+                                            f"{hlabel}: hook security violation: {violation}"
+                                        )
 
 
 def _validate_spec(
@@ -649,6 +762,7 @@ def _validate_auxiliary_agents(
     overlay_path: str,
     valid_agents: set,
     result: ValidationResult,
+    read_reference: Optional[Callable[[str], str]],
 ) -> None:
     label_base = "contributions.auxiliary_agents"
     if not _expect_type(aux_list, "array", label_base, result):
@@ -666,7 +780,7 @@ def _validate_auxiliary_agents(
         )
         if "name" in entry:
             if _expect_type(entry["name"], "string", f"{label}.name", result):
-                if not _KEBAB_RE.match(entry["name"]):
+                if not _KEBAB_RE.fullmatch(entry["name"]):
                     result.add_error(
                         f"{label}.name: must be kebab-case, got {entry['name']!r}"
                     )
@@ -700,14 +814,11 @@ def _validate_auxiliary_agents(
                 )
         if "agent_file" in entry:
             if _expect_type(entry["agent_file"], "string", f"{label}.agent_file", result):
-                _check_content_file(
-                    entry["agent_file"], overlay_path, result,
-                    f"{label}.agent_file",
-                )
-                agent_full = os.path.join(overlay_path, entry["agent_file"])
-                if os.path.isfile(agent_full):
+                file = entry["agent_file"]
+                if _check_content_file(file, overlay_path, result, f"{label}.agent_file", read_reference):
                     _validate_auxiliary_agent_file(
-                        agent_full, entry, f"{label}.agent_file", result
+                        os.path.join(overlay_path, file), entry, f"{label}.agent_file", result,
+                        content=read_reference(file) if read_reference else None,
                     )
 
 
@@ -716,35 +827,49 @@ def _validate_auxiliary_agent_file(
     manifest_entry: dict,
     label: str,
     result: ValidationResult,
+    *,
+    content: Optional[str] = None,
 ) -> None:
     """Validate that an auxiliary agent file has proper YAML frontmatter."""
-    try:
-        with open(file_path, "r", encoding="utf-8") as fh:
-            content = fh.read()
-    except OSError as exc:
-        result.add_error(f"{label}: cannot read agent file: {exc}")
-        return
+    captured = content is not None
+    if not captured:
+        try:
+            with open(file_path, "r", encoding="utf-8") as fh:
+                content = fh.read()
+        except OSError as exc:
+            result.add_error(f"{label}: cannot read agent file: {exc}")
+            return
+        if not content.startswith("---"):
+            result.add_error(
+                f"{label}: agent file must start with YAML frontmatter (---)"
+            )
+            return
+        parts = content.split("---", 2)
+        if len(parts) < 3:
+            result.add_error(
+                f"{label}: agent file has unclosed YAML frontmatter"
+            )
+            return
+        frontmatter = parts[1].strip()
+    else:
+        # Match the renderer's line-delimited frontmatter boundary exactly.
+        lines = content.splitlines()
+        if not lines or lines[0] != "---" or "---" not in lines[1:]:
+            result.add_error(f"{label}: invalid auxiliary frontmatter delimiters")
+            return
+        end = lines.index("---", 1)
+        if not any(line.strip() for line in lines[end + 1:]):
+            result.add_error(f"{label}: empty auxiliary agent body")
+        frontmatter = "\n".join(lines[1:end]).strip()
 
-    if not content.startswith("---"):
-        result.add_error(
-            f"{label}: agent file must start with YAML frontmatter (---)"
-        )
-        return
-
-    parts = content.split("---", 2)
-    if len(parts) < 3:
-        result.add_error(
-            f"{label}: agent file has unclosed YAML frontmatter"
-        )
-        return
-
-    frontmatter = parts[1].strip()
     required_fields = {"name", "description", "tools"}
     found_fields: dict = {}
     for line in frontmatter.splitlines():
         if ":" in line:
             key = line.split(":", 1)[0].strip()
             val = line.split(":", 1)[1].strip()
+            if captured and key in required_fields and key in found_fields:
+                result.add_error(f"{label}: duplicate frontmatter field: {key}")
             found_fields[key] = val
 
     for field in required_fields:
@@ -854,9 +979,10 @@ def _validate_has_fields(
 # Content-file collection
 
 def _collect_content_files_from_manifest(manifest: dict, out: List[str]) -> None:
-    """Collect all content_file and agent_file paths from a manifest."""
-    contribs = manifest.get("contributions", {})
-    _collect_file_refs(contribs, out)
+    """Collect references from known contributions, including deferred ones."""
+    for key, value in manifest.get("contributions", {}).items():
+        if key in _KNOWN_CONTRIBUTION_KEYS:
+            _collect_file_refs(value, out)
 
 
 def _collect_applied_content_files(
@@ -941,6 +1067,29 @@ def scan_for_injection(content: str, file_label: str) -> List[str]:
                 f"{file_label}: suspected prompt injection ({description}): "
                 f"...{match.group()}..."
             )
+    return warnings
+
+
+def _scan_snapshot(manifest: dict, root: str, content: dict) -> List[str]:
+    def strings(obj):
+        if isinstance(obj, dict):
+            for key, value in obj.items():
+                yield key
+                yield from strings(value)
+        elif isinstance(obj, list):
+            for value in obj:
+                yield from strings(value)
+        elif isinstance(obj, str):
+            yield obj
+
+    # Screen decoded JSON strings, not escape sequences in the raw document.
+    name = manifest["name"]
+    warnings = scan_for_injection(
+        "\x00".join(strings(manifest)), f"{name}/system2.overlay.json"
+    )
+    for (source, relative), data in content.items():
+        if source == root and relative != "system2.overlay.json":
+            warnings.extend(scan_for_injection(data.decode("utf-8"), f"{name}/{relative}"))
     return warnings
 
 
