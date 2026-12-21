@@ -1123,6 +1123,13 @@ class DefaultSelectionTest(_DefaultHome):
         return self._json_cli(plugin_adapter.main, "--base", self.base, "--project", str(self.project),
                               "--format", "json", "--uninstall", name, *flags, **options)
 
+    def _compose_legacy_claude(self, args):
+        lock = self._compose(args)
+        legacy = json.loads(lock.read_bytes())
+        del legacy["removal"]
+        lock.write_text(json.dumps(legacy))
+        return lock
+
     def _refuse_claude_workflow_edit(self, original, replacement, *flags):
         workflow = self.project / ".system2/claude-code/orchestrator.md"
         saved = workflow.read_bytes()
@@ -1165,19 +1172,43 @@ class DefaultSelectionTest(_DefaultHome):
         self.assertFalse(cache.exists())
         self.assertEqual(self._files(), {other: b"caller-owned"})
 
-        # A pre-proof lock can still corroborate inline guidance against its cache.
+        # A pre-proof lock can replay the original manifest against its verified cache.
         moved.rename(self.overlay)
-        self._compose(args)
-        legacy = json.loads(lock.read_bytes())
-        del legacy["removal"]
-        lock.write_text(json.dumps(legacy))
+        self._compose_legacy_claude(args)
         self.assertEqual(selection.resolve(*args)["source"], "project")
-        self.overlay.rename(moved)
         self._refuse_claude_workflow_edit(b"always validate", b"rarely validate")
         self._refuse_claude_workflow_edit(b"available for optional delegation", b"available for required delegation")
         self._raw_claude_uninstall("test-overlay", "--dry-run")
         self._apply(args, "uninstall", name="test-overlay")
         self.assertEqual(self._files(), {other: b"caller-owned"})
+
+    def test_legacy_claude_uninstall_refuses_unverified_spec_heading(self):
+        args = self._consumer()
+        lock = self._compose_legacy_claude(args)
+        plan = self._preview(args, "uninstall", name="test-overlay")
+        consent = json.dumps({"review_id": plan["review_id"], "approval_ref": "fixture:remove"})
+        self.overlay.rename(self.root / "moved")
+        workflow = self.project / ".system2/claude-code/orchestrator.md"
+        original = workflow.read_bytes()
+        self.assertIn(b'"Test Section"', original)
+        workflow.write_bytes(original.replace(b'"Test Section"', b'"Edit Section"', 1))
+        # An archive can restore the edited workflow and lock with identical timestamps.
+        stamp = lock.stat().st_mtime_ns
+        os.utime(workflow, ns=(stamp, stamp))
+        before = self._files()
+
+        for flags in (("--review", "--dry-run"), ("--apply-reviewed",), ("--dry-run",), ()):
+            with self.subTest(flags=flags):
+                stdin = consent if "--apply-reviewed" in flags else ""
+                refused = self._raw_claude_uninstall("test-overlay", *flags, stdin=stdin, expected=1)
+                self.assertEqual(self._files(), before)
+                if "--review" in flags:
+                    self.assertIsNone(refused["review_id"])
+                    self.assertEqual(refused["removals"], [])
+                    refused = refused["report"]
+                reason = (refused.get("message") or " ".join(refused["errors"])).lower()
+                self.assertIn("original manifest", reason)
+                self.assertIn("removal", reason)
 
     def test_reviewed_claude_last_uninstall_after_manifest_change(self):
         args = self._consumer()

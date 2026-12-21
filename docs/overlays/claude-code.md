@@ -56,7 +56,9 @@ To remove an overlay, use `--uninstall` with the overlay's name (not its path):
 
 Review and confirm the removal preview. If other overlays remain, System2 checks their sources against the lock before recomposing the project and removing the named overlay's cached content and auxiliary agents.
 
-You can remove the **last overlay** even if its source moved or its manifest changed, provided System2 can verify the deployed workflow, cache and auxiliary agents. New single-overlay locks include a workflow hash in the optional `removal` proof. Older locks may need the original manifest at its recorded path.
+You can remove the **last overlay** even if its source moved or its manifest changed, provided System2 can verify the deployed workflow, cache and auxiliary agents. New single-overlay locks include a workflow hash in the optional `removal` proof.
+
+Older locks without this proof don't record enough information to verify the whole workflow. If the manifest is missing or has changed, restore the exact original `system2.overlay.json` at the source path recorded in the lock and preview again.
 
 If ownership is ambiguous or System2 detects edits to deployed files, removal stops without deleting them. Back up edits, restore the originals as needed and preview again. Never delete the lock to force removal.
 
