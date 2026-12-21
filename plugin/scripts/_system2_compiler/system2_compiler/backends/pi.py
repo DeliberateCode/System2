@@ -11,8 +11,8 @@ from ._generated import GeneratedArtifactBackend
 from ._guidance import (
     overlay_commands,
     overlay_doctor_guidance,
-    _render_orchestrator_guidance,
-    _render_role_guidance,
+    render_orchestrator_guidance,
+    render_role_guidance,
     role_contracts,
     use_workspace_overlay,
     workflow_status,
@@ -91,7 +91,7 @@ def _build_orchestrator_prompt(ir: System2Graph, workspace: bool, content=None) 
             "contract. Pi has no per-call tool filter. For base use the installed skill; "
             "only for a trusted direct project build prefer its `.pi/skills` role. "
         )
-    lines.extend(_render_orchestrator_guidance(ir, role_ref, role_source + _DISPATCH, content))
+    lines.extend(render_orchestrator_guidance(ir, role_ref, role_source + _DISPATCH, content))
     lines.extend([
         "",
         "## Pi workflow state, continuation guard, and human input",
@@ -193,7 +193,7 @@ def _build_role_skill(ir: System2Graph, name: str, contract: str, content=None) 
         "bounded assignment without starting the full workflow. This skill "
         "supplies guidance only; Pi controls active tools and project trust.",
         "",
-        *_render_role_guidance(ir, name, contract, content),
+        *render_role_guidance(ir, name, contract, content),
     ])
     return "\n".join(lines).rstrip() + "\n"
 

@@ -11,15 +11,14 @@ Suppose you have a trusted local copy of the **design-exploration** overlay. Thi
 
 ```text
 /system2:compose create design ../System2-Design-Exploration/plugin
-/system2:compose --set-default design --dry-run
 /system2:compose --set-default design
 /system2:profile --default
 /system2:doctor --default
 /system2:run Design an import queue that can resume interrupted uploads
 ```
 
-1. `create` saves the profile immediately. The dry run previews the shared choice without selecting it. Check the ordered paths, names, versions, validation, conflicts, warnings and what each harness would apply or defer. This preview uses **one installation**; it does not test the other hosts.
-2. The next command previews again. Confirm that exact change and separately acknowledge any prompt-injection warnings after reviewing the flagged files. A flag or past approval cannot do this. Preview only, refusal or cancellation writes nothing for that operation. Changed inputs require another preview and consent.
+1. `create` saves the profile immediately. `--set-default design` previews the proposed shared default. Review the ordered paths, names, versions, validation, conflicts, warnings and what each harness would apply or defer. This preview uses **one installation**; it does not test the other hosts.
+2. Confirm that exact preview and separately acknowledge any prompt-injection warnings after reviewing the flagged files. A flag or past approval cannot do this. Declining or cancelling leaves the default unchanged. Changed inputs require another preview and consent.
 3. Profile reports the **configured** choice and its local validity. Doctor also predicts the **effective** source, reason and scopes for a **new** run here. Neither reports what an existing session loaded. Ordinary doctor's `no_lock` refers only to explicit composition. Add `--no-default` to `doctor --default` to predict a one-run bypass.
 4. Expect the new run to inherit `design` without writing a project composition. For this example, the Gate 3 consultation comes before design work. If the lead chooses the optional read-only exploration, the design architect synthesizes its findings. An auxiliary never replaces the primary specialist or an independent review.
 

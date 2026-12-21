@@ -11,8 +11,8 @@ from ._generated import GeneratedArtifactBackend
 from ._guidance import (
     overlay_commands,
     overlay_doctor_guidance,
-    _render_orchestrator_guidance,
-    _render_role_guidance,
+    render_orchestrator_guidance,
+    render_role_guidance,
     role_contracts,
     use_workspace_overlay,
     workflow_status,
@@ -96,7 +96,7 @@ def _build_orchestrator_skill(ir: System2Graph, workspace: bool, content=None) -
         "",
     ])
     if workspace:
-        lines.extend(_render_orchestrator_guidance(
+        lines.extend(render_orchestrator_guidance(
             ir, lambda name: f"`.system2/codex/skills/system2-role-{name}/SKILL.md`",
             "Delegate using Codex's native `spawn_agent` with fresh context. "
             "Use the exact composed role file below, not the installed base skill. "
@@ -110,7 +110,7 @@ def _build_orchestrator_skill(ir: System2Graph, workspace: bool, content=None) -
             "codex", f".system2/codex/{_CODEX_LOCK}", ".system2/codex/skills/system2/SKILL.md",
             "`$system2:system2-compose`",
         ))
-        lines.extend(_render_orchestrator_guidance(
+        lines.extend(render_orchestrator_guidance(
             ir, lambda name: f"`$system2:system2-role-{name}`", _DISPATCH, content
         ))
     lines.extend([
@@ -150,7 +150,7 @@ def _build_role_skill(ir: System2Graph, name: str, contract: str, content=None) 
         "bounded assignment without starting the full workflow. This skill "
         "supplies guidance only; Codex controls permissions and approvals.",
         "",
-        *_render_role_guidance(ir, name, contract, content),
+        *render_role_guidance(ir, name, contract, content),
     ])
     return "\n".join(lines).rstrip() + "\n"
 

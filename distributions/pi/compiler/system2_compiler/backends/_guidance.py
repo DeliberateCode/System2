@@ -139,12 +139,8 @@ def _consultations(gate, content=None, *, inherited=False) -> List[str]:
 
 
 def render_orchestrator_guidance(
-    ir: System2Graph, skill_ref: Callable[[str], str], dispatch: str
+    ir: System2Graph, skill_ref: Callable[[str], str], dispatch: str, content=None
 ) -> List[str]:
-    return _render_orchestrator_guidance(ir, skill_ref, dispatch)
-
-
-def _render_orchestrator_guidance(ir, skill_ref, dispatch, content=None) -> List[str]:
     principles = _template_section(ir, "Operating principles")
     lines = [*principles.splitlines(), "", *_template_section(ir, "Human communication policy").splitlines(), ""]
     bootstrap = _template_section(ir, "Session Bootstrap").replace("system2:", "")
@@ -522,11 +518,7 @@ def workflow_status() -> List[str]:
     ]
 
 
-def render_role_guidance(ir: System2Graph, name: str, contract: str) -> List[str]:
-    return _render_role_guidance(ir, name, contract)
-
-
-def _render_role_guidance(ir, name, contract, content=None) -> List[str]:
+def render_role_guidance(ir: System2Graph, name: str, contract: str, content=None) -> List[str]:
     lines = [
         *_template_section(ir, "Human communication policy").splitlines(),
     ]
@@ -624,7 +616,7 @@ def render_inherited(
                 roles[name] = {"kind": "auxiliary", "role": raw["role"],
                                "delegation_policy": raw["delegation_policy"]}
                 contract = _auxiliary_contract(record, content)
-                bodies[name] = "\n".join(_render_role_guidance(ir, name, contract, content)).strip()
+                bodies[name] = "\n".join(render_role_guidance(ir, name, contract, content)).strip()
                 deferred.append({**effect, "scope": "auxiliary_agents.frontmatter",
                                  "reason": "No native registration, tools, model or hooks."})
 
