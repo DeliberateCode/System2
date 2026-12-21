@@ -20,7 +20,9 @@ Its purpose is to answer whether declared requirements, design, task plan, and a
 - **Nonblocking observations** (such as harmless `A12` redundancy or intentional stacking) do not block, whereas repeated non-idempotent actions in execute-all semantics that violate a declared invariant are reported as witnessed defects.
 - **Incomplete or truncated audits** (critical missing inputs, truncated output, or skipped required passes) never return clean `status: success`.
 
-Corrections route back to the artifact owner—`spec-coordinator` (`spec/context.md`), `requirements-engineer` (`spec/requirements.md`), `design-architect` (`spec/design.md`, `spec/interfaces.json`, `spec/module-boundaries.json`), `task-planner` (`spec/tasks.md`), `executor` (only for code violating an already resolved contract), `test-engineer`, or the existing governance/security/MCP owner. Preimplementation draft contradictions use ordinary artifact revision rather than `spec/regression-ledger.md`, and share the 3-cycle repair cap per blocked scope while independent authorized work continues.
+Route audit findings and direct user corrections to the owner of the first mistake, draft or approved: `spec-coordinator` (`spec/context.md`), `requirements-engineer` (`spec/requirements.md`), `design-architect` (`spec/design.md` and affected `spec/interfaces.json` and `spec/module-boundaries.json`), `task-planner` (`spec/tasks.md`), `executor` (only for code violating a correct approved contract), `test-engineer` (incorrect tests), or the existing governance/security/MCP owner. Correct reply-only errors in the answer. For terminology alone, align just the glossary and affected references.
+
+A correction alone does not trigger an audit. Owners refresh affected dependents in order, even if marked complete. Preimplementation corrections use ordinary revision, not corrective mode or `spec/regression-ledger.md`. The 3-cycle audit repair cap applies per unresolved issue/artifact set while independent authorized work continues.
 
 ## Evidence limits and delivery
 

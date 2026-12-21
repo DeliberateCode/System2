@@ -81,7 +81,8 @@ _ORCHESTRATOR_EXCERPTS = (
     "Append completion summary to `spec/post-execution-log.md`",
     "write approved entries to `.claude/slop-catalog.md`",
     "Scope every blocker strictly to the action and dependent tasks it actually blocks.",
-    "delegate bounded fixes to executor with blocker context under the existing mandate",
+    "delegate bounded fixes with blocker context to the owner per **Specification Audit** under the existing mandate",
+    "executor only for implementation defects",
     "Override and proceed to next agent",
     "Abort or defer the blocked work",
     "A completion summary is not an approval request.",
@@ -96,7 +97,11 @@ _ORCHESTRATOR_EXCERPTS = (
     "in corrective mode to produce a bounded corrective requirement packet",
     "**Amendment**: corrective requirements refine existing design decisions",
     "**Invalidation**: corrective requirements contradict or obsolete existing design decisions",
-    "refresh `spec/design.md` and `spec/tasks.md`",
+    "without invalidating them → have `requirements-engineer` update affected sections of `spec/requirements.md`",
+    "alter data contracts → have `design-architect` refresh `spec/design.md` and affected "
+    "`spec/interfaces.json` and `spec/module-boundaries.json`",
+    "In either case, dispatch `task-planner` to revise `spec/tasks.md` only if "
+    "tasks, dependencies, allocation, sequencing or verification requirements change.",
     "Re-enter executor only after the corrective packet is approved",
     "After **3** corrective cycles without convergence",
     "Do not reset the counter unless the user explicitly approves a scope change or the verification suite passes cleanly",
@@ -314,6 +319,28 @@ class CanonicalRoleContractTest(unittest.TestCase):
         )
 
     def test_orchestrators_render_complete_canonical_workflow(self):
+        def correction_passages(text):
+            principles = text.partition("\n## Operating principles\n")[2].partition("\n## ")[0]
+            audit = text.partition("\n## Specification Audit\n")[2].partition("\n## ")[0]
+            return (principles.partition("\n### User corrections\n")[2].partition("\n### ")[0].strip(),
+                    audit.partition("\n- **Correction ownership**: ")[2].partition("\n- ")[0].strip())
+
+        rule, owners = correction_passages(self.graph.base_template.text)
+        self.assertEqual([], _missing(rule, (
+            "**Specification Audit** map", "earliest mistaken commitment", "triggers no audit",
+            "Only material changes to approved decisions or scope require renewed approval",
+        )))
+        self.assertEqual([], _missing(owners, (
+            "audit findings and direct user corrections", "Explanation only → the orchestrator",
+            "glossary → system2:spec-coordinator (`spec/context.md`)",
+            "acceptance criteria → system2:requirements-engineer (`spec/requirements.md`)",
+            "module boundaries → system2:design-architect (`spec/design.md` and affected "
+            "`spec/interfaces.json` and `spec/module-boundaries.json`)",
+            "verification plan → system2:task-planner (`spec/tasks.md`)",
+            "approved contract → system2:executor", "Incorrect tests → system2:test-engineer",
+            "MCP contracts → their existing owners",
+        )))
+
         artifacts = {
             "codex": _read(
                 self.projects["codex"],
@@ -326,6 +353,11 @@ class CanonicalRoleContractTest(unittest.TestCase):
         for target, artifact in artifacts.items():
             with self.subTest(target=target):
                 self.assertEqual([], _missing(artifact, _ORCHESTRATOR_EXCERPTS))
+                prefix = "$system2:" if target == "codex" else ""
+                expected_owners = owners
+                for role in self.graph.delegation_contract.preferred_order:
+                    expected_owners = expected_owners.replace(f"system2:{role}", f"`{prefix}system2-role-{role}`")
+                self.assertEqual((rule, expected_owners), correction_passages(artifact))
                 self.assertIn("Keep gate decisions and user communication in the parent session", artifact)
                 self.assertIn("before dispatching the next dependent role", artifact)
                 self.assertNotIn("Wait for user approval or override", artifact)

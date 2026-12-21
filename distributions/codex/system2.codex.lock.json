@@ -1,6 +1,6 @@
 {
   "backend": "codex",
-  "codex_plugin_version": "1.5.0",
+  "codex_plugin_version": "1.5.1",
   "enforcement": "host-managed",
   "subagent_isolation": "separate-thread-context",
   "delegation_mode": "native-subagents",
@@ -48,7 +48,7 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "6156d09c94cbfbb2c02a199290738c30ee9037cf563b7c125b59de919da160eb"
+        "sha256": "7316d68abe253c1880c25d2a65cf4c658af05ac3ec1a3b40a81ac1b34ef888c1"
       },
       {
         "path": "skills/system2/agents/openai.yaml",
@@ -56,7 +56,7 @@
       },
       {
         "path": ".codex-plugin/plugin.json",
-        "sha256": "a6326acf1c005e1c5441a4e2ed086b3715307ae93c31172fc22c929709d55464"
+        "sha256": "73c769075dbb3b14e60e3de4dbf6e846d47c3c748c643232b18f11f5dc0a33b1"
       },
       {
         "path": "skills/system2-doctor/SKILL.md",

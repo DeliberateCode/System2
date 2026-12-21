@@ -7,6 +7,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-21
+
+### Changed
+
+- System2 now routes corrections to the specialist responsible for the earliest affected part of the specification, whether drafted or approved.
+- Valid approvals stand, and independent authorized work continues while affected work pauses. A correction alone does not approve changes or authorize execution.
+
 ## [1.5.0] - 2026-12-20
 
 ### Added
