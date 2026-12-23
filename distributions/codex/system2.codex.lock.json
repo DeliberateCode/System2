@@ -124,7 +124,7 @@
       },
       {
         "path": "skills/system2-role-executor/SKILL.md",
-        "sha256": "0ad89cb4a79de8957fbc6c54ccc322b02cb560e09ac4338e333459e2a4fda835"
+        "sha256": "f9224b4e911e89633fe07fabe3f457580da3b7c5ad13cc88a36f4f2b3131cc49"
       },
       {
         "path": "skills/system2-role-executor/agents/openai.yaml",

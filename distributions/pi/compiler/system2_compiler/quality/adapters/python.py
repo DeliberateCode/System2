@@ -1,9 +1,12 @@
 """Python quality adapter: discovers native Python tooling without forcing replacements."""
 from __future__ import annotations
 
+import ast
+import io
 import os
 import re
 import sys
+import tokenize
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..models import CheckDefinition, ToolIdentity
@@ -73,6 +76,95 @@ def _parse_pyproject_sections(pyproject_path: str) -> Dict[str, Any]:
     return {"tool": tool_map}
 
 
+def _tokenized_initializer_has_unittest_tests(text: str) -> bool:
+    try:
+        source = tokenize.untokenize(
+            (
+                token.type,
+                "" if token.type in (tokenize.STRING, tokenize.COMMENT) else token.string,
+            )
+            for token in tokenize.generate_tokens(io.StringIO(text).readline)
+        )
+    except (IndentationError, tokenize.TokenError):
+        return False
+
+    if re.search(r"(?m)^def\s+load_tests\s*\(", source):
+        return True
+
+    unittest_names = {"unittest"}
+    for match in re.finditer(
+        r"(?m)^import\s+unittest(?:\s+as\s+(?P<alias>[A-Za-z_]\w*))?", source
+    ):
+        unittest_names.add(match.group("alias") or "unittest")
+
+    testcase_names = set()
+    for match in re.finditer(
+        r"(?m)^from\s+unittest(?:\.case)?\s+import\s+(?P<names>[^\n]+)", source
+    ):
+        for item in match.group("names").strip("() ").split(","):
+            parts = item.strip().split()
+            if parts and parts[0] in ("TestCase", "*"):
+                testcase_names.add(
+                    parts[2] if len(parts) == 3 and parts[1] == "as" else "TestCase"
+                )
+
+    for match in re.finditer(
+        r"(?ms)^class\s+[A-Za-z_]\w*(?:\s*\[[^\n]*\])?\s*\((?P<bases>.*?)\)\s*:",
+        source,
+    ):
+        bases = match.group("bases")
+        if any(
+            re.search(rf"\b{re.escape(name)}\s*\.\s*TestCase\b", bases)
+            for name in unittest_names
+        ):
+            return True
+        if any(
+            re.search(rf"\b{re.escape(name)}\b", bases)
+            for name in testcase_names
+        ):
+            return True
+    return False
+
+
+def _initializer_has_unittest_tests(path: str) -> bool:
+    text = _read_text_safe(path)
+    if not text.strip():
+        return False
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return _tokenized_initializer_has_unittest_tests(text)
+
+    unittest_names = {"unittest"}
+    testcase_names = set()
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == "load_tests":
+            return True
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "unittest":
+                    unittest_names.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module in ("unittest", "unittest.case"):
+            for alias in node.names:
+                if alias.name in ("TestCase", "*"):
+                    testcase_names.add(alias.asname or "TestCase")
+
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        for base in node.bases:
+            if isinstance(base, ast.Name) and base.id in testcase_names:
+                return True
+            if (
+                isinstance(base, ast.Attribute)
+                and base.attr == "TestCase"
+                and isinstance(base.value, ast.Name)
+                and base.value.id in unittest_names
+            ):
+                return True
+    return False
+
+
 def _find_python_files(root: str, limit: int = 200) -> Tuple[List[str], List[str]]:
     """Return ``(source_files, test_files)`` relative to *root*."""
     sources: List[str] = []
@@ -87,12 +179,15 @@ def _find_python_files(root: str, limit: int = 200) -> Tuple[List[str], List[str
                 continue
             rel = os.path.relpath(os.path.join(dirpath, fn), root).replace(os.sep, "/")
             parts = rel.split("/")
+            in_test_dir = any(p in ("tests", "test") for p in parts[:-1])
             is_test = (
                 fn.startswith("test_")
                 or fn.endswith("_test.py")
+                or (fn != "__init__.py" and in_test_dir)
                 or (
-                    fn != "__init__.py"
-                    and any(p in ("tests", "test") for p in parts[:-1])
+                    fn == "__init__.py"
+                    and in_test_dir
+                    and _initializer_has_unittest_tests(os.path.join(dirpath, fn))
                 )
             )
             if is_test:
@@ -130,6 +225,8 @@ def _detect_package_manager(unit_root: str, project_root: str) -> str:
 
 def _detect_unittest_usage(unit_root: str, test_files: Sequence[str]) -> bool:
     for rel in test_files[:10]:
+        if os.path.basename(rel) == "__init__.py":
+            return True
         content = _read_text_safe(os.path.join(unit_root, rel))
         if "import unittest" in content or "from unittest" in content:
             return True

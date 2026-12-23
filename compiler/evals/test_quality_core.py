@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from evals import oracle
 from system2_compiler.quality import (
@@ -321,6 +322,21 @@ class ExecutionFailuresTest(unittest.TestCase):
                 self.assertEqual(report["results"][0]["reason"], "unittest ran 0 tests")
                 self.assertEqual(report["overall_status"], "incomplete")
                 self.assertEqual(exit_code_for_report(report), 2)
+
+        misleading_stdout = self._run_custom_policy([
+            self._required_test_check(
+                [
+                    sys.executable,
+                    "-c",
+                    "import sys; print('Ran 0 tests in 0.001s'); "
+                    "sys.stderr.write('Ran 1 test in 0.000s\\n\\nOK\\n')",
+                ],
+                parser="unittest",
+            )
+        ])
+        self.assertEqual(misleading_stdout["results"][0]["status"], "passed")
+        self.assertEqual(misleading_stdout["overall_status"], "passed")
+        self.assertEqual(exit_code_for_report(misleading_stdout), 0)
 
         error_cases = (
             (
@@ -796,23 +812,77 @@ class MutationAndAdapterExtensibilityTest(unittest.TestCase):
     def test_python_adapter_ignores_package_marker_as_suite_but_preserves_test_evidence(self) -> None:
         with tempfile.TemporaryDirectory(prefix="s2-python-suite-evidence-") as tmp:
             root = Path(tmp)
-            _write(root / "tests" / "__init__.py", "")
+            initializer = root / "tests" / "__init__.py"
 
-            marker_only = load_quality_policy(str(root))
-            python_workspace = next(
-                workspace for workspace in marker_only.workspaces
-                if workspace["language"] == "python"
-            )
-            self.assertEqual(python_workspace["metadata"]["source_file_count"], 1)
-            self.assertEqual(python_workspace["metadata"]["test_file_count"], 0)
-            self.assertFalse(
-                any(check.language == "python" and check.purpose == "test" for check in marker_only.checks)
-            )
-            self.assertTrue(any(
-                item["capability"] == "python:test" and item["status"] == "not_applicable"
-                for item in marker_only.skipped_capabilities
-            ))
+            for label, content in (
+                ("empty", ""),
+                ("package_only", '"""Test package."""\n__all__ = []\n'),
+            ):
+                with self.subTest(initializer=label):
+                    _write(initializer, content)
+                    marker_only = load_quality_policy(str(root))
+                    python_workspace = next(
+                        workspace for workspace in marker_only.workspaces
+                        if workspace["language"] == "python"
+                    )
+                    self.assertEqual(python_workspace["metadata"]["source_file_count"], 1)
+                    self.assertEqual(python_workspace["metadata"]["test_file_count"], 0)
+                    self.assertFalse(any(
+                        check.language == "python" and check.purpose == "test"
+                        for check in marker_only.checks
+                    ))
+                    self.assertTrue(any(
+                        item["capability"] == "python:test" and item["status"] == "not_applicable"
+                        for item in marker_only.skipped_capabilities
+                    ))
 
+            for label, content in (
+                (
+                    "test_case",
+                    "import unittest\n\nclass PackageCase(unittest.TestCase):\n"
+                    "    def test_package(self):\n        pass\n",
+                ),
+                (
+                    "load_tests",
+                    "def load_tests(loader, tests, pattern):\n    return tests\n",
+                ),
+            ):
+                with self.subTest(initializer=label):
+                    _write(initializer, content)
+                    test_bearing = load_quality_policy(str(root))
+                    python_workspace = next(
+                        workspace for workspace in test_bearing.workspaces
+                        if workspace["language"] == "python"
+                    )
+                    self.assertEqual(python_workspace["metadata"]["test_file_count"], 1)
+                    unittest_check = next(
+                        check for check in test_bearing.checks if check.id == "python:unittest"
+                    )
+                    self.assertEqual(unittest_check.parser, "unittest")
+
+            newer_syntax = "match 1:\n    case 1:\n        pass\n\n"
+            for label, content in (
+                (
+                    "fallback_test_case",
+                    newer_syntax + "import unittest as ut\n\nclass PackageCase[T](ut.TestCase):\n    pass\n",
+                ),
+                (
+                    "fallback_load_tests",
+                    newer_syntax + "def load_tests(loader, tests, pattern):\n    return tests\n",
+                ),
+            ):
+                with self.subTest(initializer=label), mock.patch(
+                    "system2_compiler.quality.adapters.python.ast.parse",
+                    side_effect=SyntaxError,
+                ):
+                    _write(initializer, content)
+                    fallback = load_quality_policy(str(root))
+                    unittest_check = next(
+                        check for check in fallback.checks if check.id == "python:unittest"
+                    )
+                    self.assertEqual(unittest_check.parser, "unittest")
+
+            _write(initializer, '"""Test package."""\n')
             _write(root / "tests" / "helpers.py", "import unittest\n")
             nonstandard_test = load_quality_policy(str(root))
             unittest_check = next(check for check in nonstandard_test.checks if check.id == "python:unittest")

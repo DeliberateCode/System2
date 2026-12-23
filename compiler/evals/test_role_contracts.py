@@ -30,6 +30,7 @@ _ROLE_EXCERPTS = {
     ),
     "executor": (
         "## Implementation and Verification Loop",
+        "Review the relevant parts of `spec/tasks.md` and any applicable existing design artifacts.",
         "bias toward small, reviewable changes and strong tests",
         "corrective requirement packet",
         "system2 quality check --tier fast",

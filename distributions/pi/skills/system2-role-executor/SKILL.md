@@ -89,7 +89,7 @@ Assumptions-first protocol:
 
 For each assigned task or coherent batch, follow this sequence proportionally to the change:
 
-1. **Read**: Review the relevant parts of spec/tasks.md and spec/design.md for the task.
+1. **Read**: Review the relevant parts of `spec/tasks.md` and any applicable existing design artifacts.
 2. **Locate**: Find the exact files/entry points in the repo (use search/read, do not guess).
 3. **Red (when warranted)**: When the task introduces a meaningful behavioral change or fixes a regression lacking adequate coverage, write or identify a test that validates the intended behavior and run it to confirm it fails for the right reason. Other tasks (such as changes already covered by existing checks, config, or instruction updates) may use appropriate existing checks and direct inspection instead—zero new tests is valid when existing coverage suffices.
 4. **Green / Implement**: Write the minimal clear, maintainable implementation needed to satisfy the authorized task.

@@ -342,7 +342,11 @@ def _parse_unittest(
     if _UNITTEST_LOADER_FAILURE_RE.search(combined):
         return "errored", [], "unittest discovery failed while importing a test module"
 
-    summary = _UNITTEST_SUMMARY_RE.search(combined)
+    stderr_summaries = list(_UNITTEST_SUMMARY_RE.finditer(stderr))
+    stdout_summaries = list(_UNITTEST_SUMMARY_RE.finditer(stdout))
+    summary = stderr_summaries[-1] if stderr_summaries else (
+        stdout_summaries[-1] if stdout_summaries else None
+    )
     if summary is None:
         excerpt = next((line.strip() for line in combined.splitlines() if line.strip()), "")
         detail = f": {excerpt[:200]}" if excerpt else ""
