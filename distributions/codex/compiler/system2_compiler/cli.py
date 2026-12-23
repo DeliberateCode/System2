@@ -262,8 +262,33 @@ def _resolve_overlay_paths(
 
 def _do_compose(args, target: str, from_lock_verb: bool = False) -> int:
     """Run the compose→emit pipeline (shared by ``compile`` and ``from-lock``)."""
+    project = os.path.abspath(args.project)
+    if os.name != "nt" or args.dry_run or not (target == "claude-code" or args.workspace):
+        return _compose_project(args, target, project, from_lock_verb)
+
+    try:
+        original = manifest._checked_stat(project, directory=True)
+        root = os.path.realpath(project, strict=True)
+        with selection._project_guard(root) as fd:
+            def check_project():
+                held = os.fstat(fd)
+                if (not os.path.samestat(original, held)
+                        or not os.path.samestat(manifest._checked_stat(project, directory=True), held)
+                        or not os.path.samestat(manifest._checked_stat(root, directory=True), held)):
+                    raise ir_profiles.ProfileError("Project changed. Preview composition again.", 2)
+
+            check_project()
+            return _compose_project(args, target, root, from_lock_verb, check_project)
+    except ir_profiles.ProfileError as exc:
+        _emit_error(exc.message, args.format)
+        return exc.exit_code
+    except (OSError, ValueError, RuntimeError) as exc:
+        _emit_error(f"Cannot safely compose at {project}: {exc}", args.format)
+        return 3
+
+
+def _compose_project(args, target, project_path, from_lock_verb, check_project=None):
     base_path = os.path.abspath(args.base)
-    project_path = os.path.abspath(args.project)
     fmt = args.format
     profile = getattr(args, "profile", "") or None
     from_lock = from_lock_verb or getattr(args, "from_lock", False)
@@ -402,6 +427,8 @@ def _do_compose(args, target: str, from_lock_verb: bool = False) -> int:
             )
         return 4
 
+    if check_project is not None:
+        check_project()
     try:
         written = backend.emit(result.graph, project_path)
     except OSError as exc:
@@ -495,6 +522,10 @@ def _uninstall_report(
 def _consumer_uninstall(args, base, project, backend, options):
     def lock_revision():
         try:
+            if os.name == "nt":
+                root = manifest._identity(manifest._checked_stat(project, directory=True))
+                lock = selection._project_file(project, selection._PROJECT_FILES[backend.name][0])
+                return (root, lock) if lock is not None else None
             name = os.path.relpath(backend.lock_path(project), project).replace(os.sep, "/")
             return manifest._revision(os.lstat(validate_project_target(project, name)))
         except (OSError, ValueError):
@@ -504,6 +535,57 @@ def _consumer_uninstall(args, base, project, backend, options):
     preview = backend.uninstall(project, args.name, dry_run=True, **options)
     if preview.errors:
         return preview
+
+    def verify_claude():
+        try:
+            lock, agents, removed = selection._verify_claude_removal(base, project, args.name)
+        except selection._READ_ERRORS as exc:
+            raise selection._change_error("uninstall", exc, {}) from exc
+        remaining = [entry for entry in lock["overlays"] if entry["name"] != args.name]
+        if (preview.is_last_overlay != (not remaining)
+                or not args.dry_run and revision != lock_revision()):
+            raise selection._changed()
+        if remaining:
+            preview.artifacts_removed[:] = removed
+        return lock, agents, remaining
+
+    preview_only = args.dry_run or (preview.injection_warnings and not args.allow_injection)
+    review_required = (
+        "A default is configured. Preview uninstall with --review --dry-run "
+        "--format json, then use --apply-reviewed only after confirmation."
+    )
+    if os.name == "nt" and not args.dry_run:
+        if preview_only:
+            if backend.name == "claude-code":
+                verify_claude()
+            return preview
+
+        # Publish the checked inventory, never redispatch uninstall on a replacement lock.
+        plan = selection._plan("uninstall")
+        report = plan["report"]
+        try:
+            with ExitStack() as guards:
+                publish = selection._prepare_change(
+                    base, project, backend, "uninstall", {"name": args.name}, plan, guards,
+                )
+                if (revision is None or revision != lock_revision()
+                        or preview.removed != report["removed"]
+                        or [entry["name"] for entry in preview.remaining] != plan["proposed"]
+                        or preview.is_last_overlay != report["is_last_overlay"]
+                        or preview.injection_warnings != report["injection_warnings"]):
+                    raise selection._changed()
+                if report["is_last_overlay"] and report["default"] is not None:
+                    raise ir_profiles.ProfileError(review_required)
+                if backend.name == "claude-code":
+                    verify_claude()
+                publish()
+        except ir_profiles.ProfileError:
+            raise
+        except selection._READ_ERRORS as exc:
+            raise selection._change_error("uninstall", exc, report) from exc
+        preview.files_written[:] = plan["writes"]
+        return preview
+
     with ExitStack() as guards:
         if not args.dry_run:
             guards.enter_context(selection._project_guard(project))
@@ -512,10 +594,7 @@ def _consumer_uninstall(args, base, project, backend, options):
                 guards.enter_context(ir_profiles.user_state_guard(exclusive=False))
             if ir_profiles.read_default() is not None:
                 if not args.dry_run:
-                    raise ir_profiles.ProfileError(
-                        "A default is configured. Preview uninstall with --review --dry-run "
-                        "--format json, then use --apply-reviewed only after confirmation."
-                    )
+                    raise ir_profiles.ProfileError(review_required)
                 plan = selection.review_change(base, project, backend, "uninstall", {"name": args.name})
                 report = plan["report"]
                 if not plan["review_id"]:
@@ -524,20 +603,6 @@ def _consumer_uninstall(args, base, project, backend, options):
                     raise ir_profiles.ProfileError("Removal plan changed. Preview uninstall again.", 2)
                 preview.files_written.extend(plan["writes"])
 
-        def verify_claude():
-            try:
-                lock, agents, removed = selection._verify_claude_removal(base, project, args.name)
-            except selection._READ_ERRORS as exc:
-                raise selection._change_error("uninstall", exc, {}) from exc
-            remaining = [entry for entry in lock["overlays"] if entry["name"] != args.name]
-            if (preview.is_last_overlay != (not remaining)
-                    or not args.dry_run and revision != lock_revision()):
-                raise selection._changed()
-            if remaining:
-                preview.artifacts_removed[:] = removed
-            return lock, agents, remaining
-
-        preview_only = args.dry_run or (preview.injection_warnings and not args.allow_injection)
         if backend.name == "claude-code" and (preview_only or preview.is_last_overlay):
             verify_claude()
         if preview_only:
@@ -932,9 +997,9 @@ def _do_profile_mutation(args, op: str, name: str) -> int:
             paths=paths, adds=args.add or [], removes=args.remove or [],
             force=args.force, lock_name=lock_name,
         )
-    except ValueError as exc:
+    except (OSError, ValueError) as exc:
         _emit_error(str(exc), fmt)
-        return 1
+        return 3 if isinstance(exc, OSError) else 1
 
     if result["errors"]:
         exit_code = result.get("exit_code", 1)

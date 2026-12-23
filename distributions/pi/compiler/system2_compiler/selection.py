@@ -191,10 +191,17 @@ def _workspace_removal(project, backend, installed, lock, owned, role_pattern):
     return inventory
 
 
+def _expected_lock_path(project, target):
+    relative = _PROJECT_FILES[target][0]
+    if target == "claude-code":
+        return os.path.join(project, *relative.split("/"))
+    return os.path.join(project, relative)
+
+
 def _verify_project(base, project, backend, data, *, removing=None):
     target = backend.name
     lock_path, workflow = _PROJECT_FILES[target]
-    if (backend.lock_path(project) != os.path.join(project, lock_path)
+    if (backend.lock_path(project) != _expected_lock_path(project, target)
             or not os.path.samefile(backend._base_path, base)):
         raise ValueError(f"Expected the installed {target} verifier and {lock_path}")
     lock = manifest._json_object(data, lock_path)
@@ -593,6 +600,8 @@ def _preference_change(base, project, target, name, plan):
 
 def _change_marker(project, scope, expected):
     """Create without clobbering an intervening marker, or remove one verified revision."""
+    if os.name == "nt":
+        raise profiles.ProfileError("Safe suppression marker changes are unavailable on Windows.", 3)
     path, data = _marker(scope)
     name = Path(path).name
     parent = Path(project) / ".system2"
@@ -858,7 +867,7 @@ def _prepare_change(base, project, backend, operation, operands, plan, stack=Non
     root = str(Path(project).resolve(strict=True))
     identity = manifest._identity(os.stat(root))
     if (target not in _PROJECT_FILES or not os.path.isdir(root)
-            or backend.lock_path(root) != os.path.join(root, _PROJECT_FILES[target][0])):
+            or backend.lock_path(root) != _expected_lock_path(root, target)):
         raise ValueError("Expected a confirmed project and installed consumer target")
     user = operation in ("set-default", "clear-default")
     if not user:

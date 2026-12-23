@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import stat
 from dataclasses import dataclass
 from typing import List, Protocol, Tuple, runtime_checkable
 
@@ -77,11 +78,17 @@ def validate_project_target(project_path: str, relative_path: object) -> str:
     parts = rel.split("/")
     for index, part in enumerate(parts):
         candidate = os.path.join(current, part)
-        if os.path.islink(candidate):
-            raise ValueError(f"project artifact path contains a symlink: {rel}")
-        if not os.path.lexists(candidate):
+        try:
+            info = os.lstat(candidate)
+        except FileNotFoundError:
             break
-        if index < len(parts) - 1 and not os.path.isdir(candidate):
+        if stat.S_ISLNK(info.st_mode):
+            raise ValueError(f"project artifact path contains a symlink: {rel}")
+        if os.name == "nt" and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            tag = getattr(info, "st_reparse_tag", 0)
+            if not tag or tag & 0x20000000:  # Unknown tag or name surrogate.
+                raise ValueError(f"project artifact path contains an unsafe reparse point: {rel}")
+        if index < len(parts) - 1 and not stat.S_ISDIR(info.st_mode):
             raise ValueError(
                 f"project artifact parent is not a directory: "
                 f"{'/'.join(parts[:index + 1])}"

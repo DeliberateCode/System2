@@ -893,6 +893,14 @@ def _write_outputs(
     files_to_write: List[Tuple[str, str]] = []  # (path, content)
     binary_copies: List[Tuple[str, str]] = []  # (src, dst)
 
+    if os.name == "nt":
+        validate_project_target(project_path, ORCHESTRATOR_RELPATH.replace(os.sep, "/"))
+        validate_project_target(project_path, "spec/overlay-manifest.lock")
+        for _, name, _ in pending_content_copies:
+            validate_project_target(project_path, f".system2/overlays/{name}")
+        for agent in auxiliary_agents:
+            validate_project_target(project_path, f".claude/agents/{agent['name']}.md")
+
     # Passive composed orchestrator under .system2/claude-code/orchestrator.md
     orchestrator_path = os.path.join(project_path, ORCHESTRATOR_RELPATH)
     files_to_write.append((orchestrator_path, orchestrator_md))
@@ -1074,7 +1082,7 @@ def _write_outputs(
                 dir=dir_name, suffix=".tmp"
             )
             try:
-                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
                     fh.write(content)
                 # Apply the final mode because mkstemp creates files as 0600.
                 os.chmod(tmp_path, _default_file_mode(file_path))

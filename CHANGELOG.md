@@ -7,6 +7,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.3] - 2026-12-23
+
+### Fixed
+
+- On Windows, fresh project-local overlays now load and can be removed after review in Pi, Claude Code, and Codex.
+
 ## [1.5.2] - 2026-12-23
 
 ### Changed

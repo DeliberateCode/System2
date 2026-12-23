@@ -110,7 +110,7 @@ def _forbidden_pi_carrier_accesses(source: str, filename: str):
 def _iter_imports(source: str, filename: str):
     """Yield imports subject to the shared scanner's module policy."""
     tree = ast.parse(source, filename=filename)
-    # Only the compiler writer guard may lazily import fcntl, never hooks.
+    # Only the compiler writer guard may lazily import fcntl or msvcrt, never hooks.
     writer_guard = set()
     if filename == "system2_compiler/ir/profiles.py":
         for fn in tree.body:
@@ -119,7 +119,7 @@ def _iter_imports(source: str, filename: str):
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name == "fcntl" and node in writer_guard:
+                if alias.name in {"fcntl", "msvcrt"} and node in writer_guard:
                     continue
                 yield alias.name.split(".")[0], 0
         elif isinstance(node, ast.ImportFrom):
@@ -379,19 +379,19 @@ class NegativeControlTest(unittest.TestCase):
             ),
         )
 
-    def test_fcntl_is_limited_to_the_compiler_writer_guard(self):
-        guard = "def _directory_guard():\n    import fcntl, requests\n"
-        self.assertCountEqual(
-            ["fcntl", "fcntl", "requests"],
-            _external_imports(
-                "system2_compiler/ir/profiles.py",
-                "import fcntl\ndef user_state_guard():\n    import fcntl\n" + guard,
-            ),
-        )
-        self.assertCountEqual(
-            ["fcntl", "requests"], _external_imports("system2_compiler/ir/build.py", guard)
-        )
-        self.assertTrue(check_no_external_deps("hook.py", source="import fcntl"))
+    def test_platform_imports_are_limited_to_the_compiler_writer_guard(self):
+        for module in ("fcntl", "msvcrt"):
+            with self.subTest(module=module):
+                guard = f"def _directory_guard():\n    import {module}, requests\n"
+                other = f"import {module}\ndef user_state_guard():\n    import {module}\n"
+                self.assertCountEqual(
+                    [module, module, "requests"],
+                    _external_imports("system2_compiler/ir/profiles.py", other + guard),
+                )
+                self.assertCountEqual(
+                    [module, "requests"], _external_imports("system2_compiler/ir/build.py", guard)
+                )
+                self.assertTrue(check_no_external_deps("hook.py", source=f"import {module}"))
 
     def test_network_pattern_is_detected(self):
         import tempfile

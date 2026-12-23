@@ -64,6 +64,10 @@ def _identity(info):
 
 def _checked_stat(path, *, directory=False, user=False):
     info = os.lstat(path)
+    if os.name == "nt" and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        tag = getattr(info, "st_reparse_tag", 0)
+        if not tag or tag & 0x20000000:  # Unknown tag or name surrogate.
+            raise ValueError(f"Unsafe reparse point: {path}")
     if directory:
         valid = stat.S_ISDIR(info.st_mode)
     else:
@@ -96,18 +100,25 @@ def _read_regular(root: Path, relative: str, *, user=False, expected_root=None):
         raise ValueError(f"Source directory changed: {root}")
     before = _revision(_checked_stat(path, user=user))
 
-    def verify(fd):
-        if (_revision(os.fstat(fd)) != before
+    def verify(fd, opened=None):
+        info = os.fstat(fd)
+        revision = _revision(info)
+        # Windows path and descriptor ctimes may differ, but neither may change.
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or revision[:-1] != before[:-1]
+                or (os.name != "nt" and revision != before)
+                or (opened is not None and revision != opened)
                 or any(_identity(_checked_stat(p, directory=True, user=user)) != original
                        for p, original in parents.items())
                 or _revision(_checked_stat(path, user=user)) != before):
             raise ValueError(f"Input changed during read: {path}; inspect and retry.")
+        return revision
 
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     with os.fdopen(os.open(path, flags), "rb") as stream:
-        verify(stream.fileno())
+        opened = verify(stream.fileno())
         data = stream.read()
-        verify(stream.fileno())
+        verify(stream.fileno(), opened)
     return data, before
 
 
