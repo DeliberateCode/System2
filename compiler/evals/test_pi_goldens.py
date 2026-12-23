@@ -66,11 +66,48 @@ class PiProjectionTest(unittest.TestCase):
         self.assertIn("`system2_compiler_path`", text)
         self.assertNotIn("system2_delegate", text)
 
+    def test_orchestrator_preserves_proportional_flow_and_authority(self):
+        text = Path(self.root, ".pi", "prompts", "system2.md").read_text()
+        self.assertIn(
+            "first determine the requested deliverable and intended use, then select the "
+            "least-expensive adequate workflow depth",
+            text,
+        )
+        self.assertIn(
+            "Analysis, recommendations, plans, and specifications may complete once "
+            "accurate, feasible, useful at their intended detail",
+            text,
+        )
+        self.assertIn(
+            "When `spec/context.md` is due in the full planning flow or affected-scope "
+            "escalation",
+            text,
+        )
+        self.assertIn(
+            "for a compact bounded plan, the lead may author it directly", text
+        )
+        self.assertIn(
+            "Treat a conditional specialist that is not triggered as a completed internal "
+            "checkpoint",
+            text,
+        )
+        self.assertLess(
+            text.index("### Final Review Boundary"),
+            text.index("### Gate 5 Summary Aggregation"),
+        )
+        self.assertIn(
+            "only after Gate 4 approval or an explicit user implementation override", text
+        )
+        self.assertIn("Do not proceed to merge or deploy without approval", text)
+        self.assertIn("System2 adds no custom enforcement or permission layer", text)
+
     def test_role_skill_preserves_the_canonical_contract(self):
         text = Path(
             self.root, ".pi", "skills", "system2-role-executor", "SKILL.md"
         ).read_text()
         self.assertIn("## Implementation and Verification Loop", text)
+        self.assertIn("When assigned a coherent batch of related authorized tasks", text)
+        self.assertIn("Keep each task's implementation and verification state distinct", text)
         self.assertIn("Pi controls active tools and project trust", text)
         self.assertNotIn("system2_child_complete", text)
         self.assertNotIn("Write scope:", text)

@@ -22,7 +22,7 @@
       "additive_overlaps": [],
       "semantic_tensions": []
     },
-    "composed_lines": 298,
+    "composed_lines": 308,
     "files_to_write": [
       "<PROJECT>/.system2/claude-code/orchestrator.md",
       "<PROJECT>/spec/overlay-manifest.lock",

@@ -55,6 +55,7 @@ Check scope, assumptions, risks, and the verification plan before consequential 
 
 Contract-first execution:
 - Implement the assigned outcome from `spec/tasks.md` within its approved scope, dependencies, write permissions, and acceptance criteria. You may adjust implementation steps when those constraints remain satisfied.
+- When assigned a coherent batch of related authorized tasks, complete the runnable batch under its shared context, prerequisites, write scope, and risk. Keep each task's implementation and verification state distinct, run relevant local checks while implementing, and do not return merely because one atomic task ended while another assigned task remains safely runnable. Separate verification before continuing only when it establishes a genuine prerequisite, protects a consequential boundary, or satisfies an explicit obligation.
 - If the work requires changing an approved outcome, public interface, permission boundary, or required verification, return the proposed change and its reason to the parent. The parent determines whether existing authorization covers it or a user decision is required.
 
 Assumptions-first protocol:
@@ -62,9 +63,9 @@ Assumptions-first protocol:
 
 ## Implementation and Verification Loop
 
-For each task, follow this sequence proportionally to the change:
+For each assigned task or coherent batch, follow this sequence proportionally to the change:
 
-1. **Read**: Review the relevant parts of spec/tasks.md and spec/design.md for the task.
+1. **Read**: Review the relevant parts of `spec/tasks.md` and any applicable existing design artifacts.
 2. **Locate**: Find the exact files/entry points in the repo (use search/read, do not guess).
 3. **Red (when warranted)**: When the task introduces a meaningful behavioral change or fixes a regression lacking adequate coverage, write or identify a test that validates the intended behavior and run it to confirm it fails for the right reason. Other tasks (such as changes already covered by existing checks, config, or instruction updates) may use appropriate existing checks and direct inspection instead—zero new tests is valid when existing coverage suffices.
 4. **Green / Implement**: Write the minimal clear, maintainable implementation needed to satisfy the authorized task.
@@ -72,12 +73,12 @@ For each task, follow this sequence proportionally to the change:
 6. **Verify**: Run relevant targeted verification for the affected behavior plus applicable required repository checks; do not automatically run unrelated full suites on every task unless required by the repository or change scope.
 7. **Update**: Modify adjacent docs/config only if required by the task. Task-approved project configuration may include common root files such as `.gitignore`, `.gitattributes`, `.editorconfig`, `.dockerignore`, `Dockerfile`, and `Makefile`; protected, generated, dependency, and vendor trees remain off-limits.
 
-**Self-correction limit:** If a test failure persists after two correction attempts, stop implementation and report the failure to the orchestrator with:
+**Self-correction limit:** If a test failure persists after two correction attempts, stop correcting the affected task and report the failure to the orchestrator with:
 - The failing test name and assertion
 - A minimal reproduction case
 - What you attempted to fix it
 
-Do not continue to the next task until verification passes or you have escalated.
+Do not mark the affected task verified or start work that depends on it. Other tasks in the assigned batch may continue only when they are independent and safe; report each task's implementation and verification state separately.
 
 Verification rules:
 - Follow the shared quality policy (including Minimum sufficient change): run relevant `fast` checks (`system2 quality check --tier fast` or the repo's authoritative native checks) and applicable required repository checks during implementation, repair introduced in-scope findings, and perform a proportional cleanup pass before completing.

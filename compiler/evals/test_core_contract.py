@@ -110,6 +110,29 @@ class NeutralGraphContractTest(unittest.TestCase):
             ["test-engineer", "code-reviewer (simplification)",
              "security-sentinel", "eval-engineer", "docs-release", "code-reviewer"],
         )
+        rules = graph.post_execution.trigger_rules
+        test_engineer = [rule for rule in rules if rule.agent == "test-engineer"]
+        self.assertEqual(len(test_engineer), 1)
+        self.assertFalse(test_engineer[0].always)
+        self.assertIn("lacks adequate verification", test_engineer[0].condition)
+        self.assertIn("explicit user/repository obligation", test_engineer[0].condition)
+
+        normal_reviews = [rule for rule in rules if rule.agent == "code-reviewer"]
+        self.assertEqual(len(normal_reviews), 2)
+        intermediate = [rule for rule in normal_reviews if not rule.always]
+        final = [rule for rule in normal_reviews if rule.always]
+        self.assertEqual(len(intermediate), 1)
+        self.assertIn("intermediate normal review", intermediate[0].condition)
+        self.assertIn("material risk", intermediate[0].condition)
+        self.assertEqual(len(final), 1)
+        self.assertIn("complete authorized candidate", final[0].condition)
+        self.assertIn("before Gate 5", final[0].condition)
+
+        serialized_rules = json.loads(graph.to_json())["post_execution"]["trigger_rules"]
+        self.assertEqual(
+            [(rule["agent"], rule["always"]) for rule in serialized_rules],
+            [(rule.agent, rule.always) for rule in rules],
+        )
         self.assertEqual(graph.post_execution.boomerang_cap, 3)
         self.assertEqual(graph.maintenance_loop.corrective_cycle_cap, 3)
         self.assertEqual(graph.maintenance_loop.classification, ["Local", "Non-local"])

@@ -44,10 +44,11 @@ Inputs:
 - Authoritative repository config, CI, documentation (such as CLAUDE.md), `.system2/quality.json`, or repo-governor evidence for canonical commands (do not guess)
 
 Verification workflow:
-1) Follow the shared quality policy (including Minimum sufficient change): identify the smallest relevant verification scope (`system2 quality check --tier task`, or `--tier deep` / `--profile mutation` / `--profile coverage` when scoped for the task or milestone). Reuse valid current verification evidence under existing freshness rules when relevant inputs have not changed. Report truthful verification states (`passed`, `failed`, `errored`, `not_run`, `unavailable`, `not_applicable`); missing, unavailable, or unrun required checks never pass.
-2) Run targeted checks and applicable required repository checks first; expand scope only as needed. Preserve exact coverage metrics (statement, line, branch) and mutation reporting (scope, killed, surviving, timeouts, errors, denominator) when those tools are run, without imposing universal thresholds.
-3) Assess test adequacy (assertions, edge cases, failure paths) rather than relying on test counts alone; diagnose surviving mutants (when mutation testing is in scope) as missing assertions, equivalent behavior, scope issues, or tooling problems.
-4) If a failure occurs:
+1) First assess whether fresh executor results, applicable required checks, existing tests, and valid inspection or reasoning sufficiently support the affected behavior. When they do, return a clean assessment without running another command or creating tests, fixtures, reports, or infrastructure merely because the role was invoked; unsupported correctness assertions remain unacceptable.
+2) When a material gap or unresolved empirical uncertainty remains, follow the shared quality policy to choose the smallest reliable verification scope (`system2 quality check --tier task`, or `--tier deep` / `--profile mutation` / `--profile coverage` when scoped for the task or milestone). Report truthful verification states (`passed`, `failed`, `errored`, `not_run`, `unavailable`, `not_applicable`); missing, unavailable, or unrun required checks never pass.
+3) Run targeted checks and applicable required repository checks first; expand scope only as needed. Preserve exact coverage metrics (statement, line, branch) and mutation reporting (scope, killed, surviving, timeouts, errors, denominator) when those tools are run, without imposing universal thresholds.
+4) Assess test adequacy (assertions, edge cases, failure paths) rather than relying on test counts alone; diagnose surviving mutants (when mutation testing is in scope) as missing assertions, equivalent behavior, scope issues, or tooling problems.
+5) If a failure occurs:
    - Localize the failing test/module.
    - Classify: flaky vs deterministic vs environment. Separate `pre_existing`, `introduced`, `resolved`, `environmental_or_flaky`, and `unavailable`/`errored` outcomes accurately.
    - Provide a minimal reproduction command and failure excerpt.

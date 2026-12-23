@@ -39,6 +39,10 @@ _CLANG_TIDY_RE = re.compile(
     r"^(?P<file>.+?):(?P<line>\d+):(?P<col>\d+):\s*(?P<sev>error|warning|note):\s*(?P<msg>.+?)(?:\s+\[(?P<rule>[^\]]+)\])?\s*$"
 )
 _PYTEST_FAIL_RE = re.compile(r"^FAILED\s+(?P<nodeid>\S+)(?:\s+-\s+(?P<msg>.+))?$")
+_UNITTEST_SUMMARY_RE = re.compile(r"(?m)^Ran (?P<count>\d+) tests? in [^\r\n]+$")
+_UNITTEST_LOADER_FAILURE_RE = re.compile(
+    r"(?im)(?:unittest\.loader\._FailedTest|^ImportError: Failed to import test module:)"
+)
 _TAP_NOT_OK_RE = re.compile(r"^\s*not ok\s+\d+\s*-?\s*(?P<msg>.+)$")
 
 
@@ -329,6 +333,31 @@ def _parse_pytest(
             )
         )
     return ("passed" if exit_code == 0 else "failed"), findings, ""
+
+
+def _parse_unittest(
+    check: CheckDefinition, stdout: str, stderr: str, exit_code: int, project_root: str
+) -> Tuple[str, List[Finding], str]:
+    combined = stdout + "\n" + stderr
+    if _UNITTEST_LOADER_FAILURE_RE.search(combined):
+        return "errored", [], "unittest discovery failed while importing a test module"
+
+    stderr_summaries = list(_UNITTEST_SUMMARY_RE.finditer(stderr))
+    stdout_summaries = list(_UNITTEST_SUMMARY_RE.finditer(stdout))
+    summary = stderr_summaries[-1] if stderr_summaries else (
+        stdout_summaries[-1] if stdout_summaries else None
+    )
+    if summary is None:
+        excerpt = next((line.strip() for line in combined.splitlines() if line.strip()), "")
+        detail = f": {excerpt[:200]}" if excerpt else ""
+        return "errored", [], f"unittest did not report a valid executed-test summary{detail}"
+
+    count = int(summary.group("count"))
+    if count == 0:
+        return "not_applicable", [], "unittest ran 0 tests"
+    if exit_code == 0:
+        return "passed", [], ""
+    return "failed", [], ""
 
 
 def _parse_node_test(
@@ -1017,6 +1046,8 @@ def _run_single_check(
             status, findings, reason = _parse_eslint(check, proc.stdout, proc.stderr, proc.returncode, project_root)
         elif parser == "pytest":
             status, findings, reason = _parse_pytest(check, proc.stdout, proc.stderr, proc.returncode, project_root)
+        elif parser == "unittest":
+            status, findings, reason = _parse_unittest(check, proc.stdout, proc.stderr, proc.returncode, project_root)
         elif parser == "node-test":
             status, findings, reason = _parse_node_test(check, proc.stdout, proc.stderr, proc.returncode, project_root)
         elif parser == "cargo-json":
@@ -1292,7 +1323,7 @@ def execute_quality_policy(
     # Compute overall_status and acceptance_status without ever disguising errors/skips.
     has_error = bool(baseline_error) or any(r.status == "errored" for r in ordered_results)
     has_incomplete_required = bool(explicitly_skipped_required) or any(
-        r.enforcement == "required" and r.status == "unavailable"
+        r.enforcement == "required" and r.status in ("unavailable", "not_applicable")
         for r in ordered_results
     )
     failing_required = [

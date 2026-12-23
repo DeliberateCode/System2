@@ -1,9 +1,11 @@
 """Python quality adapter: discovers native Python tooling without forcing replacements."""
 from __future__ import annotations
 
+import io
 import os
 import re
 import sys
+import tokenize
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..models import CheckDefinition, ToolIdentity
@@ -73,6 +75,35 @@ def _parse_pyproject_sections(pyproject_path: str) -> Dict[str, Any]:
     return {"tool": tool_map}
 
 
+def _initializer_has_unittest_tests(path: str) -> bool:
+    text = _read_text_safe(path)
+    if not text.strip():
+        return False
+    try:
+        source = tokenize.untokenize(
+            (
+                token.type,
+                "" if token.type in (tokenize.STRING, tokenize.COMMENT) else token.string,
+            )
+            for token in tokenize.generate_tokens(io.StringIO(text).readline)
+        )
+    except (IndentationError, tokenize.TokenError):
+        return False
+
+    if re.search(r"(?m)^def\s+load_tests\s*\(", source):
+        return True
+    for match in re.finditer(
+        r"(?ms)^class\s+[A-Za-z_]\w*(?:\s*\[.*?\])?\s*\((?P<bases>.*?)\)\s*:",
+        source,
+    ):
+        if re.search(
+            r"(?:\.\s*)?\b(?:IsolatedAsyncioTestCase|TestCase)\b",
+            match.group("bases"),
+        ):
+            return True
+    return False
+
+
 def _find_python_files(root: str, limit: int = 200) -> Tuple[List[str], List[str]]:
     """Return ``(source_files, test_files)`` relative to *root*."""
     sources: List[str] = []
@@ -87,10 +118,16 @@ def _find_python_files(root: str, limit: int = 200) -> Tuple[List[str], List[str
                 continue
             rel = os.path.relpath(os.path.join(dirpath, fn), root).replace(os.sep, "/")
             parts = rel.split("/")
+            in_test_dir = any(p in ("tests", "test") for p in parts[:-1])
             is_test = (
                 fn.startswith("test_")
                 or fn.endswith("_test.py")
-                or any(p in ("tests", "test") for p in parts[:-1])
+                or (fn != "__init__.py" and in_test_dir)
+                or (
+                    fn == "__init__.py"
+                    and in_test_dir
+                    and _initializer_has_unittest_tests(os.path.join(dirpath, fn))
+                )
             )
             if is_test:
                 tests.append(rel)
@@ -127,6 +164,8 @@ def _detect_package_manager(unit_root: str, project_root: str) -> str:
 
 def _detect_unittest_usage(unit_root: str, test_files: Sequence[str]) -> bool:
     for rel in test_files[:10]:
+        if os.path.basename(rel) == "__init__.py":
+            return True
         content = _read_text_safe(os.path.join(unit_root, rel))
         if "import unittest" in content or "from unittest" in content:
             return True
@@ -401,7 +440,7 @@ class PythonAdapter(LanguageAdapter):
                         tool=ToolIdentity(name="unittest", version_command=[python_bin, "--version"], executable=python_bin),
                         enforcement="required",
                         tier="task",
-                        parser="generic",
+                        parser="unittest",
                     )
                 )
         else:

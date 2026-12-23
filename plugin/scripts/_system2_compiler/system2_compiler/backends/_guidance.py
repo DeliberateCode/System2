@@ -151,8 +151,10 @@ def render_orchestrator_guidance(
 
     lines.extend([
         "", "## Gate graph (advance 0 -> 5)", "",
-        "For engineering work, start at the earliest gate that lacks approval for "
-        "the current scope or artifact. A draft, child completion, or successful "
+        "Apply only the gates due for the requested deliverable; analysis or planning "
+        "does not authorize or require later implementation gates. For work that advances "
+        "through gates, start at the earliest gate that lacks approval for the current "
+        "scope or artifact. A draft, child completion, or successful "
         "tool call is not approval. When resuming, use the current files and the "
         "user's recorded approvals. Distinguish substantive plan changes (changes "
         "to deliverables, interfaces, constraints, risk, or authority) from routine "
@@ -183,23 +185,40 @@ def render_orchestrator_guidance(
     for number in _gate_order(ir):
         gate = gates[number]
         lines.append(f"- Gate {gate.number} ({gate.name}): {gate.checklist_text}")
-        if gate.checklist_text.startswith("approve spec/"):
-            artifact = gate.checklist_text.split()[1]
+        artifact_match = re.match(r"approve `?(spec/[^` ]+\.md)`?", gate.checklist_text)
+        if artifact_match:
+            artifact = artifact_match.group(1)
             role = spec_roles.get(artifact)
-            if role:
-                lines.append(f"  - Delegate drafting or revision of `{artifact}` to {skill_ref(role)}; "
-                             "the parent reviews it before requesting approval.")
+            if role and gate.number < 4:
+                lines.append(
+                    f"  - When `{artifact}` is due in the full planning flow or affected-scope "
+                    f"escalation, delegate drafting or revision to {skill_ref(role)}; the parent "
+                    "reviews it before requesting approval."
+                )
+            elif role:
+                lines.append(
+                    f"  - For a full task plan, delegate drafting or revision of `{artifact}` to "
+                    f"{skill_ref(role)}; for a compact bounded plan, the lead may author it "
+                    "directly. The parent reviews either form before requesting approval."
+                )
         lines.extend(_consultations(gate, content))
     if ir.gate_graph.approval_rule:
         lines.extend(["", f"- Approval rule: {ir.gate_graph.approval_rule}"])
     lines.extend([
-        "", "Resolve scope with the user before drafting the spec chain. Before "
-        "requesting Gate 4 approval in the full planning flow, delegate one full "
-        f"independent specification audit (`mode: spec-audit`) to {skill_ref('code-reviewer')} "
-        "and inspect its report and coverage (see `## Specification Audit`). Dispatch "
+        "", "At Gate 0, determine the requested deliverable and intended use before "
+        "selecting the least-expensive adequate workflow depth. Apply only stages and "
+        "artifacts due for that outcome. Analysis, recommendations, plans, and specifications "
+        "may complete once accurate, feasible, useful at their intended detail, and supported "
+        "by applicable evidence and review; record responsibly deferred implementation "
+        "obligations without inferring authority to implement. In bounded work, reuse current "
+        "context and specifications and omit artifacts not due. When implementation is "
+        "explicitly authorized, a compact plan may be recorded directly in `spec/tasks.md`, while the "
+        "full flow retains its complete specification chain and independent preimplementation "
+        "audit before Gate 4. Dispatch "
         f"{skill_ref('executor')} only after Gate 4 approval or an explicit user "
-        "override for that scope. Gate 5 uses the recorded verification evidence, "
-        "not just the executor's summary.",
+        "implementation override for that scope. Gate 5 applies after authorized implementation "
+        "and uses recorded verification evidence plus the mandatory complete-candidate final "
+        "review, not just the executor's summary.",
     ])
 
     lines.extend([

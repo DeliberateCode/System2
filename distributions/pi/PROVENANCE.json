@@ -1,6 +1,6 @@
 {
-  "source_sha256": "d41c51b70020a1087af915829c3f071042641da47f7ec35f9bbf88a6ea5038a1",
-  "artifact_sha256": "7aedfc522d635b7b53d9d4507e9df9a35b6438cb604fa51cfea36b9ca7d36770",
+  "source_sha256": "30d4137f45aa304795d7f7983103acbd8a5ab1604197536cee29bda55000b724",
+  "artifact_sha256": "290abe230317be8277be8743f5bcbf15e50171c2fb7eb72b779d5367347be944",
   "artifact_inventory": [
     "LICENSE",
     "README.md",
@@ -116,9 +116,9 @@
     "subagents/upstream/index.ts",
     "subagents/workflow.ts"
   ],
-  "generated_from": "System2@1d04e5a",
+  "generated_from": "System2@11455c0",
   "generator": "compiler/tools/regen_all.py",
-  "channel_version": "1.5.1",
+  "channel_version": "1.5.2",
   "compiler_version": "0.1.0",
-  "generated_at": "2026-12-21T23:36:36.169093+00:00"
+  "generated_at": "2026-12-23T16:43:46.672158+00:00"
 }
