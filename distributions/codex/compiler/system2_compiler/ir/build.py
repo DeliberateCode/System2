@@ -395,7 +395,11 @@ def _derive_post_execution(base_text: str) -> PostExecution:
         "code-reviewer",
     ]
     trigger_rules = [
-        TriggerRule(agent="test-engineer", condition="", always=True),
+        TriggerRule(
+            agent="test-engineer",
+            condition="meaningful affected behavior lacks adequate verification; evidence is insufficient, contradictory, or ambiguous; consequential edge cases, integration boundaries, runtime behavior, failure diagnosis, defect consequences, or an explicit user/repository obligation warrant independent assessment",
+            always=False,
+        ),
         TriggerRule(
             agent="code-reviewer (simplification)",
             condition="nontrivial hand-authored complexity warrants a proportional simplification pass (not generated diff size alone)",
@@ -416,7 +420,16 @@ def _derive_post_execution(base_text: str) -> PostExecution:
             condition="change affects user-facing behavior, documented contracts, or maintained docs (keyword/path matches are relevance cues)",
             always=False,
         ),
-        TriggerRule(agent="code-reviewer", condition="", always=True),
+        TriggerRule(
+            agent="code-reviewer",
+            condition="a consequential architectural decision, material risk, integration boundary, or explicit obligation warrants intermediate normal review before the final boundary",
+            always=False,
+        ),
+        TriggerRule(
+            agent="code-reviewer",
+            condition="after all authorized implementation is complete and applicable required checks are current, one fresh independent read-only normal review must cover the complete authorized candidate before Gate 5",
+            always=True,
+        ),
     ]
     blocker_policy = {
         "boomerang_cap": boomerang_cap,

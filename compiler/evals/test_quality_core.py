@@ -157,9 +157,11 @@ sys.exit(1)
 class ExecutionFailuresTest(unittest.TestCase):
     """Section 11.3: Missing tool, timeout, malformed JSON, signal interruption, skipped required check."""
 
-    def _run_custom_policy(self, checks, *, skip_checks=None):
+    def _run_custom_policy(self, checks, *, skip_checks=None, files=None, check_ids=None):
         with tempfile.TemporaryDirectory(prefix="s2-fail-") as tmp:
             root = Path(tmp)
+            for rel, content in (files or {}).items():
+                _write(root / rel, content)
             _write(
                 root / ".system2" / "quality.json",
                 json.dumps({
@@ -169,7 +171,27 @@ class ExecutionFailuresTest(unittest.TestCase):
                 }),
             )
             policy = load_quality_policy(str(root))
-            return execute_quality_policy(policy, mode="check", tier="fast", skip_checks=skip_checks)
+            return execute_quality_policy(
+                policy,
+                mode="check",
+                tier="fast",
+                skip_checks=skip_checks,
+                check_ids=check_ids,
+            )
+
+    @staticmethod
+    def _required_test_check(command, *, check_id="python:unittest", parser=None):
+        check = {
+            "id": check_id,
+            "purpose": "test",
+            "language": "python",
+            "command": command,
+            "enforcement": "required",
+            "tier": "fast",
+        }
+        if parser:
+            check["parser"] = parser
+        return check
 
     def test_missing_executable_is_unavailable_and_never_passes(self) -> None:
         report = self._run_custom_policy([
@@ -254,6 +276,104 @@ class ExecutionFailuresTest(unittest.TestCase):
         self.assertEqual(report["results"][0]["reason"], "explicitly_skipped")
         self.assertEqual(report["overall_status"], "incomplete")
         self.assertEqual(exit_code_for_report(report), 2)
+
+    def test_required_pytest_zero_tests_is_incomplete_but_filtered_required_is_not(self) -> None:
+        checks = [
+            self._required_test_check(
+                [sys.executable, "-c", "import sys; sys.exit(5)"],
+                check_id="python:pytest",
+                parser="pytest",
+            ),
+            self._required_test_check(
+                [sys.executable, "-c", "print('ok')"],
+                check_id="custom:pass",
+            ),
+        ]
+        zero_report = self._run_custom_policy(checks, check_ids=["python:pytest"])
+        zero_by_id = {r["check_id"]: r for r in zero_report["results"]}
+        self.assertEqual(zero_by_id["python:pytest"]["status"], "not_applicable")
+        self.assertEqual(zero_by_id["custom:pass"]["status"], "not_run")
+        self.assertEqual(zero_report["overall_status"], "incomplete")
+        self.assertEqual(zero_report["acceptance_status"], "incomplete")
+        self.assertEqual(exit_code_for_report(zero_report), 2)
+
+        filtered_report = self._run_custom_policy(checks, check_ids=["custom:pass"])
+        filtered_by_id = {r["check_id"]: r for r in filtered_report["results"]}
+        self.assertEqual(filtered_by_id["python:pytest"]["status"], "not_run")
+        self.assertEqual(filtered_report["overall_status"], "passed")
+        self.assertEqual(exit_code_for_report(filtered_report), 0)
+
+    def test_unittest_zero_runs_discovery_failure_and_unparseable_success(self) -> None:
+        empty_suite = (
+            "import sys, unittest; "
+            "unittest.TextTestRunner().run(unittest.TestSuite()); "
+            "sys.exit(EXIT_CODE)"
+        )
+        for exit_code in (0, 5):
+            with self.subTest(zero_exit=exit_code):
+                report = self._run_custom_policy([
+                    self._required_test_check(
+                        [sys.executable, "-c", empty_suite.replace("EXIT_CODE", str(exit_code))],
+                        parser="unittest",
+                    )
+                ])
+                self.assertEqual(report["results"][0]["status"], "not_applicable")
+                self.assertEqual(report["results"][0]["reason"], "unittest ran 0 tests")
+                self.assertEqual(report["overall_status"], "incomplete")
+                self.assertEqual(exit_code_for_report(report), 2)
+
+        error_cases = (
+            (
+                "discovery",
+                [sys.executable, "-m", "unittest", "discover", "-s", "missing", "-v"],
+                None,
+            ),
+            (
+                "import",
+                [sys.executable, "-m", "unittest", "discover", "-v"],
+                {
+                    "tests/__init__.py": "",
+                    "tests/test_bad_import.py": "import missing_system2_test_module\n",
+                },
+            ),
+            (
+                "unparseable_success",
+                [sys.executable, "-c", "print('unittest completed')"],
+                None,
+            ),
+        )
+        for label, command, files in error_cases:
+            with self.subTest(error_case=label):
+                report = self._run_custom_policy(
+                    [self._required_test_check(command, parser="unittest")],
+                    files=files,
+                )
+                self.assertEqual(report["results"][0]["status"], "errored")
+                self.assertEqual(report["overall_status"], "errored")
+                self.assertEqual(exit_code_for_report(report), 2)
+
+    def test_unittest_executed_failures_and_errors_are_failed(self) -> None:
+        for label, body in (
+            ("failure", "self.fail('boom')"),
+            ("error", "raise RuntimeError('boom')"),
+        ):
+            with self.subTest(outcome=label):
+                script = (
+                    "import unittest\n"
+                    "class Case(unittest.TestCase):\n"
+                    "    def test_case(self):\n"
+                    f"        {body}\n"
+                    "unittest.main()\n"
+                )
+                report = self._run_custom_policy([
+                    self._required_test_check(
+                        [sys.executable, "-c", script],
+                        parser="unittest",
+                    )
+                ])
+                self.assertEqual(report["results"][0]["status"], "failed")
+                self.assertEqual(report["overall_status"], "failed")
+                self.assertEqual(exit_code_for_report(report), 1)
 
 
 class FreshnessBaselineAndFixTest(unittest.TestCase):
@@ -672,6 +792,40 @@ class MutationAndAdapterExtensibilityTest(unittest.TestCase):
         self.assertIsNone(zero_summary.score)
         self.assertEqual(zero_summary.equivalent_or_excluded, 2)
         self.assertEqual(zero_summary.errors, 1)
+
+    def test_python_adapter_ignores_package_marker_as_suite_but_preserves_test_evidence(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="s2-python-suite-evidence-") as tmp:
+            root = Path(tmp)
+            _write(root / "tests" / "__init__.py", "")
+
+            marker_only = load_quality_policy(str(root))
+            python_workspace = next(
+                workspace for workspace in marker_only.workspaces
+                if workspace["language"] == "python"
+            )
+            self.assertEqual(python_workspace["metadata"]["source_file_count"], 1)
+            self.assertEqual(python_workspace["metadata"]["test_file_count"], 0)
+            self.assertFalse(
+                any(check.language == "python" and check.purpose == "test" for check in marker_only.checks)
+            )
+            self.assertTrue(any(
+                item["capability"] == "python:test" and item["status"] == "not_applicable"
+                for item in marker_only.skipped_capabilities
+            ))
+
+            _write(root / "tests" / "helpers.py", "import unittest\n")
+            nonstandard_test = load_quality_policy(str(root))
+            unittest_check = next(check for check in nonstandard_test.checks if check.id == "python:unittest")
+            self.assertEqual(unittest_check.parser, "unittest")
+
+        with tempfile.TemporaryDirectory(prefix="s2-python-pytest-config-") as tmp:
+            root = Path(tmp)
+            _write(root / "tests" / "__init__.py", "")
+            _write(root / "pytest.ini", "[pytest]\n")
+            configured = load_quality_policy(str(root))
+            pytest_check = next(check for check in configured.checks if check.id == "python:pytest")
+            self.assertEqual(pytest_check.parser, "pytest")
+            self.assertIn("pytest.ini", pytest_check.config_files)
 
     def test_python_adapter_preserves_black_formatter_when_ruff_lint_configured(self) -> None:
         with tempfile.TemporaryDirectory(prefix="s2-black-ruff-") as tmp:

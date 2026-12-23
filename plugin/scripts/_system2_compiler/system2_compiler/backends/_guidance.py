@@ -183,23 +183,37 @@ def render_orchestrator_guidance(
     for number in _gate_order(ir):
         gate = gates[number]
         lines.append(f"- Gate {gate.number} ({gate.name}): {gate.checklist_text}")
-        if gate.checklist_text.startswith("approve spec/"):
-            artifact = gate.checklist_text.split()[1]
+        artifact_match = re.match(r"approve `?(spec/[^` ]+\.md)`?", gate.checklist_text)
+        if artifact_match:
+            artifact = artifact_match.group(1)
             role = spec_roles.get(artifact)
-            if role:
-                lines.append(f"  - Delegate drafting or revision of `{artifact}` to {skill_ref(role)}; "
-                             "the parent reviews it before requesting approval.")
+            if role and gate.number < 4:
+                lines.append(
+                    f"  - When `{artifact}` is due in the full planning flow or affected-scope "
+                    f"escalation, delegate drafting or revision to {skill_ref(role)}; the parent "
+                    "reviews it before requesting approval."
+                )
+            elif role:
+                lines.append(
+                    f"  - For a full task plan, delegate drafting or revision of `{artifact}` to "
+                    f"{skill_ref(role)}; for a compact bounded plan, the lead may author it "
+                    "directly. The parent reviews either form before requesting approval."
+                )
         lines.extend(_consultations(gate, content))
     if ir.gate_graph.approval_rule:
         lines.extend(["", f"- Approval rule: {ir.gate_graph.approval_rule}"])
     lines.extend([
-        "", "Resolve scope with the user before drafting the spec chain. Before "
-        "requesting Gate 4 approval in the full planning flow, delegate one full "
-        f"independent specification audit (`mode: spec-audit`) to {skill_ref('code-reviewer')} "
-        "and inspect its report and coverage (see `## Specification Audit`). Dispatch "
+        "", "At Gate 0, select the least-expensive adequate planning depth before drafting "
+        "planning artifacts. In bounded planning, reuse current context and specifications; "
+        "the lead may record the compact plan directly in `spec/tasks.md` without invoking "
+        "planning specialists, and Gates 1-3 are not due for omitted artifacts. In the full "
+        "planning flow, delegate artifacts when due and, before requesting Gate 4 approval, "
+        "delegate one full independent specification audit (`mode: spec-audit`) to "
+        f"{skill_ref('code-reviewer')} and inspect its report and coverage (see "
+        "`## Specification Audit`). Dispatch "
         f"{skill_ref('executor')} only after Gate 4 approval or an explicit user "
-        "override for that scope. Gate 5 uses the recorded verification evidence, "
-        "not just the executor's summary.",
+        "override for that scope. Gate 5 uses the recorded verification evidence and the "
+        "mandatory complete-candidate final review, not just the executor's summary.",
     ])
 
     lines.extend([

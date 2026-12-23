@@ -90,7 +90,10 @@ def _find_python_files(root: str, limit: int = 200) -> Tuple[List[str], List[str
             is_test = (
                 fn.startswith("test_")
                 or fn.endswith("_test.py")
-                or any(p in ("tests", "test") for p in parts[:-1])
+                or (
+                    fn != "__init__.py"
+                    and any(p in ("tests", "test") for p in parts[:-1])
+                )
             )
             if is_test:
                 tests.append(rel)
@@ -401,7 +404,7 @@ class PythonAdapter(LanguageAdapter):
                         tool=ToolIdentity(name="unittest", version_command=[python_bin, "--version"], executable=python_bin),
                         enforcement="required",
                         tier="task",
-                        parser="generic",
+                        parser="unittest",
                     )
                 )
         else:

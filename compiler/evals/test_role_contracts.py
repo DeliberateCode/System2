@@ -23,12 +23,19 @@ _ROLE_EXCERPTS = {
     "task-planner": (
         "Task ID: TASK-001, TASK-002",
         "Traceability (REQ IDs -> TASK IDs)",
+        "atomicity does not require a separate executor assignment, verification cycle, or review",
+        "Identify coherent executor batches in the Task Graph Overview or Execution Notes",
+        "Declare `dependsOn` only when dependent implementation genuinely needs the upstream output",
+        "final-integration-only needs belong in Verification or Execution Notes, not `dependsOn`",
     ),
     "executor": (
         "## Implementation and Verification Loop",
         "bias toward small, reviewable changes and strong tests",
         "corrective requirement packet",
         "system2 quality check --tier fast",
+        "When assigned a coherent batch of related authorized tasks",
+        "Keep each task's implementation and verification state distinct",
+        "do not return merely because one atomic task ended",
         "Never hand-edit System2-generated `system2.pi.lock.json` or `system2.codex.lock.json` files "
         "at any depth, even with an approved task lease; use the existing compiler workflows to "
         "regenerate them when needed.",
@@ -38,6 +45,9 @@ _ROLE_EXCERPTS = {
         "under a separately authorized operation, even with an approved task lease.",
     ),
     "test-engineer": (
+        "First assess whether fresh executor results, applicable required checks, existing tests, "
+        "and valid inspection or reasoning sufficiently support the affected behavior.",
+        "return a clean assessment without running another command or creating tests",
         "Classify: flaky vs deterministic vs environment.",
         "Verification summary:",
     ),
@@ -50,6 +60,11 @@ _ROLE_EXCERPTS = {
         "Require human-in-the-loop gates for irreversible actions.",
     ),
     "code-reviewer": (
+        "a final-review assignment covers the complete authorized candidate and all current "
+        "implementation and verification evidence",
+        "An intermediate assignment is bounded to the stated consequential decision, material risk, "
+        "integration boundary, or explicit obligation and never substitutes for final review.",
+        "revisit affected findings and changed assumptions without restarting unrelated review",
         "Surface-area delta:",
         "Future-change probe:",
         "Specification audit mode (spec-audit):",
@@ -72,12 +87,14 @@ _ORCHESTRATOR_EXCERPTS = (
     "Completion of a child assignment, implementation batch, or review cycle is an internal checkpoint",
     "If executor status is not success, or if the child output was truncated, empty, or otherwise incomplete",
     "first recover it from the specialist or repository artifacts",
-    "test-engineer: Always trigger",
+    "test-engineer: Trigger when meaningful affected behavior lacks adequate verification",
     "security-sentinel: Trigger when the change actually affects a security boundary",
     "Routine verification and triggered reviews are quality checks required under the authorized implementation mandate",
-    "proceed directly to execute triggered agents sequentially",
+    "proceed directly to execute triggered intermediate agents sequentially",
     "test-engineer -> simplification (code-reviewer in simplification mode) -> "
     "security-sentinel -> eval-engineer -> docs-release -> code-reviewer",
+    "Treat a conditional specialist that is not triggered as a completed internal checkpoint",
+    "mandatory even when no intermediate test-engineer or reviewer was triggered",
     "Append completion summary to `spec/post-execution-log.md`",
     "write approved entries to `.claude/slop-catalog.md`",
     "Scope every blocker strictly to the action and dependent tasks it actually blocks.",
@@ -109,6 +126,9 @@ _ORCHESTRATOR_EXCERPTS = (
     "changed-file summary (files modified since last green run)",
     "## Shared Quality Policy",
     ".system2/quality.json",
+    "stop discretionary verification when acceptance criteria have sufficient support",
+    "record it as inspection/reasoning, never as an executed test",
+    "select checks from affected components, shared dependencies, applicable repository policy, and actual scope",
     "heuristic structural rules are advisory by default",
     "## Specification Audit",
     "before requesting Gate 4 approval",
@@ -353,6 +373,31 @@ class CanonicalRoleContractTest(unittest.TestCase):
         for target, artifact in artifacts.items():
             with self.subTest(target=target):
                 self.assertEqual([], _missing(artifact, _ORCHESTRATOR_EXCERPTS))
+                self.assertIn(
+                    "At Gate 0, the lead selects the least-expensive adequate planning depth "
+                    "from outcome clarity, consequences, reversibility, uncertainty, and "
+                    "applicable user or repository obligations—not diff size.",
+                    artifact,
+                )
+                self.assertIn(
+                    "Omit unnecessary standalone context, requirements, design, interface, "
+                    "module-boundary, or placeholder artifacts.",
+                    artifact,
+                )
+                self.assertIn(
+                    "For full planning, retain the context -> requirements -> design -> tasks "
+                    "chain, role ownership, approvals, and the independent preimplementation "
+                    "specification audit.",
+                    artifact,
+                )
+                self.assertNotIn("test-engineer: Always trigger", artifact)
+                self.assertLess(
+                    artifact.index("### Final Review Boundary"),
+                    artifact.index("### Gate 5 Summary Aggregation"),
+                )
+                self.assertIn(
+                    "Do not proceed to merge or deploy without approval", artifact
+                )
                 prefix = "$system2:" if target == "codex" else ""
                 expected_owners = owners
                 for role in self.graph.delegation_contract.preferred_order:
@@ -391,14 +436,27 @@ class CanonicalRoleContractTest(unittest.TestCase):
                     (1, "context", "spec-coordinator"),
                     (2, "requirements", "requirements-engineer"),
                     (3, "design", "design-architect"),
-                    (4, "tasks", "task-planner"),
                 ):
                     path = f"spec/{spec}.md"
                     self.assertIn(
-                        f"- Gate {gate} ({spec}): approve {path}\n"
-                        f"  - Delegate drafting or revision of `{path}` to `{role_ref}{role}`; "
-                        "the parent reviews it before requesting approval.", artifact,
+                        f"- Gate {gate} ({spec}): approve {path} when that artifact is due\n"
+                        f"  - When `{path}` is due in the full planning flow or affected-scope "
+                        f"escalation, delegate drafting or revision to `{role_ref}{role}`; the parent "
+                        "reviews it before requesting approval.", artifact,
                     )
+                self.assertIn(
+                    "- Gate 4 (tasks): approve `spec/tasks.md` containing the compact bounded plan "
+                    "or full task plan for implementation\n"
+                    f"  - For a full task plan, delegate drafting or revision of `spec/tasks.md` to "
+                    f"`{role_ref}task-planner`; for a compact bounded plan, the lead may author it "
+                    "directly. The parent reviews either form before requesting approval.",
+                    artifact,
+                )
+                self.assertIn(
+                    "the lead may record the compact plan directly in `spec/tasks.md` without "
+                    "invoking planning specialists, and Gates 1-3 are not due for omitted artifacts",
+                    artifact,
+                )
                 self.assertIn("`: final review", artifact[artifact.index("Available role skills"):])
                 executor = _read(self.projects[target], f"{prefix}/system2-role-executor/SKILL.md")
                 for field in ("status: success", "status: blockers", "status: failure",

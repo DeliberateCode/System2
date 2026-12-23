@@ -142,6 +142,7 @@ class PythonConsumerIntegrationTest(unittest.TestCase):
                         "tool": {"name": "unittest", "version_command": [sys.executable, "--version"]},
                         "enforcement": "required",
                         "tier": "task",
+                        "parser": "unittest",
                     }
                 ],
             }

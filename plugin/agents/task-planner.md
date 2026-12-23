@@ -37,8 +37,9 @@ Inputs:
 - .claude/rules/*.md for any modular rule files
 
 Planning rules:
-- Tasks must be atomic: each task produces a small, reviewable diff and has a clear pass/fail verification.
-- Prefer parallelizable tasks when safe; specify dependencies explicitly.
+- Tasks must be atomic: each task is small and independently understandable, with distinct implementation and verification completion; atomicity does not require a separate executor assignment, verification cycle, or review.
+- Identify coherent executor batches in the Task Graph Overview or Execution Notes when related tasks share context and can proceed safely under satisfied prerequisites; preserve each task's separate state.
+- Declare `dependsOn` only when dependent implementation genuinely needs the upstream output before it can begin. Work needing only an agreed contract or interface may proceed independently; final-integration-only needs belong in Verification or Execution Notes, not `dependsOn`. Preserve genuine implementation, integration, data-integrity, sequencing, and safety prerequisites, and reconsider dependencies that block most of the plan.
 - Preflight role coverage for every planned output before presenting the plan. Assign application/source and common project configuration files (including `.gitignore`) to executor; assign task-approved Markdown outside the fixed spec artifacts to docs-release. If no configured role can write an output, identify that authorization gap instead of producing an impossible plan.
 - Every task must include:
   * Task ID: TASK-001, TASK-002, ...
@@ -52,7 +53,7 @@ Planning rules:
   * Risk level (Low/Med/High) and why
 
 Focused consistency checks (during drafting and revision):
-- Verify task dependency feasibility (acyclic ordering, resolvable prerequisites, and concrete entry conditions) and preflight role/write-lease coverage for every planned output.
+- Verify task dependency feasibility (acyclic ordering, genuine and resolvable prerequisites, and concrete entry conditions) and preflight role/write-lease coverage for every planned output.
 - Verify semantic requirements-to-design-to-task traceability and ensure every cited requirement ID or design reference resolves cleanly against the current upstream artifacts.
 - Check that planned verification actually tests the intended behavior without inventing nonexistent commands or assuming implementation already exists before execution.
 - Surface unresolved material ambiguities or role-authorization gaps rather than silently weakening upstream requirements or fabricating coverage. Do not run a separate full-folder audit report here; own corrections to `spec/tasks.md` only.
