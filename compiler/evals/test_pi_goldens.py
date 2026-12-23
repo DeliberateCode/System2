@@ -69,9 +69,13 @@ class PiProjectionTest(unittest.TestCase):
     def test_orchestrator_preserves_proportional_flow_and_authority(self):
         text = Path(self.root, ".pi", "prompts", "system2.md").read_text()
         self.assertIn(
-            "least-expensive adequate planning depth from outcome clarity, consequences, "
-            "reversibility, uncertainty, and applicable user or repository obligations—not "
-            "diff size",
+            "first determine the requested deliverable and intended use, then select the "
+            "least-expensive adequate workflow depth",
+            text,
+        )
+        self.assertIn(
+            "Analysis, recommendations, plans, and specifications may complete once "
+            "accurate, feasible, useful at their intended detail",
             text,
         )
         self.assertIn(
@@ -92,7 +96,7 @@ class PiProjectionTest(unittest.TestCase):
             text.index("### Gate 5 Summary Aggregation"),
         )
         self.assertIn(
-            "only after Gate 4 approval or an explicit user override", text
+            "only after Gate 4 approval or an explicit user implementation override", text
         )
         self.assertIn("Do not proceed to merge or deploy without approval", text)
         self.assertIn("System2 adds no custom enforcement or permission layer", text)

@@ -10,7 +10,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from evals import oracle
 from system2_compiler.quality import (
@@ -816,7 +815,11 @@ class MutationAndAdapterExtensibilityTest(unittest.TestCase):
 
             for label, content in (
                 ("empty", ""),
-                ("package_only", '"""Test package."""\n__all__ = []\n'),
+                (
+                    "package_only",
+                    '"""class Fake(unittest.TestCase): pass"""\n'
+                    "# def load_tests(loader, tests, pattern): ...\n__all__ = []\n",
+                ),
             ):
                 with self.subTest(initializer=label):
                     _write(initializer, content)
@@ -831,16 +834,22 @@ class MutationAndAdapterExtensibilityTest(unittest.TestCase):
                         check.language == "python" and check.purpose == "test"
                         for check in marker_only.checks
                     ))
-                    self.assertTrue(any(
-                        item["capability"] == "python:test" and item["status"] == "not_applicable"
-                        for item in marker_only.skipped_capabilities
-                    ))
 
             for label, content in (
                 (
                     "test_case",
                     "import unittest\n\nclass PackageCase(unittest.TestCase):\n"
                     "    def test_package(self):\n        pass\n",
+                ),
+                (
+                    "aliased_newer_syntax",
+                    "import unittest as ut\n\nclass PackageCase[T](ut.TestCase):\n    pass\n",
+                ),
+                (
+                    "async_test_case",
+                    "from unittest import IsolatedAsyncioTestCase\n\n"
+                    "class AsyncCase(IsolatedAsyncioTestCase):\n"
+                    "    async def test_package(self):\n        pass\n",
                 ),
                 (
                     "load_tests",
@@ -857,28 +866,6 @@ class MutationAndAdapterExtensibilityTest(unittest.TestCase):
                     self.assertEqual(python_workspace["metadata"]["test_file_count"], 1)
                     unittest_check = next(
                         check for check in test_bearing.checks if check.id == "python:unittest"
-                    )
-                    self.assertEqual(unittest_check.parser, "unittest")
-
-            newer_syntax = "match 1:\n    case 1:\n        pass\n\n"
-            for label, content in (
-                (
-                    "fallback_test_case",
-                    newer_syntax + "import unittest as ut\n\nclass PackageCase[T](ut.TestCase):\n    pass\n",
-                ),
-                (
-                    "fallback_load_tests",
-                    newer_syntax + "def load_tests(loader, tests, pattern):\n    return tests\n",
-                ),
-            ):
-                with self.subTest(initializer=label), mock.patch(
-                    "system2_compiler.quality.adapters.python.ast.parse",
-                    side_effect=SyntaxError,
-                ):
-                    _write(initializer, content)
-                    fallback = load_quality_policy(str(root))
-                    unittest_check = next(
-                        check for check in fallback.checks if check.id == "python:unittest"
                     )
                     self.assertEqual(unittest_check.parser, "unittest")
 

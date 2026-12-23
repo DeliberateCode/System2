@@ -48,7 +48,7 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "c28d12ff2515d391fd58bc45dd1766f2f46dc9f319dc9f1f5ebca5a106f257ff"
+        "sha256": "11a37c5d270d223d2d21518f882de93410e9db63bb0dd811d84354b45aad9378"
       },
       {
         "path": "skills/system2/agents/openai.yaml",
@@ -164,7 +164,7 @@
       },
       {
         "path": "skills/system2-role-code-reviewer/SKILL.md",
-        "sha256": "64342e403b8e2ee9e15b12422557524a092702ae96402861a18a75cbeef9b7c9"
+        "sha256": "ed165a64d57cba346b394196e83eea07e65f3eeb7eb297c7e4080e1eb3c60fc9"
       },
       {
         "path": "skills/system2-role-code-reviewer/agents/openai.yaml",

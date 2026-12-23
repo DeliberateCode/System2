@@ -66,15 +66,23 @@ _ROLE_EXCERPTS = {
         "An intermediate assignment is bounded to the stated consequential decision, material risk, "
         "integration boundary, or explicit obligation and never substitutes for final review.",
         "revisit affected findings and changed assumptions without restarting unrelated review",
+        "judge findings against the requested deliverable, its intended use, and applicable acceptance criteria",
+        "Distinguish unresolved prerequisites for future work from defects requiring correction now",
+        "do not require downstream design or implementation completeness unless necessary",
         "Surface-area delta:",
         "Future-change probe:",
         "Specification audit mode (spec-audit):",
+        "artifacts due for the requested deliverable",
         "Repeated non-idempotent actions in execute-all semantics are not harmless redundancy",
     ),
 }
 
 _ORCHESTRATOR_EXCERPTS = (
     "Pause for explicit user approval at each gate unless the user says to skip gates.",
+    "first determine the requested deliverable and intended use",
+    "Apply only stages and artifacts relevant to the authorized outcome",
+    "resolve only questions needed to make the deliverable accurate, feasible, and useful",
+    "Never infer authorization to implement from a request to investigate, recommend, plan, or specify",
     "Once implementation is authorized, continue across the authorized scope",
     "Scheduling or delegating a subset never narrows user authorization.",
     "existence alone is not evidence of approval",
@@ -82,7 +90,7 @@ _ORCHESTRATOR_EXCERPTS = (
     "Distinguish substantive plan changes",
     "routine progress and evidence updates do not invalidate approval of unchanged scope",
     "Record the user's decision, its provenance",
-    "only after Gate 4 approval or an explicit user override",
+    "only after Gate 4 approval or an explicit user implementation override",
     "A completed tool call, zero exit code, or closed thread alone does not prove success",
     "Authorized Execution Loop",
     "Completion of a child assignment, implementation batch, or review cycle is an internal checkpoint",
@@ -375,20 +383,19 @@ class CanonicalRoleContractTest(unittest.TestCase):
             with self.subTest(target=target):
                 self.assertEqual([], _missing(artifact, _ORCHESTRATOR_EXCERPTS))
                 self.assertIn(
-                    "At Gate 0, the lead selects the least-expensive adequate planning depth "
-                    "from outcome clarity, consequences, reversibility, uncertainty, and "
-                    "applicable user or repository obligations—not diff size.",
+                    "At Gate 0, first determine the requested deliverable and intended use, "
+                    "then select the least-expensive adequate workflow depth",
                     artifact,
                 )
                 self.assertIn(
-                    "Omit unnecessary standalone context, requirements, design, interface, "
-                    "module-boundary, or placeholder artifacts.",
+                    "omit unnecessary standalone context, requirements, design, interface, "
+                    "module-boundary, task, or placeholder artifacts.",
                     artifact,
                 )
                 self.assertIn(
-                    "For full planning, retain the context -> requirements -> design -> tasks "
-                    "chain, role ownership, approvals, and the independent preimplementation "
-                    "specification audit.",
+                    "When implementation is explicitly authorized, preserve the complete "
+                    "context -> requirements -> design -> tasks chain and independent "
+                    "preimplementation specification audit before Gate 4.",
                     artifact,
                 )
                 self.assertNotIn("test-engineer: Always trigger", artifact)
@@ -447,15 +454,16 @@ class CanonicalRoleContractTest(unittest.TestCase):
                     )
                 self.assertIn(
                     "- Gate 4 (tasks): approve `spec/tasks.md` containing the compact bounded plan "
-                    "or full task plan for implementation\n"
+                    "or full task plan when implementation is explicitly authorized\n"
                     f"  - For a full task plan, delegate drafting or revision of `spec/tasks.md` to "
                     f"`{role_ref}task-planner`; for a compact bounded plan, the lead may author it "
                     "directly. The parent reviews either form before requesting approval.",
                     artifact,
                 )
                 self.assertIn(
-                    "the lead may record the compact plan directly in `spec/tasks.md` without "
-                    "invoking planning specialists, and Gates 1-3 are not due for omitted artifacts",
+                    "Analysis, recommendations, plans, and specifications may complete once "
+                    "accurate, feasible, useful at their intended detail, and supported by "
+                    "applicable evidence and review",
                     artifact,
                 )
                 self.assertIn("`: final review", artifact[artifact.index("Available role skills"):])
