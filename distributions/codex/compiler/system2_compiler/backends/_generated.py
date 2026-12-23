@@ -141,7 +141,7 @@ def write_outputs(
 
             fd, staged = tempfile.mkstemp(dir=parent, suffix=".tmp")
             try:
-                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
                     stream.write(content)
                 os.chmod(staged, _default_file_mode(dst))
                 os.replace(staged, dst)
@@ -193,6 +193,12 @@ def _apply_uninstall(project, changes, check=None):
         return validate_project_target(project, rel)
 
     original = {rel: _file_stamp(target(rel)) for rel in changes}
+    if (os.name == "nt" and not callable(getattr(os, "fchmod", None))
+            and any(text is not None for text in changes.values())):
+        raise OSError(
+            "Windows cannot safely replace files during partial uninstall without os.fchmod. "
+            "Leave state intact and review removal again on a supported platform."
+        )
     backups = {}
     published = {}
     try:
@@ -217,7 +223,7 @@ def _apply_uninstall(project, changes, check=None):
             try:
                 if text is not None:
                     fd, staged = tempfile.mkstemp(dir=parent, suffix=".tmp")
-                    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
                         created = os.fstat(fd)
                         stream.write(text)
                         stream.flush()
@@ -533,8 +539,9 @@ class GeneratedArtifactBackend:
 
     def doctor(self, project_path: str) -> DoctorReport:
         details: List[dict] = []
-        unchecked_lock = self.lock_path(project_path)
-        if not os.path.lexists(unchecked_lock):
+        try:
+            os.lstat(self.lock_path(project_path))
+        except FileNotFoundError:
             return DoctorReport(
                 status="no_lock",
                 details=[{
@@ -547,10 +554,12 @@ class GeneratedArtifactBackend:
                 exit_code=1,
                 validator_available=False,
             )
+        except OSError as exc:
+            return self._broken_report(f"Lock file is unreadable: {exc}", "unknown")
         installed = _resolve_system2_version(self._base_path) if self._base_path else "unknown"
         try:
             lock_path = validate_project_target(project_path, self.lock_name)
-        except ValueError as exc:
+        except (OSError, ValueError) as exc:
             return self._broken_report(f"Unsafe lock path: {exc}", installed)
         if not os.path.isfile(lock_path):
             return self._broken_report("Lock path is not a regular file.", installed)
@@ -583,7 +592,7 @@ class GeneratedArtifactBackend:
             verify_owned_artifacts(
                 project_path, lock_data, self.lock_name, require_all=True
             )
-        except ValueError as exc:
+        except (OSError, ValueError) as exc:
             status = "broken"
             details.append({
                 "kind": "broken",

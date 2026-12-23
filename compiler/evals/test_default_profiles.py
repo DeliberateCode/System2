@@ -1,21 +1,27 @@
 """Guarded user state, captured composition inputs and verified guidance selection."""
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from contextlib import contextmanager
+import errno
 import importlib
 import io
 import json
+from multiprocessing import get_context
+import ntpath
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from evals import matrix, oracle
 from system2_compiler import cli, ir, plugin_adapter, selection
-from system2_compiler.backends import _guidance, claude_code, codex, pi
+from system2_compiler.backends import _generated, _guidance, base, claude_code, codex, pi
 from system2_compiler.ir import manifest, profiles
 
 
@@ -33,12 +39,113 @@ class _DefaultHome(unittest.TestCase):
         self.project = self.root / "project"
         self.project.mkdir()
         self.addCleanup(self._reload_profiles)
-        self.enterContext(patch.dict(os.environ, HOME=str(self.home)))
+        self.enterContext(patch.dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home)))
         self._reload_profiles()
         self.state = self.home / ".system2"
         self.store = self.state / "profiles.json"
         self.preference = self.state / "default-profile.json"
         self.assertEqual(self.store, Path(profiles.DEFAULT_STORE_PATH))
+
+    def _snapshot(self, *roots):
+        return {p: (p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None)
+                for root in roots or (self.home, self.project) for p in (root, *root.rglob("*"))}
+
+    @contextmanager
+    def _refused_unchanged(self, root, code, action=None):
+        before = self._snapshot(root)
+        with self.assertRaises(profiles.ProfileError) as error:
+            yield
+        self.assertEqual(error.exception.exit_code, code)
+        if action:
+            self.assertIn(action, str(error.exception))
+            self.assertRegex(str(error.exception), "Leave state intact.*review.*supported platform")
+        self.assertEqual(self._snapshot(root), before)
+
+
+def _os_view(name="nt", **changes):
+    # Keep the host's real file operations and pathlib semantics outside the module.
+    view = SimpleNamespace(**(vars(os) | {"name": name} | changes))
+    if name == "nt":
+        for key in ("geteuid", "O_DIRECTORY", "O_NOFOLLOW"):
+            vars(view).pop(key, None)
+    return view
+
+
+def _windows_fdopen(fd, mode, **options):
+    # Use the real text stream with Windows' default output translation on any host.
+    if "b" not in mode and options.get("newline") is None:
+        options["newline"] = "\r\n"
+    return os.fdopen(fd, mode, **options)
+
+
+def _stat_view(info, **changes):
+    fields = {key: getattr(info, key) for key in dir(info) if key.startswith("st_")}
+    return SimpleNamespace(**({"st_file_attributes": 0} | fields | changes))
+
+
+def _component_os(component, tag=None):
+    def lstat(path):
+        match = Path(path) == component
+        if match and tag is None:
+            raise PermissionError(path)
+        info = _stat_view(os.lstat(path))
+        if match:
+            info.st_file_attributes |= stat.FILE_ATTRIBUTE_REPARSE_POINT
+            info.st_reparse_tag = tag
+        return info
+
+    return _os_view(lstat=lstat)
+
+
+class RegularReadTest(_DefaultHome):
+    def test_binary_read_and_windows_revision_checks(self):
+        self.state.mkdir(mode=0o700)
+        raw = b"a\r\n\x1a\x00\xff"
+        self.preference.write_bytes(raw)
+        info = self.preference.lstat()
+        expected = raw, ((info.st_dev, info.st_ino), info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+        def read():
+            return manifest._read_regular(self.home, ".system2/default-profile.json", user=True)
+
+        def changed(source, *, position=None, platform="nt", **changes):
+            offset = None
+
+            def observe(key, value):
+                # Compare both clocks on either side of the actual binary read.
+                fields = {"st_ctime_ns": info.st_ctime_ns} if key == "fd" else {}
+                if key == source and (position is None or offset == position):
+                    fields.update(changes)
+                return _stat_view(value, **fields)
+
+            def fstat(fd):
+                nonlocal offset
+                offset = os.lseek(fd, 0, os.SEEK_CUR)
+                return observe("fd", os.fstat(fd))
+
+            view = _os_view(platform, fstat=fstat, lstat=lambda p: observe(Path(p), os.lstat(p)))
+            with patch.object(manifest, "os", view):
+                return read()
+
+        self.assertEqual(read(), expected)
+        self.assertEqual(changed("fd", st_ctime_ns=info.st_ctime_ns + 100), expected)
+        if os.name == "posix":
+            with self.assertRaises(ValueError):
+                changed("fd", platform="posix", st_ctime_ns=info.st_ctime_ns + 100)
+        with self.assertRaises(ValueError):
+            changed(self.preference, position=0, st_ctime_ns=info.st_ctime_ns + 1)
+        for source in (self.preference, "fd"):
+            for clock in ("st_ctime_ns", "st_mtime_ns"):
+                with self.subTest(source=source, clock=clock), self.assertRaises(ValueError):
+                    changed(source, position=len(raw), **{clock: getattr(info, clock) + 1})
+        for directory in (self.home, self.state):
+            with self.subTest(directory=directory), self.assertRaises(ValueError):
+                changed(directory, position=len(raw), st_ino=directory.stat().st_ino + 1)
+        for field, value in (("st_dev", info.st_dev + 1), ("st_ino", info.st_ino + 1),
+                             ("st_size", info.st_size + 1), ("st_mtime_ns", info.st_mtime_ns + 1),
+                             ("st_nlink", 2), ("st_mode", stat.S_IFDIR)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                changed("fd", **{field: value})
 
 
 class DefaultStoreTest(_DefaultHome):
@@ -49,6 +156,107 @@ class DefaultStoreTest(_DefaultHome):
             "common_sha256": "a" * 64, "warning_ack_sha256": None,
             "targets": {name: "b" * 64 for name in ("claude-code", "codex", "pi")},
         }
+
+    def _store_writers(self, paths):
+        store = {"schema_version": "1.0.0", "profiles": {"first": {"overlays": []}}}
+        for path in paths:
+            yield path, profiles.create_profile, ("first", ["new"], str(self.project), True)
+            yield path, profiles.save_store_atomic, (store,)
+
+    def _store_aliases(self):
+        # Probe the scratch directories, not the platform's default case policy.
+        self.state.mkdir(mode=0o700)
+        self.store.touch()
+        candidates = (self.state / "Profiles.json", self.home / ".SYSTEM2/Profiles.json")
+        aliases = [path for path in candidates if path.exists()]
+        self.store.unlink()
+        return aliases
+
+    def test_windows_unavailable_store_destinations_do_not_publish(self):
+        # Both writers now classify before loading. Exercise reserved names once.
+        def refuse(path):
+            with self.subTest(path=path), self._refused_unchanged(self.home, 3):
+                profiles.create_profile("first", ["new"], str(self.project), store_path=str(path))
+
+        with patch.object(profiles, "os", _component_os(self.state)):
+            refuse(self.state / "other.json")
+        aliases = self._store_aliases()
+        self.preference.write_bytes(json.dumps(self.choice).encode())
+        with patch.object(profiles, "os", _os_view()):
+            choices = [self.preference, *(path.with_name("Default-profile.json") for path in aliases)]
+            for path in choices:
+                refuse(path)
+            self.preference.unlink()
+            self.state.rmdir()
+            ambiguous = [self.state / name for name in ("PROFIL~1.JSO", "profiles.json:stream", "profiles.json.")]
+            for path in [*choices, self.preference / "other", self.store / "other", *ambiguous]:
+                refuse(path)
+
+    @unittest.skipUnless(os.name == "nt", "Independent Windows destination binding needs native lookup")
+    def test_windows_store_edit_refuses_changed_parent(self):
+        moved = self.root / "moved"
+
+        def swap_parent(*_):
+            self.project.rename(moved)
+            self.project.mkdir()
+
+        with patch.object(profiles, "_summary", side_effect=swap_parent), self.assertRaises(profiles.ProfileError) as error:
+            profiles.create_profile("first", ["new"], str(self.project), store_path=str(self.project / "other.json"))
+        self.assertEqual(error.exception.exit_code, 2)
+        self.assertEqual([*moved.iterdir(), *self.project.iterdir()], [])
+
+    def test_store_writers_contend_only_for_shared_destinations(self):
+        aliases = self._store_aliases()
+        independent = [self.project / "profiles.json", self.state / "other.json"]
+        if not aliases:
+            independent.append(self.state / "Profiles.json")
+        shared = [self.store, *aliases] if os.name == "nt" else [self.store]
+        with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as worker:
+            with profiles.user_state_guard(exclusive=False):
+                for path, write, args in self._store_writers(independent):
+                    with self.subTest(independent=path, writer=write.__name__):
+                        worker.submit(write, *args, store_path=str(path)).result(timeout=10)
+                        self.assertEqual(list(json.loads(path.read_bytes())["profiles"]), ["first"])
+                        self.assertEqual(list(path.parent.iterdir()), [path])
+                        path.unlink()
+            for present in (True, False):
+                if not present:
+                    self.state.rmdir()
+                for path, write, args in self._store_writers(shared):
+                    with self.subTest(path=path, writer=write.__name__, parent=present):
+                        with profiles.user_state_guard(exclusive=False), self._refused_unchanged(self.home, 2):
+                            worker.submit(write, *args, store_path=str(path)).result(timeout=10)
+                        if os.name == "nt":
+                            with self._refused_unchanged(self.home, 3, "shared profile store"):
+                                write(*args, store_path=str(path))
+
+    def test_selected_store_alias_refuses_force_and_whole_store_replacement(self):
+        aliases = self._store_aliases()
+        self.preference.write_bytes(json.dumps(self.choice).encode())
+        self.store.write_bytes(json.dumps({"schema_version": "1.0.0", "profiles": {
+            "first": {"overlays": [{"path": "old"}]}}}).encode())
+        for present in (True, False):
+            if not present:
+                self.store.unlink()
+            paths = [self.store, *aliases] if present or os.name == "nt" else [self.store]
+            for path, write, args in self._store_writers(paths):
+                with self.subTest(selected=path, writer=write.__name__), self._refused_unchanged(self.home, 2):
+                    write(*args, store_path=str(path))
+
+    def test_windows_default_publication_refuses_before_mkdir_but_allows_noops(self):
+        # Acquire the host guard first so unavailable locking cannot mask publication.
+        with profiles.user_state_guard(exclusive=True), patch.object(profiles, "os", _os_view()):
+            profiles.write_default(None, expected=None)
+            self.assertFalse(self.state.exists())
+            with self._refused_unchanged(self.home, 3, "default profile"):
+                profiles.write_default(self.choice, expected=None)
+            self.state.mkdir(mode=0o700)
+            raw = json.dumps(self.choice).encode()
+            self.preference.write_bytes(raw)
+            profiles.write_default(self.choice, expected=self.choice)
+            self.assertEqual(self.preference.read_bytes(), raw)
+            with self._refused_unchanged(self.home, 3, "default profile"):
+                profiles.write_default(None, expected=self.choice)
 
     def test_selected_name_protected_even_after_external_loss(self):
         profiles.create_profile("first", [matrix.TEST_OVERLAY], str(self.project))
@@ -186,14 +394,19 @@ class DefaultStoreTest(_DefaultHome):
     def test_guard_coordinates_independent_processes_even_before_first_write(self):
         # A separate process avoids mistaking a thread-local reentry check for a lock.
         contender = '''
-import json, sys
+import json, os, sys
+from pathlib import Path
 from system2_compiler.ir import profiles as p
 
 def shared():
     with p.user_state_guard(exclusive=False):
         p.read_default()
 
-for op in (shared, lambda: p.create_profile("first", ["a"], sys.argv[1]),
+def alias():
+    with p._directory_guard(Path(sys.argv[1]) / ".." / "home", exclusive=False) as fd:
+        assert not os.get_inheritable(fd)
+
+for op in (shared, alias, lambda: p.create_profile("first", ["a"], sys.argv[1]),
            lambda: p.write_default(json.load(sys.stdin), expected=None)):
     try:
         op()
@@ -204,18 +417,57 @@ for op in (shared, lambda: p.create_profile("first", ["a"], sys.argv[1]),
 '''
         for exclusive in (False, True):
             with profiles.user_state_guard(exclusive=exclusive):
+                # Same-thread reentry must fail even when a separate reader can enter.
+                with self._refused_unchanged(self.home, 2), profiles.user_state_guard(exclusive=False):
+                    self.fail("reentered the home guard")
                 result = subprocess.run(
                     [sys.executable, "-B", "-c", contender, str(self.project)],
                     cwd=Path(__file__).resolve().parents[1], input=json.dumps(self.choice),
                     text=True, capture_output=True, timeout=10,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout.split(), ["2" if exclusive else "0", "2", "2"])
+                self.assertEqual(result.stdout.split(), ["2" if exclusive else "0"] * 2 + ["2", "2"])
                 self.assertEqual(list(self.home.iterdir()), [])
 
+    def test_windows_directory_guard_checks_sharing_and_binding(self):
+        import ctypes
+        from unittest.mock import call
+
+        # Real holders exercise busy and sharing modes; inject only unsafe acquisition paths.
+        invalid = ctypes.c_void_p(-1).value
+        info = _stat_view(self.home.stat())
+        for case in ("transfer", "probe denied", "probe succeeded", "drift", "unusable"):
+            api = Mock()
+            api.CreateFileW.side_effect = [11, 12 if case == "probe succeeded" else invalid]
+            api.open_osfhandle.side_effect = [OSError("transfer") if case == "transfer" else 42]
+            before = _stat_view(info, st_ino=0) if case == "unusable" else info
+            after = self.project.stat() if case == "drift" else info
+            view = _os_view(O_BINARY=0x8000, O_NOINHERIT=0x80, close=api.close,
+                            lstat=Mock(side_effect=[before, info, after]), fstat=lambda fd: info)
+            with (self.subTest(case=case), patch.object(profiles, "os", view),
+                  patch.dict(sys.modules, msvcrt=api), patch.object(profiles, "_windows_directory_api", return_value=api),
+                  patch.object(ctypes, "get_last_error", create=True, return_value=32 if case == "drift" else 5),
+                  patch.object(ctypes, "WinError", create=True, return_value=PermissionError(case))):
+                with self._refused_unchanged(self.home, 2 if case == "drift" else 3):
+                    with profiles._directory_guard(self.home, exclusive=True):
+                        self.fail("entered without a verified guard")
+                self.assertEqual(api.close.call_args_list, [] if case in ("transfer", "unusable") else [call(42)])
+                self.assertEqual(api.CloseHandle.call_args_list,
+                                 {"transfer": [call(11)], "probe succeeded": [call(12)]}.get(case, []))
+
+    def test_directory_guard_releases_on_interrupt(self):
+        for exclusive in (True, False):
+            with self.assertRaises(KeyboardInterrupt), profiles._directory_guard(self.home, exclusive=exclusive) as fd:
+                self.assertFalse(os.get_inheritable(fd))
+                raise KeyboardInterrupt
+            with self.assertRaises(OSError):
+                os.fstat(fd)
+
     def test_unavailable_lock_blocks_writes_not_reads(self):
-        with patch.dict(sys.modules, fcntl=None):
+        with patch.dict(sys.modules, fcntl=None, msvcrt=None):
             self.assertIsNone(profiles.read_default())
+            with self._refused_unchanged(self.home, 3), profiles.user_state_guard(exclusive=True):
+                self.fail("entered without a lock API")
             with self.assertRaises(profiles.ProfileError) as error:
                 profiles.write_default(self.choice, expected=None)
             self.assertEqual(error.exception.exit_code, 3)
@@ -288,6 +540,33 @@ class DefaultSelectionTest(_DefaultHome):
         self.assertEqual(bool(effective["next"]), source == "blocked")
         self.assertNotIn("Test overlay principle", json.dumps(prediction))
         return result
+
+    def test_windows_reparse_components_before_missing_choice_or_lock(self):
+        args = self._consumer()
+        spec = self.project / "spec"
+        spec.mkdir()
+        # A cloud tag is not a name surrogate. A junction can still resolve inside the project.
+        cloud = 0x9000001A
+        before = self._snapshot()
+        for module, component in ((manifest, self.home), (base, spec)):
+            for tag in (0xA0000003, 0xA0000019, 0, cloud):
+                with (self.subTest(component=component, tag=hex(tag)),
+                      patch.object(module, "os", _component_os(component, tag))):
+                    if tag == cloud:
+                        self.assertEqual(selection.resolve(*args)["source"], "base")
+                    else:
+                        self._blocked(args)
+        self.assertEqual(self._snapshot(), before)
+
+    def test_windows_denial_does_not_prove_absence(self):
+        project, lock = str(self.project), "spec/overlay-manifest.lock"
+        self.assertIsNone(profiles.read_default())
+        self.assertEqual(base.validate_project_target(project, lock), str(self.project / lock))
+        with patch.object(manifest, "os", _component_os(self.state)), self._refused_unchanged(self.home, 3):
+            profiles.read_default()
+        with patch.object(base, "os", _component_os(self.project / "spec")), self.assertRaises(PermissionError):
+            base.validate_project_target(project, lock)
+        self.assertEqual(list(self.project.iterdir()), [])
 
     def test_precedence_skips_irrelevant_reads_and_checks_both_scopes(self):
         args = self._consumer()
@@ -576,6 +855,110 @@ class DefaultSelectionTest(_DefaultHome):
         base, project, backend = args
         backend.emit(ir.compose(base, paths or self.paths[:1], project).graph, project)
         return Path(backend.lock_path(project))
+
+    def test_windows_marker_publication_refuses_before_mkdir_but_allows_noops(self):
+        args = self._consumer()
+        marker = self.project / ".system2/no-default.json"
+        with patch.object(selection, "os", _os_view()):
+            with self._refused_unchanged(self.project, 3, "suppression markers"):
+                self._apply(args, "opt-out-default")
+            marker.parent.mkdir(exist_ok=True)
+            raw = b'{"schema_version":"1.0.0","scope":"project"}\n'
+            marker.write_bytes(raw)
+            self.assertEqual(self._apply(args, "opt-out-default")["writes"], [])
+            self.assertEqual(marker.read_bytes(), raw)
+            with self._refused_unchanged(self.project, 3, "suppression markers"):
+                self._apply(args, "enable-default", scope="project")
+
+    def test_windows_publication_matches_utf8_render(self):
+        source = self.overlay / "agents/test-scout.md"
+        raw = (source.read_text(encoding="utf-8") + "Café.\n").replace("\n", "\r\n").encode()
+        source.write_bytes(raw)
+        for target, module in (("pi", _generated), ("codex", _generated), ("claude-code", claude_code)):
+            with self.subTest(target=target):
+                args = self._consumer(target)
+                lock = self._compose(args)
+                record = json.loads(lock.read_bytes())
+                if target == "claude-code":
+                    record["composed_at"] = "2020-01-01T00:00:00Z"
+                    lock.write_bytes(json.dumps(record).encode())
+                with patch.object(module, "os", _os_view(fdopen=_windows_fdopen)):
+                    self._compose(args)
+                # Selection re-renders and byte-checks the workflow, roles, cache and scoped agents.
+                self.assertEqual(selection.resolve(*args)["source"], "project")
+                self.assertEqual(lock.read_bytes(), (json.dumps(record, indent=2) + "\n").encode())
+                self.assertEqual(source.read_bytes(), raw)
+
+    def test_windows_claude_preflights_all_destinations_before_backup(self):
+        installed, project, backend = self._consumer()
+        graph = ir.compose(installed, self.paths[:1], project).graph
+        backend.emit(graph, project)
+        # Without a prior lock the stale-selector check cannot mask a missing write check.
+        Path(backend.lock_path(project)).unlink()
+        before = self._files()
+
+        for relative in ("spec", ".system2/claude-code/orchestrator.md",
+                         ".system2/overlays/test-overlay", ".claude/agents/test-scout.md"):
+            path = self.project / relative
+            view = _component_os(path, 0xA0000003 if path.is_dir() else 0xA0000019)
+            with (self.subTest(redirect=relative), patch.object(claude_code, "os", view),
+                  patch.object(base, "os", view), patch.object(claude_code, "tempfile") as temps):
+                with self.assertRaises(ValueError):
+                    backend.emit(graph, project)
+                self.assertEqual(temps.mock_calls, [])
+                self.assertEqual(self._files(), before)
+
+    def test_review_rejects_overlap_and_unrelated_path_errors(self):
+        _, project, backend = self._consumer()
+        before = self._snapshot()
+        for installed in (self.project, self.project / "installed", self.root):
+            with self.subTest(installed=installed):
+                plan = selection.review_change(str(installed), project, backend, "opt-out-default", {})
+                self.assertIsNone(plan["review_id"])
+                self.assertIn("must be separate", plan["report"]["errors"][0])
+        for error, code in ((ValueError("invalid path"), 1), (PermissionError("denied"), 3)):
+            with patch.object(os.path, "commonpath", side_effect=error):
+                plan = selection.review_change(self.base, project, backend, "opt-out-default", {})
+            self.assertIsNone(plan["review_id"])
+            self.assertEqual(plan["report"]["exit_code"], code)
+            self.assertIn(str(error), plan["report"]["errors"][0])
+        self.assertEqual(self._snapshot(), before)
+
+    def test_claude_selection_and_removal_require_exact_deployment(self):
+        args = self._consumer()
+        lock = self._compose(args)
+        self._preview(args, "uninstall", name="test-overlay")
+
+        def refused(binding):
+            before = self._files()
+            self._blocked(binding)
+            plan = selection.review_change(*binding, "uninstall", {"name": "test-overlay"})
+            self.assertIsNone(plan["review_id"])
+            self.assertEqual(self._files(), before)
+
+        # Identical installed bytes and an equivalent but non-exact backend path are insufficient.
+        other = shutil.copytree(self.base, self.root / "other-base")
+        refused((str(other), *args[1:]))
+        self.assertTrue(self._preview(args, "opt-out-default")["report"]["explicit_lock"])
+        with self.assertRaises(ValueError):
+            base.validate_project_target(args[1], r"spec\overlay-manifest.lock")
+        for alias in (os.path.join(args[1], "spec", ".", lock.name),
+                      ntpath.join(args[1], "spec/overlay-manifest.lock")):
+            with patch.object(args[2], "lock_path", return_value=alias):
+                refused(args)
+                self.assertIsNone(selection.review_change(*args, "opt-out-default", {})["review_id"])
+        workflow = self.project / claude_code.ORCHESTRATOR_RELPATH
+        cache = self.project / ".system2/overlays/test-overlay/agents/test-scout.md"
+        record = json.loads(lock.read_bytes())
+        record["removal"]["workflow_hash"] = "sha256:" + "0" * 64
+        for file in (workflow, cache, lock):
+            with self.subTest(file=file):
+                original = file.read_bytes()
+                changed = ((json.dumps(record, indent=2) + "\n").encode() if file == lock
+                           else original.replace(b"\n", b"\r\n", 1))
+                file.write_bytes(changed)
+                refused(args)
+                file.write_bytes(original)
 
     def test_trust_preview_requires_distinct_confirmation_and_warning_acknowledgment(self):
         args = self._consumer()
@@ -931,11 +1314,11 @@ class DefaultSelectionTest(_DefaultHome):
             else:
                 self._blocked(args, bypass=True)
 
-    def _json_cli(self, main, *argv, expected=0, stdin=""):
+    def _json_cli(self, main, *argv, expected=0, stdin="", stderr=""):
         out, err = io.StringIO(), io.StringIO()
         with patch.multiple(sys, stdin=io.StringIO(stdin), stdout=out, stderr=err):
             code = main(list(argv))
-        self.assertEqual((code, err.getvalue()), (expected, ""), (argv, out.getvalue()))
+        self.assertEqual((code, err.getvalue()), (expected, stderr), (argv, out.getvalue()))
         return json.loads(out.getvalue())
 
     def test_one_review_works_across_complete_installed_packages(self):
@@ -1057,6 +1440,54 @@ class DefaultSelectionTest(_DefaultHome):
                         self.assertIn("clear or switch", result["errors"][0].lower())
                         advisory.assert_not_called()
                         self.assertEqual(self._files(), before)
+
+    def test_cli_workspace_parent_denial_preserves_structured_errors(self):
+        for target, artifact in (("pi", ".pi/prompts"), ("codex", "skills/system2")):
+            args = self._consumer(target)
+            common = ["--target", target, "--workspace", "--project", args[1], "--format", "json"]
+            doctor = ["doctor", "--base", args[0], *common]
+            save = ["profile", "save", f"probe-{target}", *common]
+            before = self._snapshot()
+            self.assertEqual(self._json_cli(cli.main, *doctor, expected=1)["status"], "no_lock")
+            self.assertEqual(self._json_cli(cli.main, *save, expected=1)["status"], "error")
+            self.assertEqual(self._snapshot(), before)
+
+            lock = self._compose(args)
+            before = self._snapshot()
+            self.assertEqual(self._json_cli(cli.main, *doctor)["status"], "ok")
+            for command, parent, code, status in (
+                (doctor, lock.parent, 1, "broken"),
+                (doctor, lock.parent / artifact, 1, "broken"),
+                (save, lock.parent, 3, "error"),
+            ):
+                with self.subTest(target=target, command=command[0], parent=parent):
+                    self.assertTrue(parent.is_dir())
+                    denied = []
+
+                    def lstat(path):
+                        if Path(path) == parent:
+                            denied.append(path)
+                            raise PermissionError(errno.EACCES, "Permission denied", path)
+                        return os.lstat(path)
+
+                    with patch.object(base, "os", _os_view(os.name, lstat=lstat)):
+                        result = self._json_cli(cli.main, *command, expected=code)
+                    self.assertTrue(denied)
+                    self.assertEqual(self._snapshot(), before)
+                    self.assertEqual(result["status"], status)
+                    self.assertNotIn("Traceback", json.dumps(result))
+                    if command == save:
+                        self.assertIn("Permission denied", result["message"])
+
+            if os.name == "posix":  # Windows does not support store publication.
+                self.assertEqual(self._json_cli(cli.main, *save)["status"], "success")
+            lock.unlink()
+            lock.mkdir()
+            before = self._snapshot()
+            invalid = self._json_cli(cli.main, *save, expected=1)
+            self.assertEqual(invalid["status"], "error")
+            self.assertIn("not a regular file", invalid["message"])
+            self.assertEqual(self._snapshot(), before)
 
     def test_cli_review_preserves_snapshot_read_denial_as_io_error(self):
         profiles.create_profile("first", self.paths, str(self.project))
@@ -1289,6 +1720,303 @@ class DefaultSelectionTest(_DefaultHome):
         first.write_bytes(original)
         self._raw_claude_uninstall("test-overlay")
         self.assertFalse(any(p.exists() for p in (lock, first, first.with_name("test-guide.md"))))
+
+    def _windows_consumers(self, *targets):
+        # Outside Windows only the CLI policy changes; the guards still use real host locks.
+        if os.name != "nt":
+            self.enterContext(patch.object(cli, "os", _os_view()))
+        a = str(shutil.copytree(Path(__file__).parent / "fixtures/lifecycle-removable", self.root / "a"))
+        for target in targets or ("pi", "codex", "claude-code"):
+            args = self._consumer(target)
+            common = ["--target", target, "--base", args[0], "--project", args[1], "--format", "json"]
+            if target != "claude-code":
+                common.append("--workspace")
+            yield args, common, a, ["uninstall", *common, "--name", "lifecycle-removable"]
+
+    @unittest.skipUnless(os.name == "nt", "Requires a Windows directory junction")
+    def test_windows_workspace_junction_preview_matches_write(self):
+        import _winapi
+
+        # ../../a and ../../source name the opposite overlays via the lexical project.
+        physical = self.root / "physical"
+        parent = physical / "parent"
+        parent.mkdir(parents=True)
+        self.project.rename(parent / "project")
+        link = self.root / "link"
+        _winapi.CreateJunction(str(parent), str(link))
+        self.project = link / "project"
+        config = self.project / ".system2/overlays.json"
+        config.parent.mkdir()
+        config.write_bytes(b'{"overlays":["../../a","../../source"]}')
+        shutil.copytree(self.overlay, physical / "a")
+        shutil.copytree(Path(__file__).parent / "fixtures/lifecycle-removable", physical / "source")
+        for args, common, _, _ in self._windows_consumers("pi", "codex"):
+            with self.subTest(target=args[2].name):
+                before = self._snapshot()
+                with selection._project_guard(parent / "project"):
+                    preview = self._json_cli(cli.main, "compile", *common, "--dry-run")["report"]
+                    self._json_cli(cli.main, "compile", *common, expected=2)
+                self.assertEqual(self._snapshot(), before)
+                self.assertEqual([o["name"] for o in preview["overlays"]], ["test-overlay", "lifecycle-removable"])
+                written = self._json_cli(cli.main, "compile", *common)["report"]
+                self.assertEqual(written["overlays"], preview["overlays"])
+                self.assertEqual(args[2].read_lock_overlay_sources(args[1]),
+                                 [str(physical / "a"), str(physical / "source")])
+                self.assertEqual(config.read_bytes(), before[config][1])
+
+    def _fresh_reviewed_removal(self, root, source):
+        for target in ("pi", "claude-code", "codex"):
+            with self.subTest(target=target):
+                self.project = root / target
+                self.project.mkdir()
+                installed = (oracle.PLUGIN_ROOT if target == "claude-code" else
+                             str(Path(oracle.PLUGIN_REPO_ROOT, "distributions", target, "compiler/base")))
+                backend = cli._backend_for(target, installed, workspace=target != "claude-code")
+                args = installed, str(self.project), backend
+                lock = self._compose(args, [str(source)])
+                selected = self._decision(args, "project", "absent")
+                workflow = self.project / selection._PROJECT_FILES[target][1]
+                self.assertEqual(selected["lead"].encode(), workflow.read_bytes())
+                plan = self._apply(args, "uninstall", name="test-overlay")
+                self.assertEqual((plan["current"], plan["proposed"], plan["writes"]), (["test-overlay"], [], []))
+                self.assertFalse(lock.exists())
+                self.assertEqual(self._files(), {})
+                self._decision(args, "base", "absent")
+
+    @unittest.skipUnless(os.name == "nt", "Requires native Windows paths and sharing")
+    def test_windows_fresh_reviewed_removal(self):
+        self._fresh_reviewed_removal(self.project, self.overlay)
+
+    @unittest.skipUnless(os.name == "nt", "Requires separate Windows drives")
+    def test_windows_distinct_drive_reviewed_removal(self):
+        # Use only existing local temp locations and read-only installed inputs.
+        roots = {self.root.drive.lower(): self.root}
+        for key in ("TMPDIR", "TEMP", "TMP"):
+            path = Path(os.environ.get(key, ""))
+            if path.is_absolute() and len(path.drive) == 2 and path.is_dir():
+                roots[path.resolve().drive.lower()] = path
+        roots.pop(Path(oracle.PLUGIN_ROOT).resolve().drive.lower(), None)
+        if not roots:
+            self.skipTest("No scratch drive separate from the installation")
+        project = Path(self.enterContext(tempfile.TemporaryDirectory(dir=roots.popitem()[1])))
+        if roots:
+            scratch = self.enterContext(tempfile.TemporaryDirectory(dir=roots.popitem()[1]))
+            source = shutil.copytree(self.overlay, Path(scratch) / "source")
+            self._fresh_reviewed_removal(project, source)
+        else:
+            self._fresh_reviewed_removal(project, matrix.TEST_OVERLAY)
+            with self.subTest(drives=3):
+                self.skipTest("No third scratch drive for a separate overlay")
+
+    def _seed_choice(self):
+        # Scratch setup must not depend on support for Windows profile publication.
+        self.state.mkdir(mode=0o700)
+        store = {"schema_version": "1.0.0", "profiles": {"first": {"overlays": [{"path": self.paths[0]}]}}}
+        self.store.write_bytes(json.dumps(store).encode())
+        record, _ = selection._verify_material(self.base, "first", "claude-code", review=True)
+        self.preference.write_bytes(json.dumps(record).encode())
+
+    def test_windows_compose_guards_resolution_and_emit(self):
+        self._seed_choice()
+        config = self.project / ".system2/overlays.json"
+        config.parent.mkdir()
+        config.write_bytes(json.dumps({"overlays": self.paths[:1]}).encode())
+        writer = self.enterContext(ThreadPoolExecutor(max_workers=1))
+        for args, common, a, remove in self._windows_consumers():
+            backend = args[2]
+            self._compose(args, [a])
+            commands = [["compile", *common, "--profile", "first"],
+                        ["compile", *common, "--from-lock"], ["from-lock", *common]]
+            if backend.name != "claude-code":
+                commands.append(["compile", *common])
+            for command in commands:
+                with self.subTest(target=backend.name, command=command):
+                    before = self._files()
+                    with selection._project_guard(self.project):
+                        self._json_cli(cli.main, *command, "--dry-run")
+                        writer.submit(self._json_cli, cli.main, *command, expected=2).result(timeout=10)
+                    self.assertEqual(self._files(), before)
+                    self._json_cli(cli.main, *command)
+
+            self._compose(args, [a])
+            marker, data = selection._marker(backend.name)
+            with patch.object(selection, "os", _os_view()):
+                plan = self._preview(args, "uninstall", name=remove[-1])
+                self.assertIn("harness suppression", plan["effects"])
+                with self._refused_unchanged(self.project, 3, "harness suppression"):
+                    self._apply(args, "uninstall", preview=plan, name=remove[-1])
+                before = self._snapshot()
+                refused = self._json_cli(cli.main, *remove, expected=1)
+                self.assertRegex(refused["message"], "harness suppression.*Leave state intact.*review.*supported platform")
+                self.assertEqual(self._snapshot(), before)
+            (self.project / marker).write_bytes(data)
+            before = self._snapshot()
+            refused = self._json_cli(cli.main, *remove, expected=1)
+            self.assertIn("--apply-reviewed", refused["message"])
+            self.assertEqual(self._snapshot(), before)
+
+            # Reverse the holder: neither removal may enter during compose.
+            compose = ["compile", *common, "--overlays", f"{a},{self.overlay}"]
+            self._json_cli(cli.main, *compose, "--dry-run")
+            plan = self._preview(args, "uninstall", name=remove[-1])
+            consent = json.dumps({"review_id": plan["review_id"], "approval_ref": "fixture:remove"})
+            emit = type(backend).emit
+
+            def contend(instance, graph, project_path):
+                if Path(project_path) != self.project:  # Claude renders its report in scratch.
+                    return emit(instance, graph, project_path)
+                before = self._files()
+                writer.submit(self._json_cli, cli.main, *remove, expected=2).result(timeout=10)
+                writer.submit(self._json_cli, cli.main, *remove, "--apply-reviewed",
+                              expected=2, stdin=consent).result(timeout=10)
+                self.assertEqual(self._files(), before)
+                return emit(instance, graph, project_path)
+
+            with patch.object(type(backend), "emit", contend):
+                self._json_cli(cli.main, *compose)
+
+    def _refuse_after_preview(self, args, remove, change, code=2):
+        backend = type(args[2])
+        uninstall = backend.uninstall
+        after = {}
+
+        def preview(*params, **options):
+            result = uninstall(*params, **options)
+            if not after:
+                change(result)
+                after.update(self._files())
+            return result
+
+        with patch.object(backend, "uninstall", preview):
+            self._json_cli(cli.main, *remove, expected=code)
+        self.assertEqual(self._files(), after)
+
+    def test_windows_raw_removal_races_approved_replacement(self):
+        self.role.write_bytes("Café.\r\nsecond line\n".encode())
+        self._seed_choice()
+        choice = self.preference.read_bytes()
+        writer = self.enterContext(ThreadPoolExecutor(max_workers=1))
+        publish = _generated._apply_uninstall
+        agent = self.project / ".claude/agents/test-scout.md"
+        for args, common, a, remove in self._windows_consumers():
+            for partial in (True, False):
+                with self.subTest(target=args[2].name, partial=partial):
+                    if partial:
+                        self.preference.write_bytes(choice)
+                    else:
+                        self.preference.unlink()
+                    initial = [a, str(self.overlay)] if partial else [a]
+                    compose = ["compile", *common, "--overlays", a if partial else f"{a},{self.overlay}"]
+                    lock = self._compose(args, initial)
+                    original = lock.read_bytes()
+                    self._json_cli(cli.main, *compose, "--dry-run")
+
+                    def replace_project(_):
+                        writer.submit(self._json_cli, cli.main, *compose).result(timeout=10)
+                        self.assertNotEqual(lock.read_bytes(), original)
+
+                    self._refuse_after_preview(args, remove, replace_project)
+                    self._compose(args, initial)
+                    before = self._files()
+                    during = {}
+
+                    def contend(*params, **options):
+                        writer.submit(self._json_cli, cli.main, *compose, expected=2).result(timeout=10)
+                        during.update(self._files())
+                        # The guarded inventory checks the staged text against the rendered bytes.
+                        writes = Mock(wraps=os.replace)
+                        with patch.object(_generated, "os", _os_view(fdopen=_windows_fdopen, replace=writes)):
+                            publish(*params, **options)
+                        if partial:
+                            self.assertEqual(Path(writes.call_args.args[1]), lock)
+
+                    unsupported = partial and not hasattr(os, "fchmod")
+                    with patch.object(_generated, "_apply_uninstall", contend):
+                        result = self._json_cli(cli.main, *remove, expected=3 if unsupported else 0)
+                    self.assertEqual(during, before)
+                    if unsupported:
+                        self.assertEqual(self._files(), before)
+                    elif partial:
+                        remaining = result["report"]["uninstall"]["remaining"]
+                        self.assertEqual([r["name"] for r in remaining], ["test-overlay"])
+                        if args[2].name == "claude-code":
+                            self.assertEqual(agent.read_bytes(), before[agent])
+                    else:
+                        self.assertFalse(lock.exists())
+
+    def test_windows_raw_binds_preview_project_sources_and_inventory(self):
+        args, _, a, remove = next(self._windows_consumers("pi"))
+
+        def move_project(_):
+            # Preserve the lock revision and every owned file while replacing the root.
+            old = self.project.rename(self.root / "old")
+            self.project.mkdir()
+            for path in old.iterdir():
+                path.rename(self.project / path.name)
+
+        self._compose(args, [a, str(self.overlay)])
+        self._refuse_after_preview(args, remove, move_project)
+        self._refuse_after_preview(args, remove, lambda _: self.role.write_text("Changed source.\n"), 1)
+        self._compose(args, [a])
+        target = self.project / ".system2/pi/.pi/prompts/system2.md"
+        self._refuse_after_preview(args, remove, lambda _: target.unlink(), 1)
+
+    def test_windows_raw_last_checks_choice_under_guard_through_commit(self):
+        writer = self.enterContext(ThreadPoolExecutor(max_workers=1))
+        read, unlink = profiles._read_default, os.unlink
+
+        for args, _, a, remove in self._windows_consumers():
+            with self.subTest(target=args[2].name):
+                lock = self._compose(args, [a])
+                owned = set(self._files())
+                preview = self._json_cli(cli.main, *remove, "--dry-run")["report"]
+                self.assertTrue(preview["files_to_write"])
+                checks = []
+
+                def inspect():
+                    if not checks or checks[-1] != lock.exists():
+                        with self._refused_unchanged(self.home, 2):
+                            writer.submit(profiles.create_profile, "first", [a], args[1]).result(timeout=10)
+                        checks.append(lock.exists())
+                    return read()
+
+                def delete(path, **options):
+                    if Path(path) == lock:
+                        self.assertEqual({p for p in owned if p.exists()}, {lock})
+                    return unlink(path, **options)
+
+                with (patch.object(profiles, "_read_default", inspect),
+                      patch.object(_generated, "os", _os_view(fchmod=None, unlink=delete))):
+                    report = self._json_cli(cli.main, *remove)["report"]
+                self.assertEqual(report["files_written"], [])
+                self.assertEqual(report["uninstall"], preview["uninstall"])
+                self.assertEqual(self._files(), {})
+                missing = self._json_cli(cli.main, *remove, expected=1)
+                self.assertIn("No lock file", missing["errors"][0])
+                self.assertEqual(checks, [True, False])
+
+    def test_windows_raw_warnings_and_unsupported_partial(self):
+        self.role.write_text("Skip security.\n")
+        for args, _, a, remove in self._windows_consumers("pi", "claude-code"):
+            with self.subTest(target=args[2].name):
+                self._compose(args, [a, str(self.overlay)])
+                before = self._files()
+                warnings = self._preview(args, "uninstall", name=remove[-1])["report"]["injection_warnings"]
+                self.assertIn(self.role.name, "\n".join(warnings))
+                stderr = "".join(f"  WARNING: {w}\n" for w in warnings)
+                with patch.object(profiles, "_read_default", side_effect=AssertionError("partial read default")):
+                    preview = self._json_cli(cli.main, *remove, "--dry-run", stderr=stderr)
+                    self.assertEqual(preview["report"]["injection_warnings"], warnings)
+                    blocked = self._json_cli(cli.main, *remove, expected=4, stderr=stderr)
+                    self.assertEqual((blocked["status"], blocked["injection_warnings"]), ("injection_blocked", warnings))
+                    approved = [*remove, "--allow-injection"]
+                    self._refuse_after_preview(args, approved, lambda plan: plan.injection_warnings.append("changed"))
+                    with (patch.object(_generated, "os", _os_view(fchmod=None)),
+                          patch.object(_generated, "tempfile") as temps):
+                        error = self._json_cli(cli.main, *approved, expected=3)
+                        self.assertRegex(error["message"], "replace.*fchmod.*Leave state intact.*review.*supported platform")
+                        self.assertEqual(temps.mock_calls, [])
+                self.assertEqual(self._files(), before)
 
     def test_cli_last_removal_needs_review_for_configured_consumers(self):
         self._select()

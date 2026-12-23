@@ -77,6 +77,28 @@ jobs:
         working-directory: compiler
         run: python -m evals.run_goldens --driver compiler
 
+  windows-overlay-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Test native Windows overlays
+        working-directory: compiler
+        env:
+          # Let the drive test consider runner scratch alongside Windows TEMP and TMP.
+          TMPDIR: ${{ runner.temp }}
+        run: >-
+          python -m unittest -v
+          evals.test_default_profiles.DefaultSelectionTest.test_windows_fresh_reviewed_removal
+          evals.test_default_profiles.DefaultSelectionTest.test_windows_workspace_junction_preview_matches_write
+          evals.test_default_profiles.DefaultSelectionTest.test_windows_distinct_drive_reviewed_removal
+
   channel-smoke:
     runs-on: ubuntu-latest
     env:

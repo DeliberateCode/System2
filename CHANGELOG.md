@@ -7,6 +7,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.3] - 2026-12-23
+
+### Fixed
+
+- On Windows, Pi, Claude Code, and Codex can now compose and load project-local overlays in a fresh project and remove the last overlay after review. System2 refuses removal before making any changes if it would require a new suppression marker or an unsafe file replacement. Support for changing defaults, profiles, and suppression markers is unchanged.
+
 ## [1.5.2] - 2026-12-23
 
 ### Changed

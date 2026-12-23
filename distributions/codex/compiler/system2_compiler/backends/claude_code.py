@@ -17,6 +17,7 @@ from . import _degradation, _generated
 from .base import (
     DoctorReport,
     UninstallResult,
+    _resolved_paths_overlap,
     lock_sources_outside_project,
     validate_project_target,
 )
@@ -893,6 +894,14 @@ def _write_outputs(
     files_to_write: List[Tuple[str, str]] = []  # (path, content)
     binary_copies: List[Tuple[str, str]] = []  # (src, dst)
 
+    if os.name == "nt":
+        validate_project_target(project_path, ORCHESTRATOR_RELPATH.replace(os.sep, "/"))
+        validate_project_target(project_path, "spec/overlay-manifest.lock")
+        for _, name, _ in pending_content_copies:
+            validate_project_target(project_path, f".system2/overlays/{name}")
+        for agent in auxiliary_agents:
+            validate_project_target(project_path, f".claude/agents/{agent['name']}.md")
+
     # Passive composed orchestrator under .system2/claude-code/orchestrator.md
     orchestrator_path = os.path.join(project_path, ORCHESTRATOR_RELPATH)
     files_to_write.append((orchestrator_path, orchestrator_md))
@@ -1074,7 +1083,7 @@ def _write_outputs(
                 dir=dir_name, suffix=".tmp"
             )
             try:
-                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
                     fh.write(content)
                 # Apply the final mode because mkstemp creates files as 0600.
                 os.chmod(tmp_path, _default_file_mode(file_path))
@@ -1542,8 +1551,7 @@ def _verified_cache(project, base, entry, *, final_lock=None, installed=None):
     source = entry.get("source_path")
     if not isinstance(source, str) or not os.path.isabs(source) or os.path.normpath(source) != source:
         raise ValueError(f"Cannot establish the source of {name}")
-    roots = os.path.realpath(project), os.path.realpath(source)
-    if os.path.commonpath(roots) in roots:
+    if _resolved_paths_overlap(os.path.realpath(project), os.path.realpath(source)):
         raise ValueError(f"Project overlaps source of {name}")
     if final_lock is not None and "removal" in final_lock:
         manifest = None

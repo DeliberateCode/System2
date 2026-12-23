@@ -56,17 +56,57 @@ def _directory_guard(root, *, exclusive):
     fd = None
     try:
         try:
-            import fcntl
+            if os.name == "nt":
+                import ctypes
+                import msvcrt
+                from .manifest import _check_type, _identity
 
-            before = os.lstat(root)
-            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            mode = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
-            fcntl.flock(fd, mode | fcntl.LOCK_NB)
-            if not (os.path.samestat(before, os.fstat(fd)) and os.path.samestat(before, os.lstat(root))):
-                raise ProfileError(f"Directory changed at {root}. Inspect and retry.", 2)
-        except BlockingIOError as exc:
-            raise ProfileError(f"State at {root} is busy. Inspect and retry.", 2) from exc
+                def directory_id(info):
+                    _check_type(root, info, directory=True)
+                    identity = _identity(info)
+                    if not all(identity):
+                        raise ValueError("Unusable directory identity")
+                    return identity
+
+                api = _windows_directory_api()
+                invalid = ctypes.c_void_p(-1).value
+                before = directory_id(os.lstat(root))
+                # Share only read. FILE_ADD_FILE must conflict in either order.
+                for probe, writer in ((False, exclusive), (True, not exclusive)):
+                    handle = None
+                    try:
+                        handle = api.CreateFileW(
+                            str(root), 0x83 if writer else 0x81, 1, None,
+                            3, 0x02200000, None,  # OPEN_EXISTING, BACKUP_SEMANTICS | OPEN_REPARSE_POINT
+                        )
+                        if handle == invalid:
+                            error = ctypes.get_last_error()
+                            if error != 32:  # ERROR_SHARING_VIOLATION
+                                raise ctypes.WinError(error)
+                            if not probe:
+                                raise ProfileError(f"State at {root} is busy. Inspect and retry.", 2)
+                        elif not handle or probe:
+                            raise ValueError("Cannot verify directory sharing")
+                        else:
+                            fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY | os.O_NOINHERIT)
+                    finally:
+                        if handle and handle != invalid and (probe or fd is None):
+                            if not api.CloseHandle(handle):
+                                raise ctypes.WinError(ctypes.get_last_error())
+                    if not (before == directory_id(os.fstat(fd)) == directory_id(os.lstat(root))):
+                        raise ProfileError(f"Directory changed at {root}. Inspect and retry.", 2)
+            else:
+                import fcntl
+
+                before = os.lstat(root)
+                fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                mode = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+                fcntl.flock(fd, mode | fcntl.LOCK_NB)
+                if not (os.path.samestat(before, os.fstat(fd)) and os.path.samestat(before, os.lstat(root))):
+                    raise ProfileError(f"Directory changed at {root}. Inspect and retry.", 2)
         except (ImportError, AttributeError, OSError, ValueError, NotImplementedError) as exc:
+            if os.name != "nt" and isinstance(exc, BlockingIOError):
+                raise ProfileError(f"State at {root} is busy. Inspect and retry.", 2) from exc
             raise ProfileError(f"Cannot safely coordinate state at {root}: {exc}", 3) from exc
         yield fd
     finally:
@@ -170,6 +210,10 @@ def _publish(path, record, revision, *, choice_revision=None):
     """Stage privately and compare the live revisions just before publication."""
     from .manifest import _checked_stat, _identity, _read_regular, _revision
 
+    if os.name == "nt":
+        action = "default profile" if path == _DEFAULT_PATH else "shared profile store"
+        raise ProfileError(f"Windows cannot safely change the {action} at {path}. "
+                           "Leave state intact and review again on a supported platform.", 3)
     directory = None
     staged = None
     try:
@@ -244,20 +288,166 @@ def _assert_mutable(name, choice):
         )
 
 
+def _windows_directory_api():
+    import ctypes
+    from ctypes import wintypes as w
+
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    api.CreateFileW.argtypes = (w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID, w.DWORD, w.DWORD, w.HANDLE)
+    api.CreateFileW.restype = w.HANDLE
+    api.CloseHandle.argtypes = (w.HANDLE,)
+    api.CloseHandle.restype = w.BOOL
+    return api
+
+
+def _matches_entry(name, fixed, identity):
+    """Compare one absent component in the directory that would resolve it."""
+    if name == fixed.name:
+        return True
+    if name.isascii():
+        matches = name.lower() == fixed.name
+        if not matches or identity is None:
+            return matches  # No case-sensitive distinction proven for a future directory.
+    import ctypes
+    from ctypes import wintypes as w
+
+    api = _windows_directory_api()
+    if not name.isascii():
+        compare = api.CompareStringOrdinal
+        compare.argtypes = (w.LPCWSTR, ctypes.c_int, w.LPCWSTR, ctypes.c_int, w.BOOL)
+        result = compare(name, -1, fixed.name, -1, True)
+        if not result:
+            raise ctypes.WinError(ctypes.get_last_error())
+        if result != 2 or identity is None:
+            return result == 2  # CSTR_EQUAL
+
+    query = api.GetFileInformationByHandleEx
+    query.argtypes = (w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD)
+    query.restype = w.BOOL
+    # Read attributes, allow all sharing, open the directory itself (not a redirect).
+    handle = api.CreateFileW(str(fixed.parent), 0x80, 7, None, 3, 0x02200000, None)
+    if handle == w.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        flags = w.DWORD()
+        file_id = (ctypes.c_uint64 * 3)()  # Volume serial and 128-bit file ID.
+        if (not query(handle, 18, file_id, ctypes.sizeof(file_id))  # FileIdInfo
+                or not query(handle, 23, ctypes.byref(flags), ctypes.sizeof(flags))):  # FileCaseSensitiveInfo
+            raise ctypes.WinError(ctypes.get_last_error())
+        if (file_id[0], file_id[1] | file_id[2] << 64) != identity:
+            raise _conflict()
+        return not (flags.value & 1)  # FILE_CS_FLAG_CASE_SENSITIVE_DIR
+    finally:
+        if not api.CloseHandle(handle):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _store_destination(store_path):
+    """Classify before loading or writing, and bind the destination through replace."""
+    if os.name != "nt":
+        return _shared_store(store_path), store_path, None
+    from .manifest import _check_type, _identity, _revision
+
+    def observe(target):
+        try:
+            info = os.lstat(target)
+        except FileNotFoundError:
+            return None
+        if not all(_identity(info)):
+            raise ValueError(f"Missing file identity at {target}")
+        return info
+
+    try:
+        raw = os.fspath(store_path)
+        path = Path(os.path.abspath(raw))
+        if (not path.is_absolute() or not path.name or os.path.basename(raw) in ("", ".", "..")
+                or any(":" in part or (part != ".." and part.endswith((".", " ")))
+                       for part in Path(os.path.splitdrive(raw)[1]).parts)):
+            raise ValueError("Ambiguous store path")
+
+        home = _home_identity()
+        canonical = Path(DEFAULT_STORE_PATH)
+        state = observe(canonical.parent)
+        if state is not None:
+            _check_type(canonical.parent, state, directory=True)
+            state = _identity(state)
+        store = observe(canonical)
+        choice = observe(_DEFAULT_PATH)
+
+        ancestor = path.parent
+        while (folder := observe(ancestor)) is None:
+            if ancestor == ancestor.parent:
+                raise ValueError("Missing store root")
+            ancestor = ancestor.parent
+        # Follow existing aliases for comparison only. A dangling link is not absence.
+        directory = _identity(os.stat(ancestor))
+        if not all(home) or not all(directory):
+            raise ValueError("Missing directory identity")
+        leaf = observe(path) if ancestor == path.parent else None
+        if leaf is not None:
+            actual = os.stat(path)
+            if choice and os.path.samestat(actual, choice):
+                raise ValueError("Reserved default choice")
+            shared = store is not None and os.path.samestat(actual, store)
+        else:
+            parts = path.relative_to(ancestor).parts
+            in_state = directory == state
+            if directory == home and _matches_entry(parts[0], canonical.parent, home):
+                if len(parts) == 1 or state is not None:
+                    raise ValueError("Reserved user state directory")
+                in_state = True
+                parts = parts[1:]
+            if ((directory == home or in_state)
+                    and re.fullmatch(r"[^.]{1,6}~\d+(?:\.[^.]{0,3})?", parts[0])):
+                raise ValueError("Ambiguous short name")
+            if in_state and _matches_entry(parts[0], _DEFAULT_PATH, state):
+                raise ValueError("Reserved default choice")
+            shared = in_state and _matches_entry(parts[0], canonical, state)
+            if shared and len(parts) != 1:
+                raise ValueError("Reserved profile store")
+
+        binding = (ancestor, directory, leaf and _revision(leaf))
+        if shared:
+            binding += (home, state, store and _revision(store), choice and _revision(choice))
+        else:
+            _check_type(ancestor, folder, directory=True)
+            for target, info in ((path, leaf), (canonical, store), (_DEFAULT_PATH, choice)):
+                if info is not None:
+                    _check_type(target, info, directory=False)
+        return shared, path, binding
+    except (ImportError, AttributeError, OSError, ValueError, NotImplementedError) as exc:
+        raise ProfileError(f"Cannot identify profile store {store_path}: {exc}", 3) from exc
+
+
 @contextmanager
-def _edit_store(name, store_path):
-    if not _shared_store(store_path):
-        # Explicit alternate stores are independent of the shared user choice.
-        store = load_store(store_path)
-        yield store
-        save_store_atomic(store, store_path)
+def _edit_store(name, store_path, *, replacement=...):
+    """A named edit loads the store; a whole replacement supplies its own data."""
+    destination = _store_destination(store_path)
+    shared, path, binding = destination
+    if not shared:
+        if replacement is ...:
+            exists = binding[2] is not None if binding else os.path.exists(path)
+            replacement = _load_alternate(path, exists)
+        yield replacement
+        if _store_destination(path) != destination:
+            raise _conflict()
+        _save_alternate(replacement, path, binding)
         return
+
     with user_state_guard(exclusive=True):
+        if binding and _store_destination(path) != destination:
+            raise _conflict()
         choice, choice_revision = _read_default()
         _assert_mutable(name, choice)
-        store, revision = _read_store()
+        current, revision = _read_store()
+        store = current if replacement is ... else replacement
         yield store
-        _validate_store(store)
+        _validate_store(store, require_schema=True)
+        selected = choice and choice["profile"]
+        if selected and current["profiles"].get(selected) != store["profiles"].get(selected):
+            _assert_mutable(selected, choice)
+        if binding and _store_destination(path) != destination:
+            raise _conflict()
         _publish(Path(DEFAULT_STORE_PATH), store, revision, choice_revision=choice_revision)
 
 
@@ -324,7 +514,11 @@ def load_store(store_path: str = DEFAULT_STORE_PATH) -> dict:
     """Load and validate the profile store."""
     if __package__ and _shared_store(store_path):
         return _read_store(require_schema=False)[0]
-    if not os.path.exists(store_path):
+    return _load_alternate(store_path, os.path.exists(store_path))
+
+
+def _load_alternate(store_path, exists):
+    if not exists:
         return {"schema_version": SCHEMA_VERSION, "profiles": {}}
     try:
         with open(store_path, "r", encoding="utf-8") as fh:
@@ -345,37 +539,45 @@ def load_store(store_path: str = DEFAULT_STORE_PATH) -> dict:
 
 def save_store_atomic(store: dict, store_path: str = DEFAULT_STORE_PATH) -> None:
     """Atomically write the store: mkdirs, temp file, os.replace."""
-    if _shared_store(store_path):
-        with user_state_guard(exclusive=True):
-            choice, choice_revision = _read_default()
-            current, revision = _read_store()
-            _validate_store(store, require_schema=True)
-            if choice is not None:
-                name = choice["profile"]
-                if current["profiles"].get(name) != store["profiles"].get(name):
-                    _assert_mutable(name, choice)
-            _publish(Path(DEFAULT_STORE_PATH), store, revision, choice_revision=choice_revision)
-        return
+    with _edit_store(None, store_path, replacement=store):
+        pass
+
+
+def _save_alternate(store, store_path, binding):
     store_dir = os.path.dirname(store_path)
-    tmp_path: Optional[str] = None
+    staged = None
     try:
-        os.makedirs(store_dir, exist_ok=True)
+        if not binding:
+            os.makedirs(store_dir, exist_ok=True)
+        elif binding[0] != store_path.parent:
+            from .manifest import _identity
+
+            ancestor, directory, _ = binding
+            os.makedirs(store_dir)
+            shared, _, binding = _store_destination(store_path)
+            if (shared or _identity(os.stat(ancestor)) != directory
+                    or binding[0] != store_path.parent or binding[2] is not None):
+                raise _conflict()
         fd, tmp_path = tempfile.mkstemp(dir=store_dir, suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            staged = os.fstat(fd)
             json.dump(store, fh, indent=2)
             fh.write("\n")
+        if binding and _store_destination(store_path) != (False, store_path, binding):
+            raise _conflict()
+        if not os.path.samestat(staged, os.lstat(tmp_path)):
+            raise _conflict()
         os.replace(tmp_path, store_path)
-    except ProfileError:
-        if tmp_path is not None and os.path.exists(tmp_path):
-            os.unlink(tmp_path)
-        raise
+        staged = None
     except OSError as exc:
-        if tmp_path is not None and os.path.exists(tmp_path):
-            os.unlink(tmp_path)
-        raise ProfileError(
-            f"Failed to write {store_path}: {exc}",
-            exit_code=3,
-        )
+        raise ProfileError(f"Failed to write {store_path}: {exc}", exit_code=3) from exc
+    finally:
+        if staged is not None:
+            try:
+                if os.path.samestat(staged, os.lstat(tmp_path)):
+                    os.unlink(tmp_path)
+            except OSError:
+                pass
 
 
 def normalize_path(raw: str, base_cwd: str) -> str:
