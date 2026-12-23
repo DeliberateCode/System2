@@ -7,6 +7,18 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-23
+
+### Changed
+
+- System2 now scales planning, delegation, verification, and review to the requested deliverable, actual risk, and available evidence. Analyses, roadmaps, and specifications can conclude without implying implementation authority, while authorized implementation retains its approval boundaries and mandatory final review.
+- Reviewers judge blockers against the current deliverable and distinguish defects that must be corrected now from downstream prerequisites that can be recorded for later work.
+
+### Fixed
+
+- Python quality discovery now preserves `unittest` suites declared in package initializers through `TestCase`, `IsolatedAsyncioTestCase`, or `load_tests` without importing repository code, while package-only initializers remain ignored. Unittest result parsing also prefers the runner's final stderr summary over misleading test output.
+- Executors using bounded plans now consult `spec/tasks.md` and applicable existing design artifacts without requiring an omitted `spec/design.md`.
+
 ## [1.5.1] - 2026-12-21
 
 ### Changed
