@@ -15,7 +15,8 @@ from typing import Optional
 from . import ir
 from .backends import _degradation, _generated, _guidance, claude_code, codex, pi
 from .backends.base import (
-    Backend, build_artifact_ownership, validate_artifact_ownership, validate_project_target,
+    Backend, _resolved_paths_overlap, build_artifact_ownership, validate_artifact_ownership,
+    validate_project_target,
 )
 from .ir import build, manifest, profiles
 
@@ -250,7 +251,7 @@ def _verify_project(base, project, backend, data, *, removing=None):
             }
         elif len(entries) == 1:
             source = os.path.realpath(removed["source_path"])
-            if os.path.commonpath((project, source)) in (project, source):
+            if _resolved_paths_overlap(project, source):
                 raise ValueError("Project overlaps the removed overlay source")
             return _workspace_removal(project, backend, installed, lock, owned, role_pattern)
         # Partial workspace output hashes cover the combined render, not individual sources.
@@ -598,10 +599,21 @@ def _preference_change(base, project, target, name, plan):
     return [str(profiles._HOME), profiles._home_identity(), revision, store, record], publish
 
 
+_MISSING_SUPPRESSION = (
+    "A default is configured. Final removal requires a harness suppression marker that Windows "
+    "cannot safely create. Leave state intact and review removal again on a supported platform."
+)
+
+
 def _change_marker(project, scope, expected):
     """Create without clobbering an intervening marker, or remove one verified revision."""
     if os.name == "nt":
-        raise profiles.ProfileError("Safe suppression marker changes are unavailable on Windows.", 3)
+        if expected is None and scope != "project":
+            raise profiles.ProfileError(_MISSING_SUPPRESSION, 3)
+        raise profiles.ProfileError(
+            "Windows cannot safely change suppression markers. "
+            "Leave state intact and review the change again on a supported platform.", 3
+        )
     path, data = _marker(scope)
     name = Path(path).name
     parent = Path(project) / ".system2"
@@ -787,6 +799,8 @@ def _uninstall_change(base, project, backend, name, plan, stack):
             plan["effects"] += f" Keep persistent {target} suppression at {marker_path} until explicitly enabled."
         if "project" in markers:
             plan["effects"] += " Project-wide suppression also remains."
+        if create_marker and os.name == "nt":
+            plan["effects"] += " " + _MISSING_SUPPRESSION
         changes = dict.fromkeys(owned)
         binding = [str(profiles._HOME), profiles._home_identity(), preference, markers.copy(), marker_data.decode()]
     for path, text in changes.items():
@@ -841,6 +855,7 @@ def _uninstall_change(base, project, backend, name, plan, stack):
             raise _changed()
         if target == "claude-code":
             claude_code._remove_cache_dirs(project, report["prune_if_empty"])
+        return changes
 
     return [revisions, binding], publish
 
@@ -872,7 +887,7 @@ def _prepare_change(base, project, backend, operation, operands, plan, stack=Non
     user = operation in ("set-default", "clear-default")
     if not user:
         installed = os.path.realpath(base)
-        if os.path.commonpath((installed, root)) in (installed, root):
+        if _resolved_paths_overlap(installed, root):
             raise ValueError("Project and installed compiler inputs must be separate")
         manifest._checked_stat(root, directory=True)
     if stack is not None:

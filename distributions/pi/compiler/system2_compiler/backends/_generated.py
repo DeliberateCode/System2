@@ -195,7 +195,10 @@ def _apply_uninstall(project, changes, check=None):
     original = {rel: _file_stamp(target(rel)) for rel in changes}
     if (os.name == "nt" and not callable(getattr(os, "fchmod", None))
             and any(text is not None for text in changes.values())):
-        raise OSError("Uninstall replacements require os.fchmod")
+        raise OSError(
+            "Windows cannot safely replace files during partial uninstall without os.fchmod. "
+            "Leave state intact and review removal again on a supported platform."
+        )
     backups = {}
     published = {}
     try:

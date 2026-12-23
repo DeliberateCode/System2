@@ -62,8 +62,7 @@ def _identity(info):
     return info.st_dev, info.st_ino
 
 
-def _checked_stat(path, *, directory=False, user=False):
-    info = os.lstat(path)
+def _check_type(path, info, *, directory):
     if os.name == "nt" and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
         tag = getattr(info, "st_reparse_tag", 0)
         if not tag or tag & 0x20000000:  # Unknown tag or name surrogate.
@@ -74,6 +73,11 @@ def _checked_stat(path, *, directory=False, user=False):
         valid = stat.S_ISREG(info.st_mode) and info.st_nlink == 1
     if not valid:
         raise ValueError(f"Unsafe file type or link: {path}")
+
+
+def _checked_stat(path, *, directory=False, user=False):
+    info = os.lstat(path)
+    _check_type(path, info, directory=directory)
     if hasattr(os, "geteuid"):
         owners = (os.geteuid(),) if user else (os.geteuid(), 0)
         if info.st_uid not in owners or info.st_mode & 0o022:

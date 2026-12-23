@@ -17,6 +17,7 @@ from . import _degradation, _generated
 from .base import (
     DoctorReport,
     UninstallResult,
+    _resolved_paths_overlap,
     lock_sources_outside_project,
     validate_project_target,
 )
@@ -1550,8 +1551,7 @@ def _verified_cache(project, base, entry, *, final_lock=None, installed=None):
     source = entry.get("source_path")
     if not isinstance(source, str) or not os.path.isabs(source) or os.path.normpath(source) != source:
         raise ValueError(f"Cannot establish the source of {name}")
-    roots = os.path.realpath(project), os.path.realpath(source)
-    if os.path.commonpath(roots) in roots:
+    if _resolved_paths_overlap(os.path.realpath(project), os.path.realpath(source)):
         raise ValueError(f"Project overlaps source of {name}")
     if final_lock is not None and "removal" in final_lock:
         manifest = None

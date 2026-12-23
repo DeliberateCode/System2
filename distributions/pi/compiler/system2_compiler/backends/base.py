@@ -54,10 +54,19 @@ def _sha256_bytes(content: bytes) -> str:
 
 
 def _resolved_path_is_within(path: str, root: str) -> bool:
-    try:
-        return os.path.commonpath((path, root)) == root
-    except ValueError:
-        return False
+    if os.name == "nt" and os.path.isabs(path) and os.path.isabs(root):
+        drive = os.path.splitdrive(path)[0]
+        root_drive = os.path.splitdrive(root)[0]
+        if all(
+            len(d) == 2 and d[1] == ":" and d.isascii() and d[0].isalpha()
+            for d in (drive, root_drive)
+        ) and os.path.normcase(drive) != os.path.normcase(root_drive):
+            return False
+    return os.path.commonpath((path, root)) == root
+
+
+def _resolved_paths_overlap(first: str, second: str) -> bool:
+    return _resolved_path_is_within(first, second) or _resolved_path_is_within(second, first)
 
 
 def validate_project_target(project_path: str, relative_path: object) -> str:

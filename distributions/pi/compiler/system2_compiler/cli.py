@@ -263,12 +263,14 @@ def _resolve_overlay_paths(
 def _do_compose(args, target: str, from_lock_verb: bool = False) -> int:
     """Run the compose→emit pipeline (shared by ``compile`` and ``from-lock``)."""
     project = os.path.abspath(args.project)
-    if os.name != "nt" or args.dry_run or not (target == "claude-code" or args.workspace):
+    if os.name != "nt" or not (target == "claude-code" or args.workspace):
         return _compose_project(args, target, project, from_lock_verb)
 
     try:
         original = manifest._checked_stat(project, directory=True)
         root = os.path.realpath(project, strict=True)
+        if args.dry_run:
+            return _compose_project(args, target, root, from_lock_verb)
         with selection._project_guard(root) as fd:
             def check_project():
                 held = os.fstat(fd)
@@ -536,60 +538,15 @@ def _consumer_uninstall(args, base, project, backend, options):
     if preview.errors:
         return preview
 
-    def verify_claude():
-        try:
-            lock, agents, removed = selection._verify_claude_removal(base, project, args.name)
-        except selection._READ_ERRORS as exc:
-            raise selection._change_error("uninstall", exc, {}) from exc
-        remaining = [entry for entry in lock["overlays"] if entry["name"] != args.name]
-        if (preview.is_last_overlay != (not remaining)
-                or not args.dry_run and revision != lock_revision()):
-            raise selection._changed()
-        if remaining:
-            preview.artifacts_removed[:] = removed
-        return lock, agents, remaining
-
-    preview_only = args.dry_run or (preview.injection_warnings and not args.allow_injection)
+    windows_write = os.name == "nt" and not args.dry_run
     review_required = (
         "A default is configured. Preview uninstall with --review --dry-run "
         "--format json, then use --apply-reviewed only after confirmation."
     )
-    if os.name == "nt" and not args.dry_run:
-        if preview_only:
-            if backend.name == "claude-code":
-                verify_claude()
-            return preview
-
-        # Publish the checked inventory, never redispatch uninstall on a replacement lock.
-        plan = selection._plan("uninstall")
-        report = plan["report"]
-        try:
-            with ExitStack() as guards:
-                publish = selection._prepare_change(
-                    base, project, backend, "uninstall", {"name": args.name}, plan, guards,
-                )
-                if (revision is None or revision != lock_revision()
-                        or preview.removed != report["removed"]
-                        or [entry["name"] for entry in preview.remaining] != plan["proposed"]
-                        or preview.is_last_overlay != report["is_last_overlay"]
-                        or preview.injection_warnings != report["injection_warnings"]):
-                    raise selection._changed()
-                if report["is_last_overlay"] and report["default"] is not None:
-                    raise ir_profiles.ProfileError(review_required)
-                if backend.name == "claude-code":
-                    verify_claude()
-                publish()
-        except ir_profiles.ProfileError:
-            raise
-        except selection._READ_ERRORS as exc:
-            raise selection._change_error("uninstall", exc, report) from exc
-        preview.files_written[:] = plan["writes"]
-        return preview
-
     with ExitStack() as guards:
-        if not args.dry_run:
+        if not args.dry_run and not windows_write:
             guards.enter_context(selection._project_guard(project))
-        if preview.is_last_overlay:
+        if preview.is_last_overlay and not windows_write:
             if not args.dry_run:
                 guards.enter_context(ir_profiles.user_state_guard(exclusive=False))
             if ir_profiles.read_default() is not None:
@@ -602,6 +559,52 @@ def _consumer_uninstall(args, base, project, backend, options):
                 if not report["is_last_overlay"] or not report["default"]:
                     raise ir_profiles.ProfileError("Removal plan changed. Preview uninstall again.", 2)
                 preview.files_written.extend(plan["writes"])
+
+        def verify_claude():
+            try:
+                lock, agents, removed = selection._verify_claude_removal(base, project, args.name)
+            except selection._READ_ERRORS as exc:
+                raise selection._change_error("uninstall", exc, {}) from exc
+            remaining = [entry for entry in lock["overlays"] if entry["name"] != args.name]
+            if (preview.is_last_overlay != (not remaining)
+                    or not args.dry_run and revision != lock_revision()):
+                raise selection._changed()
+            if remaining:
+                preview.artifacts_removed[:] = removed
+            return lock, agents, remaining
+
+        preview_only = args.dry_run or (preview.injection_warnings and not args.allow_injection)
+        if windows_write and not preview_only:
+            # Publish only the guarded inventory; backend redispatch could switch locks.
+            plan = selection._plan("uninstall")
+            report = plan["report"]
+            try:
+                publish = selection._prepare_change(
+                    base, project, backend, "uninstall", {"name": args.name}, plan, guards,
+                )
+                if (revision is None or revision != lock_revision()
+                        or preview.removed != report["removed"]
+                        or [entry["name"] for entry in preview.remaining] != plan["proposed"]
+                        or preview.is_last_overlay != report["is_last_overlay"]
+                        or preview.injection_warnings != report["injection_warnings"]):
+                    raise selection._changed()
+                if preview.is_last_overlay and report["default"] is not None:
+                    message = selection._MISSING_SUPPRESSION if plan["writes"] else review_required
+                    raise ir_profiles.ProfileError(message)
+                changes = publish()
+            except ir_profiles.ProfileError:
+                raise
+            except selection._READ_ERRORS as exc:
+                raise selection._change_error("uninstall", exc, report) from exc
+            if backend.name == "claude-code" and not preview.is_last_overlay:
+                # Use deployed names from the committed inventory, under the caller's project path.
+                preview.artifacts_removed[:] = [os.path.join(project, ".system2", "overlays", args.name)]
+                preview.artifacts_removed.extend(
+                    os.path.join(project, *path.split("/")) for path, text in changes.items()
+                    if text is None and path.startswith(".claude/agents/")
+                )
+            preview.files_written[:] = plan["writes"]
+            return preview
 
         if backend.name == "claude-code" and (preview_only or preview.is_last_overlay):
             verify_claude()
