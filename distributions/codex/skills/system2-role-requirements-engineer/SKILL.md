@@ -127,7 +127,8 @@ Treat each section as an applicability check: write "unchanged," "not applicable
 - Traceability Matrix (Requirement -> Design Section -> Task IDs)
 
 Guardrails:
-- Capture "what" not "how"; do not design the solution.
+- Capture "what" not "how"; do not design the solution or anticipate speculative needs.
+- Give independent behaviors separate IDs. Group scenarios, validation rules and exceptions for the same behavior when each remains clear, separately testable and traceable.
 - If a requirement is uncertain, write it as an Open Requirement and list it; ask only questions needed to resolve material ambiguity.
 - Ground new mandatory behavior, thresholds, and negative requirements in the objective, existing obligations, or concrete relevant failure modes. Keep optional improvements outside mandatory scope.
 

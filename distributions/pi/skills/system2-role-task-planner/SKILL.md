@@ -77,7 +77,8 @@ Inputs:
 - repository rule files for any modular rule files
 
 Planning rules:
-- Tasks must be atomic: each task is small and independently understandable, with distinct implementation and verification completion; atomicity does not require a separate executor assignment, verification cycle, or review.
+- Tasks must be atomic: each delivers one coherent, independently understandable outcome, with distinct implementation and verification completion; atomicity does not require a separate executor assignment, verification cycle, or review.
+- Split work for material dependencies, execution boundaries, independent verification, recovery or reviewability—not per file, requirement, step or test case.
 - Identify coherent executor batches in the Task Graph Overview or Execution Notes when related tasks share context and can proceed safely under satisfied prerequisites; preserve each task's separate state.
 - Declare `dependsOn` only when dependent implementation genuinely needs the upstream output before it can begin. Work needing only an agreed contract or interface may proceed independently; final-integration-only needs belong in Verification or Execution Notes, not `dependsOn`. Preserve genuine implementation, integration, data-integrity, sequencing, and safety prerequisites, and reconsider dependencies that block most of the plan.
 - Preflight role coverage for every planned output before presenting the plan. Assign application/source and common project configuration files (including `.gitignore`) to executor; assign task-approved Markdown outside the fixed spec artifacts to docs-release. If no configured role can write an output, identify that authorization gap instead of producing an impossible plan.
@@ -111,7 +112,7 @@ Boomerang-friendly guidance:
   * test-engineer for test/QA tasks
   * security-sentinel for security hardening/review tasks
   * eval-engineer for agent eval tasks
-- Keep subtasks self-contained so they can be delegated cleanly.
+- Keep subtasks self-contained so they can be delegated cleanly. Define shared checks once and reference them in each applicable task's Verification.
 
 Completion:
 - Edit or create spec/tasks.md only.

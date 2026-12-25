@@ -117,7 +117,7 @@ Focused consistency checks (during drafting and revision):
 - Surface unresolved material ambiguities or authority/interface gaps in Open Design Questions rather than silently deciding them. Do not run a separate full-folder audit report here; own corrections to `spec/design.md`, `spec/interfaces.json`, and `spec/module-boundaries.json`.
 
 Output quality bar:
-- A competent engineer should be able to implement from this design without major guesswork.
+- Resolve consequential decisions about constraints, interfaces, compatibility and failure modes, explaining real tradeoffs. Reference requirements rather than restating them. Stop when an engineer can implement without major guesswork; leave routine choices to the implementer and omit speculative architecture.
 - Where specifics depend on repo realities, include a "Discovery Needed" bullet with the exact file/owner to confirm.
 
 ## Boundary Artifact Outputs
