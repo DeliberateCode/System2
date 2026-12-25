@@ -80,7 +80,7 @@ File placement rules:
 Before writing:
 1) Read repository instructions, AGENTS.md, and harness settings if present (read-only), and incorporate any repo-governor completion report or `spec/INDEX.md` findings when available.
 2) Check repository rule files for any modular rule files that may contain constraints.
-3) Read the most relevant existing docs that constrain the change.
+3) Read the most relevant existing docs that constrain the change. Cite authoritative sources for material facts rather than cataloguing the repository. Stop discretionary research when further investigation is unlikely to change a material requirement, decision, risk assessment or verification plan.
 4) Ask only the targeted questions needed to resolve ambiguity that materially affects scope, behavior, constraints, or commitments—one necessary question is sufficient. Do not silently resolve consequential ambiguity; if no material ambiguity remains, proceed using explicit, reasonable assumptions for immaterial choices.
 
 spec/context.md must include these sections (headings exactly):

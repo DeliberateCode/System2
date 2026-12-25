@@ -48,7 +48,7 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "11a37c5d270d223d2d21518f882de93410e9db63bb0dd811d84354b45aad9378"
+        "sha256": "e46e91d01b40eea95ac14d1221a72a3d71446849b2bd3775b90ff4f826a0b993"
       },
       {
         "path": "skills/system2/agents/openai.yaml",
@@ -92,7 +92,7 @@
       },
       {
         "path": "skills/system2-role-spec-coordinator/SKILL.md",
-        "sha256": "820868859c7ad82e92efac6bec7f736fafc849612afe75a3c10c9640f96508c3"
+        "sha256": "c155dae7de2229f5ea0fecb76318ba742d815d4ffb0c164a7d80a2f073d9e4f2"
       },
       {
         "path": "skills/system2-role-spec-coordinator/agents/openai.yaml",
@@ -100,7 +100,7 @@
       },
       {
         "path": "skills/system2-role-requirements-engineer/SKILL.md",
-        "sha256": "b93bfc85805cd586dc3edfe9aabac718c528a757255abeed13bfe0105f7965cb"
+        "sha256": "3edae32e0957dde321c4ff4878824e5f75bb201f759243037189e1d67483e21d"
       },
       {
         "path": "skills/system2-role-requirements-engineer/agents/openai.yaml",
@@ -108,7 +108,7 @@
       },
       {
         "path": "skills/system2-role-design-architect/SKILL.md",
-        "sha256": "81ffffbbc8e00790d3bb8e46b03221e24f0741942ffbfa333a3642f7ec725f39"
+        "sha256": "445e96d41693a9491c8c3fdf2b8e226637e011b41e1e4d5737a115aa145736cf"
       },
       {
         "path": "skills/system2-role-design-architect/agents/openai.yaml",
@@ -116,7 +116,7 @@
       },
       {
         "path": "skills/system2-role-task-planner/SKILL.md",
-        "sha256": "5e8b2fd50d5f63bf73c73c757c4dfba619aac2ed901d0351f0f129f3ac61fd3f"
+        "sha256": "b04a55cdcb43a50b7398bcd075da8c5e74c6963ae3342e226e5d2863c86ecb4e"
       },
       {
         "path": "skills/system2-role-task-planner/agents/openai.yaml",
@@ -164,7 +164,7 @@
       },
       {
         "path": "skills/system2-role-code-reviewer/SKILL.md",
-        "sha256": "ed165a64d57cba346b394196e83eea07e65f3eeb7eb297c7e4080e1eb3c60fc9"
+        "sha256": "ec8bc9b4d3e06bf7388c2b9786bfc7a7d5b49e6e79e3f8722e540d51d3c68b97"
       },
       {
         "path": "skills/system2-role-code-reviewer/agents/openai.yaml",
