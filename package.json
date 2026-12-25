@@ -1,6 +1,6 @@
 {
   "name": "@deliberatecode/system2",
-  "version": "1.5.3",
+  "version": "1.5.4",
   "private": true,
   "description": "Deliberate, spec-driven engineering workflows for Pi.",
   "keywords": [
