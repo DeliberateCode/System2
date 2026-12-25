@@ -7,6 +7,14 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.4] - 2026-12-24
+
+### Changed
+
+- System2 now defaults to bounded plans when they support independent delivery and review. It expands only the parts that need more detail to address a specific decision, risk, or obligation. Planning budgets are guides, not targets or caps.
+- Specialists stop research and design once the consequential questions are settled, group related scenarios, and split tasks by outcome rather than by file or test.
+- Reviewers check for over-specification as well as omissions. Excess detail blocks approval only when it causes a concrete problem, such as expanding scope or creating substantial avoidable work.
+
 ## [1.5.3] - 2026-12-23
 
 ### Fixed
