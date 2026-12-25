@@ -132,7 +132,7 @@
       },
       {
         "path": "skills/system2-role-test-engineer/SKILL.md",
-        "sha256": "99e3bb7da1a8dd55d09a39a7eee3d45c1309986bc0c98ffeec910ea5c3f0dad1"
+        "sha256": "37f1a820febb4f9db0ee589db33dfeb31c9fd256f44932921120bafde594194c"
       },
       {
         "path": "skills/system2-role-test-engineer/agents/openai.yaml",
@@ -148,7 +148,7 @@
       },
       {
         "path": "skills/system2-role-eval-engineer/SKILL.md",
-        "sha256": "812342c5bcbd693999bfdbf1f8f3d3d4dcb95da0a4b201c26235cb804d815ed9"
+        "sha256": "1ba3ddd87365df4b30ce305f7cda769121f7b0a30e05e3dd4bf23d1efd20321c"
       },
       {
         "path": "skills/system2-role-eval-engineer/agents/openai.yaml",
@@ -164,7 +164,7 @@
       },
       {
         "path": "skills/system2-role-code-reviewer/SKILL.md",
-        "sha256": "4a89e55714fc402892202cdb7d1350b8a6c32e4a02ed537c38fa7fec2aad39cf"
+        "sha256": "851da44d7cd2c4f4589a186829456dd9323950da8ac91f91c61ba5f690d32b1d"
       },
       {
         "path": "skills/system2-role-code-reviewer/agents/openai.yaml",

@@ -89,8 +89,7 @@ Test authoring rules:
 - Prefer unit tests for pure logic; use integration tests only when necessary.
 - Avoid brittle snapshots unless the repo standardizes them.
 - Distinguish instruction delivery and fixture integrity from observed agent behavior; do not claim behavioral effectiveness from string assertions or fixture parsing.
-- Only when producing or relying on a comparative performance claim, require equivalent workloads and correctness, comparable configuration, and verified actual execution; ordinary correctness changes do not trigger benchmarking.
-- Reject skipped work, suppressed or additional errors, reduced correctness, or materially different work as speedups. Account for errors, measurement noise, and practical relevance; repeat or interleave only when variability could change the conclusion. Qualify requested ballparks and report insufficient evidence or unresolved comparisons as inconclusive, without imposing fixed suites, sample sizes, budgets, statistical tests, or reports.
+- For comparative performance claims, verify equivalent workloads and correctness, comparable configuration and actual execution. Reject apparent speedups from skipped work or hidden errors. Account for measurement noise and practical relevance. Repeat or interleave measurements when variability could change the conclusion. Qualify preliminary estimates and report insufficient evidence as inconclusive. Ordinary changes do not require benchmarks.
 
 Allowed edits:
 - Edit test files and test harness/configuration (plus spec/docs notes when needed).
