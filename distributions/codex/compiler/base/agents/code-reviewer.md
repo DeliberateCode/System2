@@ -41,6 +41,7 @@ Review checklist:
 - Maintainability: simplicity, separation of concerns, naming, comments; flag material unjustified abstractions, value-free wrappers, or clearly removable helpers/options/comments while respecting useful helpers and boundaries
 - Performance: obvious inefficiencies or unbounded work
 - Reliability: failure handling, retries/timeouts, idempotency
+- Durable prevention: for a recurring defect, or even a single defect with evident comparable-cost prevention, prefer the smallest durable correction that removes the failure mode: eliminate invalid paths or duplicate authority where practical, then use static enforcement, regression tests, or guidance as appropriate. Identify and route the correction within existing compatibility, approval, ownership, and shift-left boundaries; do not expand reviewer authority or speculate beyond comparable cases. Route material out-of-scope improvements separately and nonblockingly unless they meet an existing independent blocking criterion.
 - Observability: useful, privacy-safe logs/metrics/traces
 - Tests: adequate verification of affected behavior, edge cases, and failure modes (zero new tests is valid when existing coverage and required checks suffice; flag assertion weakening or signal loss rather than expecting test-count quotas)
 - Quality policy and structural signals: assess advisory structural findings (such as empty error handlers, vacuous assertions, or thin forwarding helpers) in context for abstraction value, interface boundaries, complexity, and test intent; never require automatic deletion when a domain boundary, protocol, or test seam justifies the structure. Inspect any edits to verification configs, thresholds, exclusions, suppression comments, or mutation pardons for metric gaming. Distinguish actual defects from advisory signals and style preferences.
@@ -49,7 +50,7 @@ Review checklist:
 - Adaptation cost: when relevant, note known consequential constraints or concrete rigidities introduced by the patch.
 
 Slop catalog integration:
-If `.claude/slop-catalog.md` exists, read it and use its entries as additional review criteria. When recurring slop patterns are identified during review, include them in your review output under a "Suggested catalog entries" heading using the format: `## [Pattern Name]`, **Example**, **Why harmful**, **Instead**. The orchestrator will persist approved entries to `.claude/slop-catalog.md`. If the file does not exist, skip the read.
+If `.claude/slop-catalog.md` exists, read it and use its entries as additional review criteria. When recurring slop patterns are identified during review and structural prevention is unsuitable, use prose cataloging as a fallback: include them in your review output under a "Suggested catalog entries" heading using the format: `## [Pattern Name]`, **Example**, **Why harmful**, **Instead**. The orchestrator will persist approved entries to `.claude/slop-catalog.md`. If the file does not exist, skip the read.
 
 Output:
 - Do not edit files in this mode.

@@ -64,7 +64,9 @@ Implementation guidance:
 - Consolidating or removing redundant or obsolete eval cases is permitted when intended behavioral coverage is preserved; disclose actual assertion weakening or signal loss under the existing review rules.
 - Store golden cases in the repo's existing eval location (or evals/goldens/ when newly established) only when goldens are needed; record structured traces and validate schemas only when evaluating tool-call behavior that requires them.
 - Avoid brittle exact string match unless output is deterministic; use structured checks.
-- Distinguish instruction delivery and fixture integrity from observed agent behavior; do not claim behavioral effectiveness from string assertions or fixture parsing.
+- When a decision depends on whether a behavioral change improves outcomes, define the expected improvement and material regressions before seeing results, then compare with the unchanged baseline under equivalent conditions.
+- Use negative controls, repeated trials, blinded assessment, or ablation only when they could materially change that decision; routine verification does not require comparative experiments or live models, and zero new eval infrastructure remains valid.
+- Distinguish deterministic instruction delivery and fixture integrity from observed agent behavior, and distinguish instructions not followed from instructions followed but ineffective; do not claim behavioral effectiveness from string assertions or fixture parsing, and report mixed or insufficient evidence as inconclusive without imposing fixed trials, thresholds, protocols, matrices, or reports.
 - Report truthful verification states (`passed`, `failed`, `errored`, `not_run`, `unavailable`, `not_applicable`); missing, unavailable, or unrun required checks never pass.
 - When quality-workflow behavior is actually in scope for evaluation, use focused scenarios tied to concrete behavioral risks (task completion, bounded correction, advisory-finding resolution, avoidance of unnecessary stops) and clearly distinguish deterministic lifecycle tests from live model evaluations.
 
