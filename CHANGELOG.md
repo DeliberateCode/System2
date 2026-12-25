@@ -7,6 +7,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.5] - 2026-12-25
+
+### Changed
+
+- Strengthened specialist guidance for controlled behavioral comparisons, durable structural defect prevention, and valid comparative performance evidence without adding routine evaluation, benchmarking, or review obligations.
+
 ## [1.5.4] - 2026-12-24
 
 ### Changed
