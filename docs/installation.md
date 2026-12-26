@@ -7,7 +7,7 @@ System2 supports Claude Code, Codex, Pi, and Antigravity for its explicit, opt-i
 | **[Claude Code](installation/claude-code.md)** | Restart Claude Code. No `CLAUDE.md` setup required (`/system2:init` is retired). | `/system2:run <task>` |
 | **[Codex](installation/codex.md)** | Restart Codex. No separate System2 setup. | `$system2:system2 <task>` |
 | **[Pi](installation/pi.md)** | Restart Pi or run `/reload`. The package sets up its specialist automatically. | `/system2 <task>` |
-| **[Antigravity](installation/antigravity.md)** | Copy `distributions/antigravity` into `~/.gemini/config/plugins/system2`. | `/system2 <task>` |
+| **[Antigravity](installation/antigravity.md)** | Run `agy plugin install https://github.com/DeliberateCode/System2/tree/main/distributions/antigravity`. | `/system2 <task>` |
 
 Codex, Pi, and Antigravity include the overlay and profile tools in the normal install. These commands need Python 3.11 or newer (`python3`); no separate compiler install or environment setting is required. The per-harness guides also cover explicit migration for older repositories (including legacy System2 `CLAUDE.md` personas and Pi/Codex preview files).
 

@@ -109,15 +109,13 @@ Restart Pi or run `/reload`, then invoke `/system2 <your task>`. The package set
 
 ### Antigravity
 
-Copy `distributions/antigravity` into your global Antigravity plugins directory:
+In your terminal (syncs with both Antigravity App and `agy` CLI):
 
 ```sh
-git clone https://github.com/DeliberateCode/System2.git
-mkdir -p ~/.gemini/config/plugins
-cp -R System2/distributions/antigravity ~/.gemini/config/plugins/system2
+agy plugin install https://github.com/DeliberateCode/System2/tree/main/distributions/antigravity
 ```
 
-Invoke `/system2 <your task>` explicitly in your project conversation. The plugin extends Antigravity's base orchestrator with workflow skills, registers all 13 specialist roles as native subagents, and bundles the compiler for overlays and profiles. See [Antigravity installation](docs/installation/antigravity.md).
+Invoke `/system2 <your task>` explicitly in your project conversation. The plugin extends Antigravity's base orchestrator with workflow skills, registers all 13 specialist roles as native subagents, and bundles the compiler for overlays and profiles. See [Antigravity installation](docs/installation/antigravity.md) for manual installation without the CLI.
 
 If you used the earlier branch previews, follow the migration steps for [Codex hooks](docs/installation/codex.md#migrating-from-the-hook-based-preview) or [Pi project files](docs/installation/pi.md#migrating-projects-initialized-with-the-pi-preview) before updating.
 
