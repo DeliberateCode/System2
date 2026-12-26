@@ -31,6 +31,7 @@ from system2_compiler import ir  # noqa: E402
 from system2_compiler.ir import build as ir_build  # noqa: E402
 from system2_compiler.ir import manifest as ir_manifest  # noqa: E402
 from system2_compiler.backends._guidance import PI_AUXILIARY_READER  # noqa: E402
+from system2_compiler.backends.antigravity import AntigravityBackend  # noqa: E402
 from system2_compiler.backends.codex import CodexBackend  # noqa: E402
 from system2_compiler.backends.pi import PiBackend  # noqa: E402
 from system2_compiler.channel_version import _read_source_version  # noqa: E402
@@ -301,6 +302,15 @@ def _distribution_inputs(channel: str, ctx: _Context):
                 ctx.compiler_root, "tools", "templates"
             ), ctx.compiler_root),
         ])
+    elif channel == "antigravity":
+        inputs.extend([
+            ("backend/antigravity", os.path.join(
+                backend_root, "antigravity.py"
+            ), ctx.compiler_root),
+            ("backend/capabilities/antigravity", os.path.join(
+                backend_root, "capabilities", "antigravity.json"
+            ), ctx.compiler_root),
+        ])
     else:
         raise ValueError(f"unknown distribution channel: {channel!r}")
     return inputs
@@ -379,6 +389,31 @@ def _build_pi(dest_abs: str, ctx: _Context) -> None:
     )
 
 
+def _build_antigravity(dest_abs: str, ctx: _Context) -> None:
+    """Regenerate the Antigravity plugin tree + lock + PROVENANCE.json under *dest_abs*."""
+    if os.path.isdir(dest_abs):
+        shutil.rmtree(dest_abs)
+    os.makedirs(dest_abs, exist_ok=True)
+
+    graph = _compose_release(ctx, [], dest_abs, "antigravity")
+    backend = AntigravityBackend()
+    backend.emit(graph, dest_abs)
+    surface = "system2.antigravity.lock.json"
+    lock = _read_release_json(backend.lock_path(dest_abs), trusted_root=dest_abs, surface=surface)
+    _require_channel_version(surface, lock.get(backend.version_key), ctx.release_version)
+    surface = "plugin.json"
+    manifest = _read_release_json(os.path.join(dest_abs, surface), trusted_root=dest_abs, surface=surface)
+    _require_channel_version(surface, manifest.get("version"), ctx.release_version)
+    _bundle_channel_compiler(dest_abs, "antigravity", ctx)
+    _provenance.write_provenance(
+        dest_abs,
+        inputs=_distribution_inputs("antigravity", ctx),
+        generator=GENERATOR,
+        channel_version=ctx.release_version,
+        compiler_root=ctx.compiler_root,
+    )
+
+
 @dataclass(frozen=True)
 class _Artifact:
     name: str
@@ -390,6 +425,8 @@ class _Artifact:
 
 
 REGISTRY: List[_Artifact] = [
+    _Artifact("antigravity", os.path.join("distributions", "antigravity"), "",
+              _build_antigravity),
     _Artifact("codex", os.path.join("distributions", "codex"), "",
               _build_codex),
     _Artifact("pi", os.path.join("distributions", "pi"), "",

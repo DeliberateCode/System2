@@ -1,6 +1,6 @@
 # System2 — Deliberate Engineering Workflows
 
-System2 is a **spec-driven, verification-first** workflow for software engineering with AI assistance. It is available for **Claude Code**, **Codex**, and **Pi**; all three support the same gates, roles, and project artifacts.
+System2 is a **spec-driven, verification-first** workflow for software engineering with AI assistance. It is available for **Claude Code**, **Codex**, **Pi**, and **Antigravity**; all four support the same gates, roles, and project artifacts.
 
 ## What is System2?
 
@@ -66,15 +66,16 @@ These files form the contract between planning, implementation, and verification
 
 ## Choose a harness
 
-All three harnesses are supported ways to run System2. System2 is explicitly opt-in on every harness: installing it makes its commands available without creating or modifying your repository's `CLAUDE.md` or `AGENTS.md`, and ordinary conversations in the same repository stay outside System2.
+All four harnesses are supported ways to run System2. System2 is explicitly opt-in on every harness: installing it makes its commands available without creating or modifying your repository's `CLAUDE.md` or `AGENTS.md`, and ordinary conversations in the same repository stay outside System2.
 
 | Harness | Start command | Role execution | Host authority |
 |---------|---------------|----------------|----------------|
 | **Claude Code** | `/system2:run <task>` | Native subagents | Claude Code permissions and plugin hooks |
 | **Codex** | `$system2:system2 <task>` | Native subagent threads | Codex sandbox, approvals, and tools |
 | **Pi** | `/system2 <task>` | Separate Pi processes via the official subagent extension | Pi tools, project trust, and configuration |
+| **Antigravity** | `/system2 <task>` | Native plugin subagents via `invoke_subagent` | Antigravity sandbox, approvals, and tool permissions |
 
-Codex and Pi give specialists separate context, but System2's workflow and approval rules are instructions, not programmatic checks.
+Codex, Pi, and Antigravity give specialists separate context, but System2's workflow and approval rules are instructions, not programmatic checks.
 
 ### Claude Code
 
@@ -105,6 +106,18 @@ pi install git:github.com/DeliberateCode/System2
 ```
 
 Restart Pi or run `/reload`, then invoke `/system2 <your task>`. The package sets up its specialist automatically and includes the compiler for overlays and profiles.
+
+### Antigravity
+
+Copy `distributions/antigravity` into your global Antigravity plugins directory:
+
+```sh
+git clone https://github.com/DeliberateCode/System2.git
+mkdir -p ~/.gemini/config/plugins
+cp -R System2/distributions/antigravity ~/.gemini/config/plugins/system2
+```
+
+Invoke `/system2 <your task>` explicitly in your project conversation. The plugin extends Antigravity's base orchestrator with workflow skills, registers all 13 specialist roles as native subagents, and bundles the compiler for overlays and profiles. See [Antigravity installation](docs/installation/antigravity.md).
 
 If you used the earlier branch previews, follow the migration steps for [Codex hooks](docs/installation/codex.md#migrating-from-the-hook-based-preview) or [Pi project files](docs/installation/pi.md#migrating-projects-initialized-with-the-pi-preview) before updating.
 
@@ -152,6 +165,7 @@ Use the harness-specific doctor command for a read-only status summary:
 | Claude Code | `/system2:doctor` |
 | Codex | `$system2:system2-doctor` |
 | Pi | `/system2-doctor` |
+| Antigravity | `/system2-doctor` |
 
 ## Harness boundaries
 
@@ -179,6 +193,7 @@ For example, if you have a profile named `design`, run **one** of these commands
 | Claude Code | `/system2:compose --set-default design` |
 | Codex | `$system2:system2-compose --set-default design` |
 | Pi | `/system2-compose --set-default design` |
+| Antigravity | `/system2-compose --set-default design` |
 
 Explicit project compositions take precedence. Use your harness's doctor command with `--default` to see what a new workflow would use, or put `--no-default` before the task to skip the default once. Resuming a workflow keeps its original selection.
 
@@ -240,6 +255,7 @@ See the [compiler README](compiler/README.md) for compiler usage and focused ver
 | Claude Code | `/plugin list` | Restart Claude Code |
 | Codex | `codex plugin list --json` | Restart Codex |
 | Pi | `pi list` | Run `/reload` or restart Pi |
+| Antigravity | Open `system2` in Customizations / Plugins | Discovered automatically (refresh UI if needed) |
 
 If a System2 command is missing, verify installation and reload the harness. If Pi reports a specialist setup problem, use `/system2-setup` to check or retry; it is not an installation step. For channel-specific update and removal commands, see [Installation and Updating](docs/installation.md).
 

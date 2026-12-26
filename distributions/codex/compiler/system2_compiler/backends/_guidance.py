@@ -1,4 +1,4 @@
-"""Markdown projection shared by Codex and Pi."""
+"""Markdown projection shared by Codex, Pi, and Antigravity."""
 
 import re
 from pathlib import Path
@@ -139,7 +139,12 @@ def _consultations(gate, content=None, *, inherited=False) -> List[str]:
 
 
 def render_orchestrator_guidance(
-    ir: System2Graph, skill_ref: Callable[[str], str], dispatch: str, content=None
+    ir: System2Graph,
+    skill_ref: Callable[[str], str],
+    dispatch: str,
+    content=None,
+    *,
+    role_heading: str = "Available role skills (listed in workflow order; use only when relevant):",
 ) -> List[str]:
     principles = _template_section(ir, "Operating principles")
     lines = [*principles.splitlines(), "", *_template_section(ir, "Human communication policy").splitlines(), ""]
@@ -227,7 +232,7 @@ def render_orchestrator_guidance(
         "completion summary before dispatching the next dependent role, and never have "
         "two agents edit the same checkout concurrently. A missing or failed delegation "
         "is not a completed role: report the blocker rather than switching roles in-place.",
-        "", "Available role skills (listed in workflow order; use only when relevant):",
+        "", role_heading,
     ])
     for index, role in enumerate(ir.delegation_contract.preferred_order, 1):
         responsibility = responsibilities.get(role)
@@ -373,7 +378,7 @@ def overlay_doctor_guidance(target: str, lock: str) -> List[str]:
 
 
 def use_workspace_overlay(target: str, lock: str, workflow: str, compose_ref: str) -> List[str]:
-    command = "/system2" if target == "pi" else "$system2:system2"
+    command = "/system2" if target in ("pi", "antigravity") else "$system2:system2"
     request = (
         'Parse the expanded Request. Pi removes grouping quotes and collapses unquoted '
         'whitespace, including newlines. `/system2 "--no-default" review` means bypass '
@@ -599,7 +604,7 @@ def render_inherited(
     ir: System2Graph, content: Mapping[Tuple[str, str], bytes], target: str
 ) -> dict:
     """Project only additions. Native configuration is never inherited."""
-    if target not in ("claude-code", "codex", "pi"):
+    if target not in ("claude-code", "codex", "pi", "antigravity"):
         raise ValueError(f"Unknown target: {target}")
     lead = _orchestrator_overlays(ir, lambda name: f"`{name}`", content)
     if any(gate.consultations for gate in ir.gate_graph.gates):

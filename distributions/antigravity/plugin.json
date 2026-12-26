@@ -1,0 +1,16 @@
+{
+  "name": "system2",
+  "displayName": "System2",
+  "version": "1.5.5",
+  "description": "Deliberate, spec-driven engineering workflows for Antigravity.",
+  "author": {
+    "name": "DeliberateCode",
+    "url": "https://github.com/DeliberateCode"
+  },
+  "repository": "https://github.com/DeliberateCode/System2",
+  "suggestedPrompts": [
+    "Run /system2 to plan and implement a feature with spec gates",
+    "Run /system2-doctor to inspect spec/ state and workflow status",
+    "Use code-reviewer in spec-audit mode to audit spec/"
+  ]
+}

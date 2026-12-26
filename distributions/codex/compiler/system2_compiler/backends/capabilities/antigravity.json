@@ -1,0 +1,30 @@
+{
+  "version": "1.0.0",
+  "backend": "antigravity",
+  "capabilities": {
+    "enforce-lease": {
+      "status": "advisory",
+      "mechanism": "Specialist subagent definitions state the intended write scope. Antigravity's own sandbox, approvals, and tool permissions remain authoritative."
+    },
+    "block-dangerous": {
+      "status": "advisory",
+      "mechanism": "System2 skills and subagent prompts tell the agent to avoid destructive commands; Antigravity applies its own sandbox and command approval policy."
+    },
+    "protect-sensitive": {
+      "status": "advisory",
+      "mechanism": "System2 skills and subagent prompts tell the agent to avoid secrets and sensitive paths unless the user explicitly requests access."
+    },
+    "format": {
+      "status": "advisory",
+      "mechanism": "Specialist subagents require formatting edited files before completion."
+    },
+    "typecheck": {
+      "status": "advisory",
+      "mechanism": "Specialist subagents require relevant type checks before completion."
+    },
+    "budget": {
+      "status": "advisory",
+      "mechanism": "Specialist subagents require a concise completion summary with files touched and change size."
+    }
+  }
+}

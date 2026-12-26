@@ -63,6 +63,7 @@ _EXPECTED_BACKEND_FILES = frozenset({
     "system2_compiler/backends/_yaml.py",
     "system2_compiler/backends/base.py",
     "system2_compiler/backends/capabilities/__init__.py",
+    "system2_compiler/backends/antigravity.py",
     "system2_compiler/backends/claude_code.py",
     "system2_compiler/backends/codex.py",
     "system2_compiler/backends/pi.py",

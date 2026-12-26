@@ -154,7 +154,7 @@ class DefaultStoreTest(_DefaultHome):
         self.choice = {
             "schema_version": "1.0.0", "profile": "first", "release": "1.2.0",
             "common_sha256": "a" * 64, "warning_ack_sha256": None,
-            "targets": {name: "b" * 64 for name in ("claude-code", "codex", "pi")},
+            "targets": {name: "b" * 64 for name in ("claude-code", "codex", "pi", "antigravity")},
         }
 
     def _store_writers(self, paths):

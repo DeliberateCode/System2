@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import ir
-from .backends import _degradation, _generated, _guidance, claude_code, codex, pi
+from .backends import _degradation, _generated, _guidance, antigravity, claude_code, codex, pi
 from .backends.base import (
     Backend, _resolved_paths_overlap, build_artifact_ownership, validate_artifact_ownership,
     validate_project_target,
@@ -25,8 +25,9 @@ _PROJECT_FILES = {
     "claude-code": ("spec/overlay-manifest.lock", ".system2/claude-code/orchestrator.md"),
     "codex": (".system2/codex/system2.codex.lock.json", ".system2/codex/skills/system2/SKILL.md"),
     "pi": (".system2/pi/system2.pi.lock.json", ".system2/pi/.pi/prompts/system2.md"),
+    "antigravity": (".system2/antigravity/system2.antigravity.lock.json", ".system2/antigravity/skills/system2/SKILL.md"),
 }
-_RENDERERS = {"claude-code": claude_code, "codex": codex, "pi": pi}
+_RENDERERS = {"claude-code": claude_code, "codex": codex, "pi": pi, "antigravity": antigravity}
 _READ_ERRORS = (profiles.ProfileError, OSError, ValueError, KeyError, TypeError, AttributeError,
                 RuntimeError, OverflowError)
 _REPAIR = "Repair and review with --set-default, switch or clear; use --no-default only for a new run."
@@ -218,7 +219,10 @@ def _verify_project(base, project, backend, data, *, removing=None):
         details = backend._lock_details(installed)
         owned = dict(validate_artifact_ownership(lock, lock_path))
         prefix = f".system2/{target}/" + (".pi/" if target == "pi" else "")
-        role_pattern = re.escape(prefix) + r"skills/system2-role-([a-z0-9]+(?:-[a-z0-9]+)*)/SKILL\.md"
+        if target == "antigravity":
+            role_pattern = re.escape(prefix) + r"agents/([a-z0-9]+(?:-[a-z0-9]+)*)\.md"
+        else:
+            role_pattern = re.escape(prefix) + r"skills/system2-role-([a-z0-9]+(?:-[a-z0-9]+)*)/SKILL\.md"
         if (set(lock) != set(details) | {"ownership", "overlay_sources", "overlays"}
                 or any(set(entry) != {"name", "version", "source_path"} for entry in entries)
                 or _json(details) != _json({k: lock[k] for k in details})
@@ -306,7 +310,8 @@ def _dispatch(base, base_graph, content, target):
         if path.startswith(".pi/"):
             path = path[len(".pi/"):]
         if (path == "prompts/system2.md" or path.startswith("skills/system2/")
-                or path.startswith("skills/system2-role-")):
+                or path.startswith("skills/system2-role-")
+                or (target == "antigravity" and path.startswith("agents/") and path.endswith(".md"))):
             files[path] = text.encode("utf-8")
     if target == "pi":
         files["compiler/auxiliary/SKILL.md"] = _guidance.PI_AUXILIARY_READER.encode("utf-8")

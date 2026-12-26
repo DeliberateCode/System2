@@ -1,0 +1,12 @@
+id: S2Q002-py-vacuous-literal-assertion
+language: python
+severity: warning
+message: >-
+  Vacuous literal assertion detected; verify that the test asserts observable
+  behavior.
+rule:
+  any:
+    - pattern: assert True
+    - pattern: assert $A == $A
+    - pattern: self.assertTrue(True)
+    - pattern: self.assertEqual($A, $A)

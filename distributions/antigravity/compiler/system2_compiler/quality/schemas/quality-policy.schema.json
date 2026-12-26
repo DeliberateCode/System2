@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/DeliberateCode/System2/schemas/quality-policy.schema.json",
+  "title": "System2 Shared Quality Policy",
+  "description": "Minimal shared contract referencing a repository's authoritative quality tooling, tiers, baselines, waivers, and optional profiles.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "system2-quality-policy/1.0.0"
+    },
+    "discover": {
+      "type": "boolean",
+      "default": true,
+      "description": "When true, auto-discover native repository checks and merge with explicit entries."
+    },
+    "baseline_path": {
+      "type": ["string", "null"],
+      "description": "Optional repo-relative path to a captured baseline JSON snapshot."
+    },
+    "allow_preexisting_baseline": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true, pre-existing baseline-only failures do not fail acceptance while still remaining explicitly reported as failed checks."
+    },
+    "disabled_profiles": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "Optional profiles (e.g. 'structural', 'mutation', 'coverage') to disable without affecting unrelated checks."
+    },
+    "disabled_checks": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "Specific check IDs to disable."
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "purpose", "language", "command"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "purpose": { "type": "string", "minLength": 1 },
+          "language": { "type": "string", "minLength": 1 },
+          "package_scope": { "type": "string", "default": "." },
+          "command": {
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1
+          },
+          "fix_command": {
+            "type": ["array", "null"],
+            "items": { "type": "string" }
+          },
+          "working_dir": { "type": "string", "default": "." },
+          "config_files": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "tool": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "version_command": {
+                "type": ["array", "null"],
+                "items": { "type": "string" }
+              }
+            }
+          },
+          "enforcement": {
+            "type": "string",
+            "enum": ["required", "advisory"],
+            "default": "required"
+          },
+          "tier": {
+            "type": "string",
+            "enum": ["fast", "task", "deep"],
+            "default": "fast"
+          },
+          "profile": { "type": ["string", "null"] },
+          "enabled": { "type": "boolean", "default": true },
+          "timeout_seconds": { "type": "integer", "minimum": 1, "default": 120 },
+          "parser": { "type": "string", "default": "auto" },
+          "report_path": { "type": ["string", "null"] },
+          "write_conflict_group": { "type": ["string", "null"] },
+          "env": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
+          "metadata": { "type": "object" }
+        }
+      }
+    },
+    "waivers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "check_id", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "check_id": { "type": "string", "minLength": 1 },
+          "rule_id": { "type": ["string", "null"] },
+          "file": { "type": ["string", "null"] },
+          "symbol": { "type": ["string", "null"] },
+          "reason": { "type": "string", "minLength": 1 },
+          "owner": { "type": ["string", "null"] },
+          "expires": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

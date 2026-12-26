@@ -46,7 +46,7 @@ _CORRECTNESS_FIELDS = frozenset({
 _PROVENANCE_BASENAMES = frozenset({"PROVENANCE.json", "BUNDLE.json"})
 
 # Registered builders for which this module has an acknowledged coverage review.
-_COVERED_BUILDERS = frozenset({"bundle", "codex", "pi"})
+_COVERED_BUILDERS = frozenset({"antigravity", "bundle", "codex", "pi"})
 
 # The real committed bundle subtree; hashed at import (before any test writes) so
 # ``tearDownModule`` can prove the run left the real tree untouched.
@@ -221,7 +221,7 @@ class RegenGuardContractTest(unittest.TestCase):
             result = run("--check")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(set(result.stdout.splitlines()), {
-                "codex: fresh", "pi: fresh", "bundle: fresh",
+                "antigravity: fresh", "codex: fresh", "pi: fresh", "bundle: fresh",
             })
 
             authority = source / "VERSION"

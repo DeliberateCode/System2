@@ -178,7 +178,7 @@ def _validate_default(record: dict) -> None:
         and isinstance(record["release"], str) and _SEMVER_RE.fullmatch(record["release"])
         and digest(record["common_sha256"])
         and isinstance(record["targets"], dict)
-        and set(record["targets"]) == {"claude-code", "codex", "pi"}
+        and set(record["targets"]) == {"claude-code", "codex", "pi", "antigravity"}
         and all(digest(value) for value in record["targets"].values())
         and (record["warning_ack_sha256"] is None or digest(record["warning_ack_sha256"]))
     ):
