@@ -92,12 +92,115 @@ def _role_responsibilities(ir: System2Graph) -> Dict[str, str]:
     return responsibilities
 
 
+_MAX_SKILL_BODY_BYTES = 24000
+
+_REFERENCE_GROUPS = (
+    (
+        "human-communication.md",
+        "Human communication policy",
+        "Apply to explanations, progress updates, approval requests, and specialist synthesis.",
+        ("## Human communication policy",),
+    ),
+    (
+        "quality-and-spec-audit.md",
+        "Shared quality policy & specification audit",
+        "Read before running Gate 4 `spec-audit` or repository quality checks.",
+        ("## Shared Quality Policy", "## Specification Audit"),
+    ),
+    (
+        "post-execution.md",
+        "Task scope, post-execution workflow, and regression loop",
+        "Read before dispatching `executor` after Gate 4 or running post-execution verification.",
+        (
+            "## Task scope and change budget",
+            "## Post-Execution Workflow",
+            "## Maintenance / Regression Loop",
+        ),
+    ),
+)
+
+_LOGO_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="180" height="180" role="img" aria-label="Deliberate Code System2">
+  <rect x="0" y="0" width="180" height="180" rx="32" fill="#FFFFFF"/>
+  <path d="M56 60 L28 90 L56 120" fill="none" stroke="#002B6B" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M124 60 L152 90 L124 120" fill="none" stroke="#002B6B" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M70 91 L84 105 L112 75" fill="none" stroke="#009E9A" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+"""
+
+
+def _build_plugin_readme(version: str) -> str:
+    return "\n".join([
+        f"# System2 for Antigravity (v{version})",
+        "",
+        "Deliberate, spec-driven, verification-first engineering workflows for Antigravity.",
+        "",
+        "## What this plugin provides",
+        "",
+        "- **4 opt-in skills** extending Antigravity's base orchestrator without touching repository `AGENTS.md` or `CLAUDE.md`:",
+        "  - `/system2 <task>` — Start or resume a System2 gate workflow (Gates 0–5).",
+        "  - `/system2-doctor` — Read-only status summary of `spec/` artifacts, diff, and overlay state.",
+        "  - `/system2-compose` — Preview and apply optional project overlays or shared default profiles.",
+        "  - `/system2-profile` — Read-only listing and inspection of saved overlay profiles.",
+        "- **13 native specialist subagents** (`subagent: true`, `mainAgent: false`) with least-privilege tool allowlists (`code-reviewer` is read-only; spec/doc roles omit shell execution).",
+        "- **Bundled compiler & quality CLI** (`compiler/run.py`) for overlays, profiles, and `system2 quality` (requires Python 3.11+).",
+        "",
+        "## Usage",
+        "",
+        "Invoke `/system2 <your task>` explicitly when you want the gated workflow. Ordinary conversations remain outside System2.",
+        "",
+        "For full documentation, see https://github.com/DeliberateCode/System2/blob/main/docs/installation/antigravity.md.",
+        "",
+    ])
+
+
+def _split_reference_sections(
+    guidance_lines: List[str],
+) -> Tuple[List[str], List[Tuple[str, str]]]:
+    """Extract bulky reference sections into skills/system2/references/*.md."""
+    heading_to_group = {
+        heading: filename
+        for filename, _title, _when, headings in _REFERENCE_GROUPS
+        for heading in headings
+    }
+    inline: List[str] = []
+    buckets: Dict[str, List[str]] = {filename: [] for filename, *_ in _REFERENCE_GROUPS}
+    current_bucket = None
+
+    for line in guidance_lines:
+        if line.startswith("## "):
+            current_bucket = heading_to_group.get(line.strip())
+        if current_bucket is not None:
+            buckets[current_bucket].append(line)
+        else:
+            inline.append(line)
+
+    references: List[Tuple[str, str]] = []
+    pointer_lines: List[str] = [
+        "",
+        "## Reference policies (read on demand)",
+        "",
+        "Read the bundled reference files under `./references/` relative to this skill when entering each phase:",
+        "",
+    ]
+    for filename, title, when, _headings in _REFERENCE_GROUPS:
+        body = "\n".join(buckets[filename]).strip()
+        if not body:
+            continue
+        references.append((f"skills/system2/references/{filename}", body + "\n"))
+        pointer_lines.append(f"- [{title}](./references/{filename}): {when}")
+
+    if references:
+        inline.extend(pointer_lines)
+    return inline, references
+
+
 def _build_manifest(version: str) -> dict:
     return {
         "name": "system2",
         "displayName": "System2",
         "version": version,
         "description": "Deliberate, spec-driven engineering workflows for Antigravity.",
+        "logo": "assets/logo.svg",
         "author": {
             "name": "DeliberateCode",
             "url": "https://github.com/DeliberateCode",
@@ -116,7 +219,9 @@ def _frontmatter(fields: dict) -> List[str]:
     return ["---", *yaml.splitlines(), "---", ""]
 
 
-def _build_orchestrator_skill(ir: System2Graph, workspace: bool, content=None) -> str:
+def _build_orchestrator_files(
+    ir: System2Graph, workspace: bool, content=None
+) -> List[Tuple[str, str]]:
     lines = _frontmatter({
         "name": "system2",
         "description": (
@@ -133,6 +238,7 @@ def _build_orchestrator_skill(ir: System2Graph, workspace: bool, content=None) -
         "System2 does not install hooks or modify Antigravity configuration.",
         "",
     ])
+    extra_files: List[Tuple[str, str]] = []
     if workspace:
         lines.extend(render_orchestrator_guidance(
             ir,
@@ -151,7 +257,7 @@ def _build_orchestrator_skill(ir: System2Graph, workspace: bool, content=None) -
             ".system2/antigravity/skills/system2/SKILL.md",
             "`/system2-compose`",
         ))
-        lines.extend(render_orchestrator_guidance(
+        guidance = render_orchestrator_guidance(
             ir,
             lambda name: f"`{name}`",
             _DISPATCH,
@@ -161,12 +267,18 @@ def _build_orchestrator_skill(ir: System2Graph, workspace: bool, content=None) -
                 "invoke via `invoke_subagent` with the matching `TypeName`; "
                 "use only when relevant):"
             ),
-        ))
+        )
+        inline, extra_files = _split_reference_sections(guidance)
+        lines.extend(inline)
     lines.extend([
         "",
         "Use `/system2-doctor` for a read-only summary of project workflow state.",
     ])
-    return "\n".join(lines).rstrip() + "\n"
+    return [("skills/system2/SKILL.md", "\n".join(lines).rstrip() + "\n"), *extra_files]
+
+
+def _build_orchestrator_skill(ir: System2Graph, workspace: bool, content=None) -> str:
+    return _build_orchestrator_files(ir, workspace, content)[0][1]
 
 
 def _build_doctor_skill() -> str:
@@ -250,15 +362,15 @@ def _build_degradation_report(ir: System2Graph) -> dict:
 def _planned_files(
     ir: System2Graph, workspace: bool, content=None
 ) -> List[Tuple[str, str]]:
-    planned = [
-        ("skills/system2/SKILL.md", _build_orchestrator_skill(ir, workspace, content))
-    ]
+    planned = _build_orchestrator_files(ir, workspace, content)
     if not workspace:
         planned.extend([
             (
                 "plugin.json",
                 json.dumps(_build_manifest(ir.system2_version), indent=2) + "\n",
             ),
+            ("README.md", _build_plugin_readme(ir.system2_version)),
+            ("assets/logo.svg", _LOGO_SVG),
             ("skills/system2-doctor/SKILL.md", _build_doctor_skill()),
         ])
         for name, description, profiles in (

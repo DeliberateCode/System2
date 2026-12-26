@@ -4,7 +4,23 @@ System2 is available as a native Antigravity plugin. It extends Antigravity's ba
 
 ## Install
 
-Clone this repository and copy (or symlink) `distributions/antigravity` into your global Antigravity plugins directory:
+### Using Antigravity CLI (recommended)
+
+Install directly from GitHub in one command — this stages the plugin in `~/.gemini/config/plugins/system2`, which is automatically shared with Antigravity App, IDE, and `agy` CLI:
+
+```sh
+agy plugin install https://github.com/DeliberateCode/System2/tree/main/distributions/antigravity
+```
+
+Verify the installation with:
+
+```sh
+agy plugin list
+```
+
+### Manual installation (without `agy` CLI)
+
+Clone this repository and copy `distributions/antigravity` into your global Antigravity plugins directory:
 
 ```sh
 git clone https://github.com/DeliberateCode/System2.git
@@ -12,7 +28,7 @@ mkdir -p ~/.gemini/config/plugins
 cp -R System2/distributions/antigravity ~/.gemini/config/plugins/system2
 ```
 
-Antigravity discovers `~/.gemini/config/plugins/system2/` automatically on the next turn. Open the plugin's page in **Customizations** / **Plugins** to inspect its skills and subagents or toggle it on and off.
+Antigravity discovers `~/.gemini/config/plugins/system2/` automatically on the next turn. Open the plugin's page in **Plugins > Installed** to inspect its skills and subagents or toggle it on and off.
 
 ## Run
 
@@ -45,7 +61,14 @@ System2 extends Antigravity's base orchestrator via plugin skills (`skills/syste
 
 ## Update
 
-Pull the latest `System2` checkout and replace the installed plugin directory:
+With the CLI:
+
+```sh
+agy plugin uninstall system2
+agy plugin install https://github.com/DeliberateCode/System2/tree/main/distributions/antigravity
+```
+
+Or if installed manually from a clone:
 
 ```sh
 git -C System2 pull --ff-only
@@ -55,4 +78,8 @@ cp -R System2/distributions/antigravity ~/.gemini/config/plugins/system2
 
 ## Remove
 
-Remove `~/.gemini/config/plugins/system2` (or disable/uninstall `system2` on its plugin page in Antigravity Customizations). Existing project specs under `spec/` remain project files and are not deleted automatically.
+```sh
+agy plugin uninstall system2
+```
+
+Or remove `~/.gemini/config/plugins/system2` (or disable/uninstall `system2` on its plugin page in Antigravity **Plugins > Installed**). Existing project specs under `spec/` remain project files and are not deleted automatically.

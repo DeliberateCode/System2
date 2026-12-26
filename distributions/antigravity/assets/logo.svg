@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="180" height="180" role="img" aria-label="Deliberate Code System2">
+  <rect x="0" y="0" width="180" height="180" rx="32" fill="#FFFFFF"/>
+  <path d="M56 60 L28 90 L56 120" fill="none" stroke="#002B6B" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M124 60 L152 90 L124 120" fill="none" stroke="#002B6B" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M70 91 L84 105 L112 75" fill="none" stroke="#009E9A" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
