@@ -1,0 +1,128 @@
+{
+  "backend": "antigravity",
+  "antigravity_plugin_version": "1.6.0",
+  "enforcement": "host-managed",
+  "subagent_isolation": "native-plugin-subagents",
+  "delegation_mode": "native-subagents",
+  "FIDELITY": "System2 extends Antigravity's base orchestrator through plugin skills and delegates specialist work through Antigravity's native subagent tools (`invoke_subagent` and `send_message`). Antigravity's sandbox, approval policy, and tool permissions remain authoritative. A separate subagent is not a separate permission boundary. System2's role scopes, dangerous-command guidance, sensitive-path guidance, formatting, type-checking, and budget reporting are advisory.",
+  "capabilities": {
+    "enforce-lease": {
+      "status": "advisory",
+      "mechanism": "Specialist subagent definitions state the intended write scope. Antigravity's own sandbox, approvals, and tool permissions remain authoritative.",
+      "enforced": false,
+      "gated": false
+    },
+    "block-dangerous": {
+      "status": "advisory",
+      "mechanism": "System2 skills and subagent prompts tell the agent to avoid destructive commands; Antigravity applies its own sandbox and command approval policy.",
+      "enforced": false,
+      "gated": false
+    },
+    "protect-sensitive": {
+      "status": "advisory",
+      "mechanism": "System2 skills and subagent prompts tell the agent to avoid secrets and sensitive paths unless the user explicitly requests access.",
+      "enforced": false,
+      "gated": false
+    },
+    "format": {
+      "status": "advisory",
+      "mechanism": "Specialist subagents require formatting edited files before completion.",
+      "enforced": false,
+      "gated": false
+    },
+    "typecheck": {
+      "status": "advisory",
+      "mechanism": "Specialist subagents require relevant type checks before completion.",
+      "enforced": false,
+      "gated": false
+    },
+    "budget": {
+      "status": "advisory",
+      "mechanism": "Specialist subagents require a concise completion summary with files touched and change size.",
+      "enforced": false,
+      "gated": false
+    }
+  },
+  "ownership": {
+    "schema_version": 1,
+    "artifacts": [
+      {
+        "path": "skills/system2/SKILL.md",
+        "sha256": "cbbc2e4f59b7910b5bde6c3408046b4a39d46d4b80c27228a49be17030499578"
+      },
+      {
+        "path": "plugin.json",
+        "sha256": "ce0dedbc64631970eef3a94ad1f8b459b8c35e438f31eab47a1061407b244700"
+      },
+      {
+        "path": "skills/system2-doctor/SKILL.md",
+        "sha256": "be452b79cc91553f41ca981d43925e503159d57e886b4e6ac30b4bc32f8e0bc0"
+      },
+      {
+        "path": "skills/system2-compose/SKILL.md",
+        "sha256": "08335941cebbfacf9e44a6b969b171a0e5dfb5494e3776d8fff5c03b10472586"
+      },
+      {
+        "path": "skills/system2-profile/SKILL.md",
+        "sha256": "e0bbc9ba8dbbe6fd276c8b87a1a4610eb50d5e4b6761dbeaa276258e32f6508f"
+      },
+      {
+        "path": "agents/repo-governor.md",
+        "sha256": "a8d032646f12ea6c6650a698224d9739d601a6f12e9f51b5d9391e777e838469"
+      },
+      {
+        "path": "agents/spec-coordinator.md",
+        "sha256": "65cef60272cb649771eada600e5ec3cae2c11972592aa631901aeddd1cf6a9ae"
+      },
+      {
+        "path": "agents/requirements-engineer.md",
+        "sha256": "c0d9c89a881785dc209c4e10aa6913f12045efe29a2ecd0fbb8ce0beef0c1908"
+      },
+      {
+        "path": "agents/design-architect.md",
+        "sha256": "355fedcdaaea6509912c30c2d39713fce0ab62352ffb1f13afc08dd69a632ed1"
+      },
+      {
+        "path": "agents/task-planner.md",
+        "sha256": "a279d9f7762569e6895df003b9658a8affc31019bd83d5793affa10d997c3bbc"
+      },
+      {
+        "path": "agents/executor.md",
+        "sha256": "63fba2d8bed0c85df6e3b2cc46c19e4070efd051388194f801e007ba9b782095"
+      },
+      {
+        "path": "agents/test-engineer.md",
+        "sha256": "96cd1f85d7fd903c2901d833cfb4ed090d5cd25fde88df303208883327094e68"
+      },
+      {
+        "path": "agents/security-sentinel.md",
+        "sha256": "9797ed6115456c2173722f352cb5b4d1cb1af5b3c41e7143cae590dfb0d164f3"
+      },
+      {
+        "path": "agents/eval-engineer.md",
+        "sha256": "c519dd7a9670ac3eadde634bc9fffa938b991cb01a0d00d27a088f38b97b0648"
+      },
+      {
+        "path": "agents/docs-release.md",
+        "sha256": "c32cfc59341f2f9b50f25b3af0b4e71a8b21b039bed7c9029d8e624b773c83da"
+      },
+      {
+        "path": "agents/code-reviewer.md",
+        "sha256": "8ed67804da772c1f18ca434027afd7baf213ea640cebe4a26aab2b2d24de1d74"
+      },
+      {
+        "path": "agents/postmortem-scribe.md",
+        "sha256": "2c29d0786f08c0b8c4faf162f982223e113e2b4bf02fd929ff5281984075ad92"
+      },
+      {
+        "path": "agents/mcp-toolsmith.md",
+        "sha256": "db38ccdc964e34c1738fa8f4e39a438104e8f2d17c5d7dbd160e069bec4ff25b"
+      },
+      {
+        "path": "system2.antigravity.lock.json"
+      }
+    ]
+  },
+  "overlay_sources": [],
+  "overlays": []
+}

@@ -1,0 +1,12 @@
+id: S2Q003-ts-thin-forwarding-helper
+language: typescript
+severity: info
+message: >-
+  Function forwards its arguments directly to another callable without added
+  logic; review whether it serves a domain boundary, protocol contract, or test
+  seam before removing.
+rule:
+  pattern: |
+    function $FN($$$ARGS) {
+      return $TARGET($$$ARGS);
+    }

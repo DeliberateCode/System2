@@ -1,6 +1,6 @@
 {
-  "source_sha256": "45f077389d44ba14107cc1bd75076982b6f04ec584052938e277d9e9439752ab",
-  "artifact_sha256": "90638cf21f86bbbb8e45a5cc4ae7c8906e84f5d7882f531b317a1ea3f1178e77",
+  "source_sha256": "66253e44234345c9650c4effd6b3b6033f60a472bb303df77d9ae4dd7df53e43",
+  "artifact_sha256": "53a7e49c41add996a91c91357a13d99ba22001142b69e43599b213967367fa44",
   "artifact_inventory": [
     ".codex-plugin/plugin.json",
     "compiler/LICENSE",
@@ -40,8 +40,10 @@
     "compiler/system2_compiler/backends/_generated.py",
     "compiler/system2_compiler/backends/_guidance.py",
     "compiler/system2_compiler/backends/_yaml.py",
+    "compiler/system2_compiler/backends/antigravity.py",
     "compiler/system2_compiler/backends/base.py",
     "compiler/system2_compiler/backends/capabilities/__init__.py",
+    "compiler/system2_compiler/backends/capabilities/antigravity.json",
     "compiler/system2_compiler/backends/capabilities/claude_code.json",
     "compiler/system2_compiler/backends/capabilities/codex.json",
     "compiler/system2_compiler/backends/capabilities/pi.json",
@@ -124,9 +126,9 @@
     "skills/system2/agents/openai.yaml",
     "system2.codex.lock.json"
   ],
-  "generated_from": "System2@6c7ad70",
+  "generated_from": "System2@63b9f8c",
   "generator": "compiler/tools/regen_all.py",
-  "channel_version": "1.5.5",
+  "channel_version": "1.6.0",
   "compiler_version": "0.1.0",
-  "generated_at": "2026-12-25T05:51:43.854024+00:00"
+  "generated_at": "2026-12-26T15:21:26.706588+00:00"
 }

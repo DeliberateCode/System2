@@ -1,0 +1,30 @@
+{
+  "version": "1.0.0",
+  "backend": "claude-code",
+  "capabilities": {
+    "enforce-lease": {
+      "status": "native",
+      "mechanism": "write-lease lifecycle + validate-file-paths.py against per-agent .regex path allowlists (orchestrator-lifecycle + blocking PreToolUse(Edit|Write) path admission)"
+    },
+    "block-dangerous": {
+      "status": "native",
+      "mechanism": "dangerous-command-blocker.py (blocking PreToolUse(Bash) command screen)"
+    },
+    "protect-sensitive": {
+      "status": "native",
+      "mechanism": "sensitive-file-protector.py (blocking PreToolUse(Read|Edit|Write|Bash)) + boundary-check.py (advisory PreToolUse(Edit|Write) boundary warning)"
+    },
+    "format": {
+      "status": "native",
+      "mechanism": "auto-formatter.py (informational PostToolUse(Edit|Write); best-effort formatting, skips if tool unavailable, always exits 0; not acceptance evidence)"
+    },
+    "typecheck": {
+      "status": "native",
+      "mechanism": "type-checker.py (informational PostToolUse(Edit|Write); runs diagnostic and reports errors to stderr, skips if tool unavailable, always exits 0; not acceptance evidence)"
+    },
+    "budget": {
+      "status": "native",
+      "mechanism": "change-budget-reporter.py (advisory SubagentStop reporter; always exits 0)"
+    }
+  }
+}

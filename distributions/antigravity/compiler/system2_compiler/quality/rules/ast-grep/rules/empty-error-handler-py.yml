@@ -1,0 +1,17 @@
+id: S2Q001-py-empty-error-handler
+language: python
+severity: warning
+message: >-
+  Explicitly empty exception handler detected; review whether errors should be
+  logged, re-raised, or explicitly documented.
+rule:
+  kind: except_clause
+  has:
+    kind: block
+    all:
+      - has:
+          kind: pass_statement
+      - not:
+          has:
+            not:
+              kind: pass_statement

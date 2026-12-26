@@ -18,10 +18,11 @@ from system2_compiler.backends.base import Backend, DoctorReport, UninstallResul
 from system2_compiler.backends.claude_code import ClaudeCodeBackend
 from system2_compiler.backends.pi import PiBackend
 from system2_compiler.backends.codex import CodexBackend
+from system2_compiler.backends.antigravity import AntigravityBackend
 
 __all__ = ["main"]
 
-_TARGETS = ("claude-code", "pi", "codex")
+_TARGETS = ("claude-code", "pi", "codex", "antigravity")
 _VERBS = ("compile", "uninstall", "doctor", "from-lock", "profile", "quality")
 
 # These declared contribution types are deferred by the CLI report.
@@ -32,12 +33,14 @@ def _backend_for(target: str, base_path: str, *, workspace: bool = False) -> Bac
     """Construct the active backend, injecting ``base_path``/``compose_fn``."""
     if target == "claude-code":
         if workspace:
-            raise ValueError("--workspace is only available for Codex and Pi")
+            raise ValueError("--workspace is only available for Codex, Pi, and Antigravity")
         return ClaudeCodeBackend(base_path=base_path, compose_fn=ir.compose)
     if target == "pi":
         return PiBackend(base_path=base_path, compose_fn=ir.compose, workspace=workspace)
     if target == "codex":
         return CodexBackend(base_path=base_path, compose_fn=ir.compose, workspace=workspace)
+    if target == "antigravity":
+        return AntigravityBackend(base_path=base_path, compose_fn=ir.compose, workspace=workspace)
     raise ValueError(f"unknown target {target!r}")
 
 
@@ -1103,7 +1106,7 @@ def _do_profile(argv: List[str]) -> int:
     parser.add_argument("--force", action="store_true", help="Overwrite an existing profile (save/create).")
     parser.add_argument("--project", default="", help="Project root for save/active composition.")
     parser.add_argument("--target", choices=_TARGETS, default="claude-code", help="Composition lock to use for profile capture and active status.")
-    parser.add_argument("--workspace", action="store_true", help="Use the project-local Codex or Pi composition.")
+    parser.add_argument("--workspace", action="store_true", help="Use the project-local Codex, Pi, or Antigravity composition.")
     parser.add_argument("--dry-run", action="store_true", help="Rejected for mutations.")
     parser.add_argument("--format", choices=["text", "json"], default="text")
     args = parser.parse_args(argv)
@@ -1111,7 +1114,7 @@ def _do_profile(argv: List[str]) -> int:
     op = args.op
     fmt = args.format
     if args.workspace and args.target == "claude-code":
-        parser.error("--workspace is only available for Codex and Pi")
+        parser.error("--workspace is only available for Codex, Pi, and Antigravity")
 
     if op == "list":
         return _do_profile_list(args)
@@ -1157,7 +1160,7 @@ def _do_profile(argv: List[str]) -> int:
 def _add_common(parser: argparse.ArgumentParser, *, require_base: bool = True) -> None:
     parser.add_argument(
         "--target", required=True, choices=sorted(_TARGETS),
-        help="Backend to lower onto (claude-code, pi, or codex).",
+        help="Backend to lower onto (claude-code, pi, codex, or antigravity).",
     )
     parser.add_argument(
         "--base", required=require_base, help="Path to the System2 plugin root.",
@@ -1165,7 +1168,7 @@ def _add_common(parser: argparse.ArgumentParser, *, require_base: bool = True) -
     parser.add_argument(
         "--project", required=True, help="Path to the target project root.",
     )
-    parser.add_argument("--workspace", action="store_true", help="Store project-local guidance under .system2/<target>/ (Codex and Pi).")
+    parser.add_argument("--workspace", action="store_true", help="Store project-local guidance under .system2/<target>/ (Codex, Pi, and Antigravity).")
     parser.add_argument(
         "--format", choices=["text", "json"], default="text",
         help="Output format (default: text).",
@@ -1227,7 +1230,7 @@ def _parse_selection(verb, argv):
     if any(isinstance(value, str) and not value.strip() for value in vars(args).values()):
         raise ValueError("Option values must not be empty.")
     if args.format != "json" or args.workspace != (args.target != "claude-code"):
-        raise ValueError("Use --format json with Claude Code or a Codex/Pi --workspace.")
+        raise ValueError("Use --format json with Claude Code or a Codex/Pi/Antigravity --workspace.")
     if getattr(args, "role", None) and not args.pin:
         raise ValueError("--role requires the original workflow --pin.")
     if hasattr(args, "review") and args.review != args.dry_run:
@@ -1299,7 +1302,7 @@ def _build_compile_parser(prog: str) -> argparse.ArgumentParser:
 def _parse_target_args(parser: argparse.ArgumentParser, argv: List[str]):
     args = parser.parse_args(argv)
     if args.workspace and args.target == "claude-code":
-        parser.error("--workspace is only available for Codex and Pi")
+        parser.error("--workspace is only available for Codex, Pi, and Antigravity")
     return args
 
 

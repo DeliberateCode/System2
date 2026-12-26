@@ -143,8 +143,10 @@ class SourceDigestTest(unittest.TestCase):
         ctx = regen_all._context()
         codex = regen_all._distribution_inputs("codex", ctx)
         pi = regen_all._distribution_inputs("pi", ctx)
+        antigravity = regen_all._distribution_inputs("antigravity", ctx)
         codex_labels = {label for label, _path, _root in codex}
         pi_labels = {label for label, _path, _root in pi}
+        antigravity_labels = {label for label, _path, _root in antigravity}
 
         common = {
             "base/plugin_metadata", "base/run_workflow",
@@ -158,17 +160,26 @@ class SourceDigestTest(unittest.TestCase):
         }
         self.assertLessEqual(common, codex_labels)
         self.assertLessEqual(common, pi_labels)
+        self.assertLessEqual(common, antigravity_labels)
         self.assertIn("backend/codex", codex_labels)
         self.assertIn("backend/capabilities/codex", codex_labels)
         self.assertIn("backend/pi", pi_labels)
         self.assertIn("backend/capabilities/pi", pi_labels)
+        self.assertIn("backend/antigravity", antigravity_labels)
+        self.assertIn("backend/capabilities/antigravity", antigravity_labels)
         self.assertIn("package/pi_templates", pi_labels)
         self.assertIn("metadata/license", pi_labels)
         self.assertNotIn("backend/pi", codex_labels)
         self.assertNotIn("backend/codex", pi_labels)
+        self.assertNotIn("backend/codex", antigravity_labels)
+        self.assertNotIn("backend/pi", antigravity_labels)
         self.assertNotEqual(
             provenance.source_sha256(codex), provenance.source_sha256(pi),
             "Codex and Pi must not share a source digest when generators differ",
+        )
+        self.assertNotEqual(
+            provenance.source_sha256(antigravity), provenance.source_sha256(codex),
+            "Antigravity and Codex must not share a source digest when generators differ",
         )
 
     def test_base_inputs_name_only_canonical_agents_and_allowlists(self):

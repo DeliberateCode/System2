@@ -1,0 +1,1 @@
+^(?!.*(?:^|/)(?:third_party|vendor|node_modules|dist|build|out|\.git|\.pi|\.claude|\.system2)(?:/|$))(?![\s\S]*(?:^|/)(?:CLAUDE|AGENTS)\.md\Z)(?#positive-scope)(?:.*\.md|LICENSE(?:\.[A-Za-z0-9_.-]+)?)$

@@ -9,6 +9,7 @@ The compiler turns the canonical System2 workflow and optional overlays into har
 | `claude-code` | Claude Code plugin artifacts, project instructions, and native subagent configuration |
 | `codex` | Codex plugin with `$system2:system2`, `$system2:system2-doctor`, and 13 role skills |
 | `pi` | Pi prompt templates and role skills; the packaged distribution adds automatic setup for the official subagent tool |
+| `antigravity` | Antigravity plugin with `/system2`, `/system2-doctor`, `/system2-compose`, `/system2-profile`, and 13 native specialist subagents |
 
 The targets share workflow, gates, and role contracts. Claude Code uses native subagents and plugin hooks. Codex delegates to native subagent threads; Pi delegates via the official example extension. System2's Pi extension validates the reserved specialist definition before dispatch and blocks the call if the definition is missing or invalid. The check does not grant permissions, sandbox the role, or govern its actions after dispatch. A separate subprocess context is not permission isolation. Approvals stay in the parent session. Codex role guidance does not add a permission layer. Each host retains authority over permissions, tools, sandboxing, and trust.
 
@@ -24,29 +25,29 @@ python3 -m system2_compiler.cli compile \
   --overlays /path/to/overlay
 ```
 
-Replace `TARGET` with `claude-code`, `codex`, or `pi`. The CLI also provides `uninstall`, `doctor`, `from-lock`, and `profile`; run `python3 -m system2_compiler.cli --help` for details.
+Replace `TARGET` with `claude-code`, `codex`, `pi`, or `antigravity`. The CLI also provides `uninstall`, `doctor`, `from-lock`, and `profile`; run `python3 -m system2_compiler.cli --help` for details.
 
-The Codex and Pi installations include the compiler. The source CLI can also apply project overlays for either target. Use `--workspace` on `compile`, `from-lock`, `uninstall`, and `doctor` to use `.system2/<target>/` without replacing installed commands. Pass `--project` as the actual project root, not the output directory. Preview writes with `--dry-run` first. `profile save NAME --target TARGET --workspace --project /path/to/project` saves those applied overlay sources to the shared profile store.
+The Codex, Pi, and Antigravity installations include the compiler. The source CLI can also apply project overlays for those targets. Use `--workspace` on `compile`, `from-lock`, `uninstall`, and `doctor` to use `.system2/<target>/` without replacing installed commands. Pass `--project` as the actual project root, not the output directory. Preview writes with `--dry-run` first. `profile save NAME --target TARGET --workspace --project /path/to/project` saves those applied overlay sources to the shared profile store.
 
-The Codex and Pi backends emit supported contributions as guidance and report unsupported host configuration contributions as deferred. See the [overlay workflow](../docs/overlays/codex-pi.md).
+The Codex, Pi, and Antigravity backends emit supported contributions as guidance and report unsupported host configuration contributions as deferred. See the [overlay workflow](../docs/overlays/codex-pi.md).
 
 ## Generated artifacts
 
-The repository-root `VERSION` is the only editable System2 release version for Claude Code, Pi, and Codex. The source compiler reads it when using the checkout's canonical `plugin/` base. Installed commands read the version from their packaged base manifest instead. The compiler component version (`0.1.0`) is separate.
+The repository-root `VERSION` is the only editable System2 release version for Claude Code, Pi, Codex, and Antigravity. The source compiler reads it when using the checkout's canonical `plugin/` base. Installed commands read the version from their packaged base manifest instead. The compiler component version (`0.1.0`) is separate.
 
-From the repository root, regenerate the Pi and Codex distributions and the vendored Claude compiler bundle. The same command synchronizes the `version` fields in the Claude marketplace's System2 entry (`.claude-plugin/marketplace.json`), the Claude plugin manifest (`plugin/.claude-plugin/plugin.json`), and the root Pi manifest (`package.json`):
+From the repository root, regenerate the Antigravity, Pi, and Codex distributions and the vendored Claude compiler bundle. The same command synchronizes the `version` fields in the Claude marketplace's System2 entry (`.claude-plugin/marketplace.json`), the Claude plugin manifest (`plugin/.claude-plugin/plugin.json`), and the root Pi manifest (`package.json`):
 
 ```sh
 python3 compiler/tools/regen_all.py
 ```
 
-Check that all three generated trees exist and are fresh and that the three manifest versions match `VERSION`, without changing checkout files:
+Check that all generated trees exist and are fresh and that the three manifest versions match `VERSION`, without changing checkout files:
 
 ```sh
 python3 compiler/tools/regen_all.py --check
 ```
 
-Use `--only bundle`, `--only pi`, or `--only codex` to operate on a single tree. A scoped run does not update or verify the three repository manifest version fields. Do not hand-edit generated trees or derived release version fields.
+Use `--only bundle`, `--only antigravity`, `--only pi`, or `--only codex` to operate on a single tree. A scoped run does not update or verify the three repository manifest version fields. Do not hand-edit generated trees or derived release version fields.
 
 ## Verification
 

@@ -271,7 +271,7 @@ class BackendProvenanceTest(unittest.TestCase):
     )
 
     def test_all_cli_backends_implement_the_complete_protocol(self):
-        self.assertEqual(set(cli._TARGETS), {"claude-code", "codex", "pi"})
+        self.assertEqual(set(cli._TARGETS), {"claude-code", "codex", "pi", "antigravity"})
         for name in cli._TARGETS:
             backend = cli._backend_for(name, _BASE)
             with self.subTest(backend=name):
