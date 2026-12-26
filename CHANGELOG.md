@@ -7,6 +7,18 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-26
+
+### Added
+
+- Antigravity compiler backend (`compiler/system2_compiler/backends/antigravity.py`) and generated native Antigravity plugin distribution (`distributions/antigravity/`). The plugin extends Antigravity's base orchestrator with opt-in skills (`/system2`, `/system2-doctor`, `/system2-compose`, `/system2-profile`), registers all 13 specialist roles as native plugin subagents (`agents/<role>.md` with least-privilege native tool mappings), and bundles the compiler for overlays, profiles, and `system2 quality`.
+- Antigravity installation and usage documentation in `docs/installation/antigravity.md` and top-level docs.
+
+### Changed
+
+- Extended shared default overlay profiles (`~/.system2/default-profile.json`) to cover all four supported harnesses (`claude-code`, `codex`, `pi`, `antigravity`). Active default verification requires all four targets while `--set-default` and `--clear-default` recover cleanly from valid legacy three-target records.
+- Updated shared overlay and documentation wording from "all three harnesses" to "all supported harnesses", and regenerated all committed channel distributions, vendored compiler bundle, and release manifests for `1.6.0`.
+
 ## [1.5.5] - 2026-12-25
 
 ### Changed

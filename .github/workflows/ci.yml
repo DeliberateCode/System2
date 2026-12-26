@@ -135,7 +135,7 @@ jobs:
           python-version: "3.11"
 
       # Regenerate and compare all committed artifacts.
-      - name: Freshness gate — all three artifacts (bundle + codex + pi)
+      - name: Freshness gate — all four artifacts (antigravity + bundle + codex + pi)
         run: python compiler/tools/regen_all.py --check
 
       - name: Grep oracle — no old-repo references outside the historical allowlist

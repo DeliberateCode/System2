@@ -2090,6 +2090,81 @@ class DefaultSelectionTest(_DefaultHome):
         self.assertFalse(lock.exists())
         self.assertFalse(list(self.project.rglob("no-default*.json")))
 
+    def test_legacy_three_target_default_blocks_active_use_but_allows_set_and_clear_recovery(self):
+        profiles.create_profile("first", self.paths, str(self.project))
+        profiles.create_profile("second", [str(self.overlay)], str(self.project))
+        full_record, _ = selection._verify_material(self.base, "first", "claude-code", review=True)
+        legacy_record = {
+            **full_record,
+            "targets": {k: v for k, v in full_record["targets"].items() if k != "antigravity"},
+        }
+        self.assertEqual(set(legacy_record["targets"]), {"claude-code", "codex", "pi"})
+
+        def write_raw(payload):
+            self.state.mkdir(mode=0o700, exist_ok=True)
+            self.preference.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            os.chmod(self.preference, 0o600)
+
+        # 1. Active reads, workflow resolution, and inspection still reject legacy 3-target records.
+        write_raw(legacy_record)
+        with self.assertRaises(profiles.ProfileError):
+            profiles.read_default()
+        args = self._consumer("antigravity")
+        self._blocked(args)
+        inspected = selection.inspect_default(args[0], "antigravity")["configured"]
+        self.assertEqual(inspected["validity"], "invalid")
+
+        # 2. --set-default (renew same profile) recovers from legacy 3-target record -> writes 4-target record.
+        preview = selection.review_change(*args, "set-default", {"name": "first"})
+        self.assertTrue(preview.get("review_id"), preview)
+        self.assertEqual(preview["current"], "first")
+        self.assertEqual(preview["proposed"], "first")
+        self.assertEqual(preview["report"]["action"], "renew")
+        applied = selection.apply_reviewed(
+            *args, "set-default", {"name": "first"},
+            {"review_id": preview["review_id"], "approval_ref": "user-renew-1"},
+        )
+        self.assertEqual(applied["report"].get("exit_code", 0), 0, applied)
+        migrated = profiles.read_default()
+        self.assertEqual(set(migrated["targets"]), {"claude-code", "codex", "pi", "antigravity"})
+
+        # 3. --set-default (switch to another profile) also recovers from legacy 3-target record.
+        write_raw(legacy_record)
+        preview_sw = selection.review_change(*args, "set-default", {"name": "second"})
+        self.assertTrue(preview_sw.get("review_id"), preview_sw)
+        self.assertEqual(preview_sw["report"]["action"], "switch")
+        selection.apply_reviewed(
+            *args, "set-default", {"name": "second"},
+            {"review_id": preview_sw["review_id"], "approval_ref": "user-switch-1"},
+        )
+        self.assertEqual(profiles.read_default()["profile"], "second")
+
+        # 4. --clear-default recovers from legacy 3-target record and removes default-profile.json.
+        write_raw(legacy_record)
+        preview_cl = selection.review_change(*args, "clear-default", {})
+        self.assertTrue(preview_cl.get("review_id"), preview_cl)
+        self.assertEqual(preview_cl["current"], "first")
+        self.assertIsNone(preview_cl["proposed"])
+        selection.apply_reviewed(
+            *args, "clear-default", {},
+            {"review_id": preview_cl["review_id"], "approval_ref": "user-clear-1"},
+        )
+        self.assertFalse(self.preference.exists())
+        self.assertIsNone(profiles.read_default())
+
+        # 5. Malformed records (e.g., 2 targets or unknown target) still fail closed even on set/clear.
+        for bad_targets in (
+            {"claude-code": "a" * 64, "codex": "b" * 64},
+            {**legacy_record["targets"], "unknown-harness": "c" * 64},
+        ):
+            write_raw({**legacy_record, "targets": bad_targets})
+            for op, operands in (("set-default", {"name": "first"}), ("clear-default", {})):
+                with self.subTest(bad_targets=sorted(bad_targets), op=op):
+                    refused = selection.review_change(*args, op, operands)
+                    self.assertIsNone(refused["review_id"], refused)
+                    self.assertEqual(refused["report"]["validation"], "failed", refused)
+                    self.assertEqual(refused["report"]["exit_code"], 1, refused)
+
 
 class ComposeSnapshotTest(unittest.TestCase):
     def setUp(self):

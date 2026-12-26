@@ -172,7 +172,7 @@ Use the harness-specific doctor command for a read-only status summary:
 System2 supplies workflow and role guidance. The active harness remains authoritative for models, tools, filesystem access, command execution, sandboxing, trust, and approvals.
 
 - Claude Code can execute roles as isolated subagents and supports plugin hooks.
-- Codex and Pi delegate roles in separate contexts. This does not add a permission sandbox.
+- Codex, Pi, and Antigravity delegate roles in separate contexts. This does not add a permission sandbox.
 - Role instructions do not override host permissions or configuration.
 - Do not allow multiple agents to edit the same checkout concurrently.
 
@@ -180,13 +180,13 @@ Use the harness's normal settings for permissions and trust. Workflow instructio
 
 ## Optional overlays and profiles
 
-All three harnesses can preview and apply extra project rules (overlays) and switch between saved sets (profiles). Codex and Pi include the compiler in the normal install; overlay and profile commands need Python 3.11 or newer.
+All supported harnesses can preview and apply extra project rules (overlays) and switch between saved sets (profiles). Codex, Pi, and Antigravity include the compiler in the normal install; overlay and profile commands need Python 3.11 or newer.
 
 ### Default overlay profiles
 
-You can [choose a saved profile as your default](docs/overlays.md#choose-a-shared-default) across Claude Code, Codex, and Pi. New System2 workflows then use its guidance without creating project-level overlay files. Saving a profile alone does not make it the default.
+You can [choose a saved profile as your default](docs/overlays.md#choose-a-shared-default) across Claude Code, Codex, Pi, and Antigravity. New System2 workflows then use its guidance without creating project-level overlay files. Saving a profile alone does not make it the default.
 
-For example, if you have a profile named `design`, run **one** of these commands and confirm the preview. All three harnesses share the choice under the same home directory.
+For example, if you have a profile named `design`, run **one** of these commands and confirm the preview. All supported harnesses share the choice under the same home directory.
 
 | Harness | Set or replace the default |
 |---------|----------------------------|

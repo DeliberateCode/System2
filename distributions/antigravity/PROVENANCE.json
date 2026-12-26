@@ -1,6 +1,6 @@
 {
-  "source_sha256": "9159816a391b65c12c00ddebdc77ff8c20b55fcf88ce407b403db7759dc8efe4",
-  "artifact_sha256": "7a138e46b71cb94311da35d1b7f07d6478e82b521524a45b2e97750b63d8faf9",
+  "source_sha256": "b0ae6842492651e5486e9c9ce81767da2127e81e1995520d6eaba9a4c505bf34",
+  "artifact_sha256": "31ee365eb60ef8dc1d3c64138ba416053ea3bb109cac029695fd3e3f1be16454",
   "artifact_inventory": [
     "agents/code-reviewer.md",
     "agents/design-architect.md",
@@ -109,9 +109,9 @@
     "skills/system2/SKILL.md",
     "system2.antigravity.lock.json"
   ],
-  "generated_from": "System2@141999b",
+  "generated_from": "System2@63b9f8c",
   "generator": "compiler/tools/regen_all.py",
-  "channel_version": "1.5.5",
+  "channel_version": "1.6.0",
   "compiler_version": "0.1.0",
-  "generated_at": "2026-12-26T00:48:09.369263+00:00"
+  "generated_at": "2026-12-26T15:21:26.679283+00:00"
 }

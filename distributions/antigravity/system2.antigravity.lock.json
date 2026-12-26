@@ -1,6 +1,6 @@
 {
   "backend": "antigravity",
-  "antigravity_plugin_version": "1.5.5",
+  "antigravity_plugin_version": "1.6.0",
   "enforcement": "host-managed",
   "subagent_isolation": "native-plugin-subagents",
   "delegation_mode": "native-subagents",
@@ -52,7 +52,7 @@
       },
       {
         "path": "plugin.json",
-        "sha256": "22a9e3c8058f995183cf2b44a42584c5670037ad72f870739a9faf845c6df100"
+        "sha256": "ce0dedbc64631970eef3a94ad1f8b459b8c35e438f31eab47a1061407b244700"
       },
       {
         "path": "skills/system2-doctor/SKILL.md",
@@ -60,7 +60,7 @@
       },
       {
         "path": "skills/system2-compose/SKILL.md",
-        "sha256": "d63b551405bcd2c527d209c2c4773e30e4696bebe21088ba06a95f97ccbcba14"
+        "sha256": "08335941cebbfacf9e44a6b969b171a0e5dfb5494e3776d8fff5c03b10472586"
       },
       {
         "path": "skills/system2-profile/SKILL.md",

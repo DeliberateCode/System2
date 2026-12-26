@@ -13,7 +13,7 @@ Choose exactly one requested operation. Pass paths and names only as literal arg
 
 Append one option to `python3 -ISB "$SYSTEM2_COMPILER" compile`:
 
-- `--set-default NAME`: set, switch or renew an existing nonempty profile across all three harnesses. Changed inputs need fresh review even at the same version.
+- `--set-default NAME`: set, switch or renew an existing nonempty profile across all supported harnesses. Changed inputs need fresh review even at the same version.
 - `--clear-default`: clear the choice, not profiles or opt-outs.
 - `--opt-out-default`: suppress inheritance project-wide, even without a default.
 - `--enable-default project` or `--enable-default here`: remove only the project-wide or current harness opt-out respectively. Neither grants trust.

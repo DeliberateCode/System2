@@ -475,7 +475,7 @@ def overlay_commands(target: str, *, profiles: bool) -> List[str]:
         "## Default, suppression or uninstall", "",
         f"Append one option to `{_compiler_command('compile')}`:", "",
         "- `--set-default NAME`: set, switch or renew an existing nonempty profile "
-        "across all three harnesses. Changed inputs need fresh review even at the same version.",
+        "across all supported harnesses. Changed inputs need fresh review even at the same version.",
         "- `--clear-default`: clear the choice, not profiles or opt-outs.",
         "- `--opt-out-default`: suppress inheritance project-wide, even without a default.",
         "- `--enable-default project` or `--enable-default here`: remove only the "

@@ -19,7 +19,7 @@ Inspect **all** requested operations and flags **before** interpreting positiona
 
 Accept exactly one operation, with optional `--dry-run` only. Reject conflicting, repeated, empty, abbreviated or inapplicable arguments, including `--force`, `--allow-newer-schema` or `--allow-injection`. Pass names as literal argument values.
 
-- `--set-default NAME`: set, switch or renew an existing nonempty profile across all three harnesses. Changed inputs require fresh review even at unchanged versions.
+- `--set-default NAME`: set, switch or renew an existing nonempty profile across all supported harnesses. Changed inputs require fresh review even at unchanged versions.
 - `--clear-default`: clear only the choice, not profiles, compositions or opt-outs.
 - `--opt-out-default`: suppress inheritance project-wide, even without a default.
 - `--enable-default project` or `--enable-default here`: remove only the project-wide or Claude opt-out respectively. Neither grants trust.

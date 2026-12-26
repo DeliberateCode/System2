@@ -164,13 +164,22 @@ def _read_state(path: Path):
         raise ProfileError(f"Cannot read {path}: {exc}. Check access and retry.", 3) from exc
 
 
-def _validate_default(record: dict) -> None:
+_ACTIVE_DEFAULT_TARGETS = frozenset({"claude-code", "codex", "pi", "antigravity"})
+_LEGACY_DEFAULT_TARGETS = frozenset({"claude-code", "codex", "pi"})
+
+
+def _validate_default(record: dict, *, allow_legacy_targets: bool = False) -> None:
     from system2_compiler.channel_version import _SEMVER_RE
 
     def digest(value):
         return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value)
 
     keys = {"schema_version", "profile", "release", "common_sha256", "targets", "warning_ack_sha256"}
+    allowed_targets = (
+        (_ACTIVE_DEFAULT_TARGETS, _LEGACY_DEFAULT_TARGETS)
+        if allow_legacy_targets
+        else (_ACTIVE_DEFAULT_TARGETS,)
+    )
     if not (
         isinstance(record, dict) and set(record) == keys
         and record["schema_version"] == SCHEMA_VERSION
@@ -178,17 +187,17 @@ def _validate_default(record: dict) -> None:
         and isinstance(record["release"], str) and _SEMVER_RE.fullmatch(record["release"])
         and digest(record["common_sha256"])
         and isinstance(record["targets"], dict)
-        and set(record["targets"]) == {"claude-code", "codex", "pi", "antigravity"}
+        and frozenset(record["targets"]) in allowed_targets
         and all(digest(value) for value in record["targets"].values())
         and (record["warning_ack_sha256"] is None or digest(record["warning_ack_sha256"]))
     ):
         raise ProfileError(f"Invalid or unsupported {_DEFAULT_PATH}. Restore it before retrying.")
 
 
-def _read_default():
+def _read_default(*, allow_legacy_targets: bool = False):
     record, revision = _read_state(_DEFAULT_PATH)
     if record is not None:
-        _validate_default(record)
+        _validate_default(record, allow_legacy_targets=allow_legacy_targets)
     return record, revision
 
 
@@ -274,7 +283,7 @@ def write_default(record: Optional[dict], *, expected: Optional[dict]) -> None:
         _validate_default(record)
     held = getattr(_guard, "pid", None) == os.getpid() and _guard.exclusive
     with nullcontext() if held else user_state_guard(exclusive=True):
-        current, revision = _read_default()
+        current, revision = _read_default(allow_legacy_targets=True)
         if expected != current:
             raise _conflict()
         if record != current:

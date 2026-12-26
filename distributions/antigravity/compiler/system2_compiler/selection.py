@@ -331,7 +331,7 @@ def _profile_paths(name):
 
 
 def _verify_material(base, name, target, *, project=None, review=False, report=None):
-    """Recompute the binding. Only a review computes a publishable, three-target record."""
+    """Recompute the binding. Only a review computes a publishable, multi-target record."""
     if target not in _RENDERERS or not profiles._PROFILE_NAME_RE.fullmatch(name):
         raise ValueError("Invalid target or profile name")
     paths, revision = _profile_paths(name)
@@ -575,7 +575,7 @@ def _changed():
 
 
 def _preference_change(base, project, target, name, plan):
-    old, revision = profiles._read_default()
+    old, revision = profiles._read_default(allow_legacy_targets=True)
     record = store = None
     plan.update(scope="user", current=old and old["profile"], proposed=name)
     report = plan["report"]
@@ -586,7 +586,7 @@ def _preference_change(base, project, target, name, plan):
         report["action"] = "set" if not old else "renew" if old["profile"] == name else "switch"
         report["release"] = record["release"]
         plan["effects"] = (
-            f"New eligible workflows on all three harnesses inherit verified profile {name}. "
+            f"New eligible workflows on all supported harnesses inherit verified profile {name}. "
             "Explicit compositions, opt-outs and one-run bypass still win."
         )
     else:
@@ -597,7 +597,7 @@ def _preference_change(base, project, target, name, plan):
     def publish():
         if name is not None and _profile_paths(name)[1] != store:
             raise _changed()
-        if profiles._read_default() != (old, revision):
+        if profiles._read_default(allow_legacy_targets=True) != (old, revision):
             raise _changed()
         profiles.write_default(record, expected=old)
 

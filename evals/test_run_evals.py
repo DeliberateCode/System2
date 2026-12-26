@@ -47,6 +47,7 @@ def test_maintained_documentation_balances_harnesses_and_current_contracts():
             ("Claude Code", "claude-code.md"),
             ("Codex", "codex.md"),
             ("Pi", "pi.md"),
+            ("Antigravity", "antigravity.md"),
         )
     }
     pi_install = installation_guides["Pi"]
@@ -60,7 +61,7 @@ def test_maintained_documentation_balances_harnesses_and_current_contracts():
         repo / "docs" / "overlays" / "claude-code.md"
     ).read_text(encoding="utf-8")
 
-    assert "all three support the same gates, roles, and project artifacts" in readme
+    assert "all four support the same gates, roles, and project artifacts" in readme
     assert "Codex uses native subagent threads; Pi uses the official subagent extension" in installation_index
     for harness, guide in installation_guides.items():
         for heading in ("## Install", "## Run", "## Runtime boundary", "## Update", "## Remove"):
@@ -95,7 +96,7 @@ def test_maintained_documentation_balances_harnesses_and_current_contracts():
     assert "Pi's normal subprocess configuration and permissions" in pi_install
     assert "bash compiler/evals/channel_upgrade_smoke.sh" in ci_workflow
     assert "python -m unittest discover" in ci_workflow
-    for target in ("claude-code", "codex", "pi"):
+    for target in ("claude-code", "codex", "pi", "antigravity"):
         assert f"`{target}`" in compiler_readme
     assert (
         "Pi extension validates the reserved specialist definition before dispatch "
