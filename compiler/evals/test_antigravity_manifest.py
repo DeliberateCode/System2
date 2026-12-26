@@ -75,9 +75,12 @@ class AntigravityManifestTest(unittest.TestCase):
         self.assertEqual(manifest["displayName"], "System2")
         version = Path(oracle.PLUGIN_REPO_ROOT, "VERSION").read_text(encoding="utf-8").strip()
         self.assertEqual(manifest["version"], version)
+        self.assertEqual(manifest["logo"], "assets/logo.svg")
         self.assertEqual(len(manifest["suggestedPrompts"]), 3)
         self.assertNotIn("hooks", manifest)
         self.assertNotIn("mcpServers", manifest)
+        self.assertTrue(Path(self.root, "assets", "logo.svg").is_file())
+        self.assertTrue(Path(self.root, "README.md").is_file())
 
     def test_emits_workflow_skills_and_thirteen_native_subagents(self):
         skills_root = os.path.join(self.root, "skills")
@@ -91,6 +94,23 @@ class AntigravityManifestTest(unittest.TestCase):
                 text = Path(skills_root, name, "SKILL.md").read_text(encoding="utf-8")
                 self.assertTrue(text.startswith("---\n"))
                 self.assertIn(f"name: {name}\n", text)
+                body = text.split("---\n", 2)[2]
+                self.assertLess(
+                    len(body.encode("utf-8")),
+                    24000,
+                    f"{name}/SKILL.md body exceeds Antigravity's 24000-byte cap",
+                )
+
+        refs_root = Path(skills_root, "system2", "references")
+        expected_refs = {
+            "human-communication.md": "## Human communication policy",
+            "quality-and-spec-audit.md": "## Specification Audit",
+            "post-execution.md": "## Post-Execution Workflow",
+        }
+        self.assertEqual({p.name for p in refs_root.glob("*.md")}, set(expected_refs))
+        for filename, heading in expected_refs.items():
+            ref_text = (refs_root / filename).read_text(encoding="utf-8")
+            self.assertIn(heading, ref_text)
 
         agents_root = os.path.join(self.root, "agents")
         agent_names = {

@@ -7,6 +7,14 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-26
+
+### Changed
+
+- Split bulky reference policies out of the generated Antigravity orchestrator skill (`skills/system2/SKILL.md`) into progressive-disclosure files under `skills/system2/references/` (`human-communication.md`, `quality-and-spec-audit.md`, `post-execution.md`) so the `SKILL.md` body stays under Antigravity's 24,000-byte load cap without losing any canonical guidance.
+- Bundled `assets/logo.svg` (referenced via `plugin.json` `logo`) and a plugin `README.md` in `distributions/antigravity/` so the Antigravity distribution passes `agy plugin validate --strict` with zero warnings and is ready for Antigravity Marketplace submission.
+- Updated Antigravity installation docs to lead with the single-command `agy plugin install https://github.com/DeliberateCode/System2/tree/main/distributions/antigravity` workflow.
+
 ## [1.6.0] - 2026-12-26
 
 ### Added
