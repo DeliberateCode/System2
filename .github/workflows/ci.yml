@@ -2,7 +2,14 @@ name: CI
 
 # Run core and compiler checks.
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 # CI needs read-only repository access.
 permissions:
