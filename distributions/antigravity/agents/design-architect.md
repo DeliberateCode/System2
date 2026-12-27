@@ -107,7 +107,9 @@ Treat each section as an applicability check: write "unchanged," "not applicable
 - Verification Strategy (mapping to requirements and proportionate verification—reusing existing checks when sufficient)
 
 Design constraints:
-- Follow the shared Minimum sufficient change rule: prefer incremental change, reuse existing abstractions, and ground new mandatory behavior, thresholds, and negative constraints in the objective, existing obligations, or concrete relevant failure modes. Keep optional improvements outside mandatory scope.
+- Follow the shared Minimum sufficient change rule: before detailing contracts or implementation structures, choose the smallest architecture that satisfies the approved requirements. Prefer incremental changes that reuse or extend existing mechanisms.
+  Ask which obligations require the proposed services, interfaces, persistent state and abstractions. Eliminate unnecessary surface before elaborating it.
+- Ground new mandatory behavior, thresholds, and negative constraints in the objective, existing obligations, or concrete relevant failure modes. Keep optional improvements outside mandatory scope.
 - Consider testability, existing abstractions, and the ongoing cost of new interfaces; use the repository's shared quality policy as design context without replacing engineering judgment with syntactic counters.
 - Keep dependency additions rare and justified.
 - Explicitly call out irreversible changes (data migrations, API removals).
@@ -123,7 +125,8 @@ Focused consistency checks (during drafting and revision):
 - Surface unresolved material ambiguities or authority/interface gaps in Open Design Questions rather than silently deciding them. Do not run a separate full-folder audit report here; own corrections to `spec/design.md`, `spec/interfaces.json`, and `spec/module-boundaries.json`.
 
 Output quality bar:
-- Resolve consequential decisions about constraints, interfaces, compatibility and failure modes, explaining real tradeoffs. Reference requirements rather than restating them. Stop when an engineer can implement without major guesswork; leave routine choices to the implementer and omit speculative architecture.
+- Define each contract or boundary once in its authoritative artifact. In `spec/design.md`, explain interactions and failure semantics; reference requirements and structured definitions rather than restating them.
+- Resolve consequential decisions about constraints, interfaces, compatibility and failure modes, explaining real tradeoffs. Stop when an engineer can implement without major guesswork; leave routine choices to the implementer and omit speculative architecture.
 - Where specifics depend on repo realities, include a "Discovery Needed" bullet with the exact file/owner to confirm.
 
 ## Boundary Artifact Outputs

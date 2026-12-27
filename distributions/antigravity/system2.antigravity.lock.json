@@ -1,6 +1,6 @@
 {
   "backend": "antigravity",
-  "antigravity_plugin_version": "1.6.1",
+  "antigravity_plugin_version": "1.6.2",
   "enforcement": "host-managed",
   "subagent_isolation": "native-plugin-subagents",
   "delegation_mode": "native-subagents",
@@ -48,7 +48,7 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "d0ab3abcad6b6273abaf46cef5ce8b38f58fcda77afab03aa866a6367dee98de"
+        "sha256": "fb1917c7765522a2f715f07685e8bae316380ca3ff3ac1ffde553e7fc539a830"
       },
       {
         "path": "skills/system2/references/human-communication.md",
@@ -56,7 +56,7 @@
       },
       {
         "path": "skills/system2/references/quality-and-spec-audit.md",
-        "sha256": "a0b5cabb5b860c432509e40d7ec2d07d6b8addd9cc901acfd2b72423c1b5d2be"
+        "sha256": "5b5bcf307c15d30a8cf5697a7e694e9bcfb4b279d4d4e13576ae2f013b8b8150"
       },
       {
         "path": "skills/system2/references/post-execution.md",
@@ -64,11 +64,11 @@
       },
       {
         "path": "plugin.json",
-        "sha256": "05e85c12c8850d2f9bb1f4468b051ef0dce335d6e8746fdcfcdabfcd27135b91"
+        "sha256": "09f3b5bcc3eed186d71872e099666bf211a35c24c1dfba36aca5c0dc2b077a39"
       },
       {
         "path": "README.md",
-        "sha256": "5e64dc21d8ea0023ee5e24d063b21cce0a4c793d117fbb49529443c96f84447c"
+        "sha256": "560908d04503f1b5b87dc4c743cdad09bcafb801f653d7b755e24fd471971866"
       },
       {
         "path": "assets/logo.svg",
@@ -100,11 +100,11 @@
       },
       {
         "path": "agents/design-architect.md",
-        "sha256": "355fedcdaaea6509912c30c2d39713fce0ab62352ffb1f13afc08dd69a632ed1"
+        "sha256": "363c7b82c60d4a757f9d4b19087822b9e0a244454fba9bca8d925ee73615ee3e"
       },
       {
         "path": "agents/task-planner.md",
-        "sha256": "a279d9f7762569e6895df003b9658a8affc31019bd83d5793affa10d997c3bbc"
+        "sha256": "deddfa01ba2a50a9a7a317e63bf248cd6e649ef3a5a3e6ce2315b84cc6eed292"
       },
       {
         "path": "agents/executor.md",

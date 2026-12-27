@@ -1,6 +1,6 @@
 {
   "backend": "codex",
-  "codex_plugin_version": "1.6.1",
+  "codex_plugin_version": "1.6.2",
   "enforcement": "host-managed",
   "subagent_isolation": "separate-thread-context",
   "delegation_mode": "native-subagents",
@@ -48,7 +48,7 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "e46e91d01b40eea95ac14d1221a72a3d71446849b2bd3775b90ff4f826a0b993"
+        "sha256": "7a9ed511f12f76fa2271428c68f668e376cfb495f3d01bd3e997915debfb1803"
       },
       {
         "path": "skills/system2/agents/openai.yaml",
@@ -56,7 +56,7 @@
       },
       {
         "path": ".codex-plugin/plugin.json",
-        "sha256": "b7ce75548fdc7a82cef7235477a2b76940a1b344dea8b660ace1aaaffab4bbc0"
+        "sha256": "36f0a88e39d3f66d4e69c5fe457fd75ff64892eb50c80148073b8c5aeab4d7e6"
       },
       {
         "path": "skills/system2-doctor/SKILL.md",
@@ -108,7 +108,7 @@
       },
       {
         "path": "skills/system2-role-design-architect/SKILL.md",
-        "sha256": "445e96d41693a9491c8c3fdf2b8e226637e011b41e1e4d5737a115aa145736cf"
+        "sha256": "151a58bebdc227c94cc6ddb58543ec4bcf64e57d75f40eb4bef525f16e402c52"
       },
       {
         "path": "skills/system2-role-design-architect/agents/openai.yaml",
@@ -116,7 +116,7 @@
       },
       {
         "path": "skills/system2-role-task-planner/SKILL.md",
-        "sha256": "b04a55cdcb43a50b7398bcd075da8c5e74c6963ae3342e226e5d2863c86ecb4e"
+        "sha256": "61c7b73b74b63858bb343bd46b7652292078235a7a8121348048c900d8185e0e"
       },
       {
         "path": "skills/system2-role-task-planner/agents/openai.yaml",

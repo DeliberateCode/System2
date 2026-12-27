@@ -7,6 +7,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-26
+
+### Changed
+
+- Architects simplify the design before detailing contracts. Designs and tasks reference authoritative definitions instead of repeating them.
+- Orchestrators challenge unnecessary scope and detail at each planning gate, consolidate corrections with artifact owners and reserve discretionary reviews for material questions. Required checks, independent reviews and approvals still apply.
+
 ## [1.6.1] - 2026-12-26
 
 ### Changed
