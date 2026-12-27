@@ -1,4 +1,4 @@
-# System2 for Antigravity (v1.6.2)
+# System2 for Antigravity (v1.6.3)
 
 Deliberate, spec-driven, verification-first engineering workflows for Antigravity.
 

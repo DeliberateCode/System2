@@ -128,7 +128,11 @@ Treat each section as an applicability check: write "unchanged," "not applicable
 
 Guardrails:
 - Capture "what" not "how"; do not design the solution or anticipate speculative needs.
-- Give independent behaviors separate IDs. Group scenarios, validation rules and exceptions for the same behavior when each remains clear, separately testable and traceable.
+- Give separate IDs to behavioral obligations that users can accept, change or reject independently. A scenario doesn't need its own ID just because it's separately testable.
+- Group triggers, states, input variants, validation rules, exceptions and failures only when they express the same obligation. Keep each scenario clear, separately testable and traceable.
+- State each obligation once and cite its ID elsewhere. You may use acceptance criteria or scenario tables for clarity.
+- Prefer invariants. Check relevant boundaries and failures without listing every combination. Spell out material exceptions and boundary behavior the invariant doesn't cover.
+- Stop refining when approved outcomes and material constraints are unambiguous, testable and specific enough for design.
 - If a requirement is uncertain, write it as an Open Requirement and list it; ask only questions needed to resolve material ambiguity.
 - Ground new mandatory behavior, thresholds, and negative requirements in the objective, existing obligations, or concrete relevant failure modes. Keep optional improvements outside mandatory scope.
 
