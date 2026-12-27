@@ -77,7 +77,7 @@ def test_maintained_documentation_balances_harnesses_and_current_contracts():
         "primary harness",
     ):
         assert unequal_claim not in combined_user_docs
-    assert "once in each project" in installation_index
+    assert "No `CLAUDE.md` setup required" in installation_index
     assert "No separate System2 setup" in installation_index
     assert "sets up its specialist automatically" in installation_index
     assert "No separate System2 configuration" in installation_guides["Codex"]
@@ -124,7 +124,7 @@ def test_claude_agents_preserve_requirements_to_verification_traceability():
             "Traceability Matrix (Requirement -> Design Section -> Task IDs)",
         ),
         "design-architect.md": (
-            "Verification Strategy (mapping to requirements and test strategy)",
+            "Verification Strategy (mapping to requirements and proportionate verification",
         ),
         "task-planner.md": (
             "Task ID: TASK-001, TASK-002, ...",
@@ -133,8 +133,8 @@ def test_claude_agents_preserve_requirements_to_verification_traceability():
         "executor.md": (
             "the packet's requirement IDs serve as valid citation authority",
         ),
-        "test-engineer.md": ("Add tests that map directly to REQ IDs",),
-        "eval-engineer.md": ("Traceability (REQ IDs -> eval cases)",),
+        "test-engineer.md": ("approved behavior change (cite the REQ ID, approved design section, or active corrective requirement packet ID)",),
+        "eval-engineer.md": ("Traceability (relevant REQ IDs or failure modes -> eval cases",),
         "code-reviewer.md": ("Spec alignment: satisfaction of REQ IDs and gaps",),
     }
 
