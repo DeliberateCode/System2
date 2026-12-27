@@ -77,6 +77,11 @@ jobs:
         working-directory: compiler
         run: python -m evals.run_goldens --driver compiler
 
+      - name: Run full pytest suite from repository root
+        run: |
+          python3 -m pip install -r requirements-dev.txt
+          python3 -m pytest -q
+
   windows-overlay-smoke:
     runs-on: windows-latest
     timeout-minutes: 5
