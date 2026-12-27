@@ -1,6 +1,6 @@
 {
   "backend": "antigravity",
-  "antigravity_plugin_version": "1.6.2",
+  "antigravity_plugin_version": "1.6.3",
   "enforcement": "host-managed",
   "subagent_isolation": "native-plugin-subagents",
   "delegation_mode": "native-subagents",
@@ -64,11 +64,11 @@
       },
       {
         "path": "plugin.json",
-        "sha256": "09f3b5bcc3eed186d71872e099666bf211a35c24c1dfba36aca5c0dc2b077a39"
+        "sha256": "2b679bf8e34652611a13a738ef025c888ce37d8ce808aaf472a4df54331631db"
       },
       {
         "path": "README.md",
-        "sha256": "560908d04503f1b5b87dc4c743cdad09bcafb801f653d7b755e24fd471971866"
+        "sha256": "7aa66b5df18d3e59026fba97c981ad132d48bccbc8a0585a7c0e21835a5c12b7"
       },
       {
         "path": "assets/logo.svg",
@@ -96,7 +96,7 @@
       },
       {
         "path": "agents/requirements-engineer.md",
-        "sha256": "c0d9c89a881785dc209c4e10aa6913f12045efe29a2ecd0fbb8ce0beef0c1908"
+        "sha256": "3feb5e9ecf4979b06abb3ed5b317a84df0f9ad5612edfd221a2553d96ff2f718"
       },
       {
         "path": "agents/design-architect.md",

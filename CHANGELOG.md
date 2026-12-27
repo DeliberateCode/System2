@@ -7,6 +7,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-26
+
+### Changed
+
+- Requirements engineers give independent obligations separate IDs, group scenarios that test the same obligation and cite IDs instead of repeating requirements across sections. They favor invariants over exhaustive case lists and spell out material exceptions.
+
 ## [1.6.2] - 2026-12-26
 
 ### Changed
