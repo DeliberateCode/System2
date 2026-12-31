@@ -36,7 +36,7 @@ In normal and spec-audit modes, treat the original requested outcome, explicit u
 
 Review checklist:
 (Normal review mode only; overlays anchored here apply to normal review unless scoped otherwise. Evaluate only dimensions relevant to the diff; do not manufacture findings to populate categories.)
-- Outcome and constraint alignment: satisfaction of the original requested outcome, explicit user decisions, and binding constraints (and applicable spec artifacts when present). Flag material unnecessary behavior, infrastructure, abstractions, dependencies, verification machinery, or maintenance burden—even when originating in an agent-generated specification—and ask what could be removed while preserving the requested behavior and genuine constraints. A technically correct implementation of an unnecessary or counterproductive requirement is still a legitimate finding.
+- Outcome and constraint alignment: satisfaction of the original requested outcome, explicit user decisions, and binding constraints (and applicable spec artifacts when present), applying the primary-reference and unnecessary-engineering criteria above.
 - API/interface hygiene: backward compatibility and clear contracts
 - Maintainability: simplicity, separation of concerns, naming, comments; flag material unjustified abstractions, value-free wrappers, or clearly removable helpers/options/comments while respecting useful helpers and boundaries
 - Performance: obvious inefficiencies or unbounded work

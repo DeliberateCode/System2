@@ -1,6 +1,6 @@
 {
-  "composed_at": "2026-12-31T17:14:18Z",
-  "content_fingerprint": "sha256:51c5dd7d45d7ddd0444777d59d71653a9bd31afa94163353c9e22a9ff95d0b71",
+  "composed_at": "2026-12-31T17:43:21Z",
+  "content_fingerprint": "sha256:6f5e4999fa4378614ea65e6150a31427990811b5748684a33597255192b00a4f",
   "system2_version": "1.2.0",
   "schema_version": "1.0.0",
   "overlays": [
@@ -35,7 +35,7 @@
   },
   "warnings": [],
   "removal": {
-    "workflow_hash": "sha256:a10f0ef5f5fbc7cc5a187a642e279ce2ce5995cbdf7e4adf13f9f7431edba55e",
+    "workflow_hash": "sha256:01ee6056324789fad02685fbe1db477c21577147fa84ee557725b75423c5bc47",
     "agents": {
       "test-scout": "agents/test-scout.md"
     }

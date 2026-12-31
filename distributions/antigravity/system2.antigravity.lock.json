@@ -48,7 +48,7 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "e5ce2dbf381db9fb737df5ad4ea2c5b0b465605bc2d29cbf5aa168c23feecae8"
+        "sha256": "856a0804813504ab36d6f2ee4076b45d31c15552275ccb54260e66c3263b814a"
       },
       {
         "path": "skills/system2/references/human-communication.md",
@@ -128,7 +128,7 @@
       },
       {
         "path": "agents/code-reviewer.md",
-        "sha256": "c76993b62753c74e8fd7ccf6abc8f9a195e9655e6afa7387c4ebb4fa5416f85b"
+        "sha256": "16b7890a2bd6da138198dca61ed64d3f8c3e5f277340809774cb0a3ef05b6404"
       },
       {
         "path": "agents/postmortem-scribe.md",
