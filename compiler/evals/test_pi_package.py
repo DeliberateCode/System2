@@ -27,7 +27,9 @@ def _build(dest):
         if result.graph is None:
             raise AssertionError(result.errors)
         PiBackend().emit(result.graph, staging)
-        build_pi_package.build(staging, dest)
+        build_pi_package.build(
+            staging, dest, interviewer_contract=result.graph.inquiry.interviewer_contract,
+        )
 
 
 def _assert_installed_version_lifecycle(test, channel, version_key):

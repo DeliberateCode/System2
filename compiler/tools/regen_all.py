@@ -378,7 +378,10 @@ def _build_pi(dest_abs: str, ctx: _Context) -> None:
         surface = "system2.pi.lock.json"
         lock = _read_release_json(backend.lock_path(staging), trusted_root=staging, surface=surface)
         _require_channel_version(surface, lock.get(backend.version_key), ctx.release_version)
-        build_pi_package.build(staging, dest_abs, ctx.release_version)
+        build_pi_package.build(
+            staging, dest_abs, ctx.release_version,
+            interviewer_contract=graph.inquiry.interviewer_contract,
+        )
     surface = "package.json"
     package = _read_release_json(os.path.join(dest_abs, surface), trusted_root=dest_abs, surface=surface)
     _require_channel_version(surface, package.get("version"), ctx.release_version)

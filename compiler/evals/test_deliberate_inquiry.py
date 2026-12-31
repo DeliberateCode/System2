@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -68,6 +69,48 @@ class DeliberateInquiryCrossHarnessContractTest(unittest.TestCase):
                 self.assertIn("name: deliberate-inquiry\n", text)
                 for clause in required_clauses:
                     self.assertIn(clause, text)
+
+    def _emit_with(self, skill_edits=(), contract_edit=None):
+        """Compose an edited copy of the canonical plugin and return each channel's files."""
+        with tempfile.TemporaryDirectory(prefix="deliberate-inquiry-source-") as tmp:
+            base = Path(tmp, "plugin")
+            shutil.copytree(_PLUGIN_ROOT, base)
+            edits = [("skills/deliberate-inquiry/SKILL.md", old, new) for old, new in skill_edits]
+            if contract_edit:
+                edits.append(("agents/deliberate-interviewer.md", *contract_edit))
+            for relative, old, new in edits:
+                text = _read(base / relative)
+                self.assertEqual(text.count(old), 1, old)
+                (base / relative).write_text(text.replace(old, new), encoding="utf-8")
+            graph = ir.compose(str(base), [], str(Path(tmp, "project"))).graph
+            return graph, {
+                backend.name: dict(backend._planned_files(graph))
+                for backend in (CodexBackend(), PiBackend(), AntigravityBackend())
+            }
+
+    def test_canonical_wording_reaches_every_generated_channel(self):
+        graph, files = self._emit_with(
+            skill_edits=[
+                ("Match effort to stakes", "MARKER-STEP Match effort to stakes"),
+                ("Seek and weigh counterevidence", "MARKER-EVIDENCE Seek and weigh counterevidence"),
+                ("Inquiry is not approval", "MARKER-CLOSE Inquiry is not approval"),
+            ],
+            contract_edit=("Group independent questions.", "MARKER-CONTRACT Group independent questions."),
+        )
+        skill = "skills/deliberate-inquiry/SKILL.md"
+        for text in (files["codex"][skill], files["pi"][".pi/" + skill], files["antigravity"][skill]):
+            for marker in ("MARKER-STEP", "MARKER-EVIDENCE", "MARKER-CLOSE"):
+                self.assertIn(marker, text)
+            for claude_only in ("agentId", "SendMessage(", "subagent_type", "In Claude Code"):
+                self.assertNotIn(claude_only, text)
+        self.assertIn("MARKER-CONTRACT", files["codex"][skill])
+        self.assertIn("MARKER-CONTRACT", files["antigravity"]["agents/deliberate-interviewer.md"])
+        # build_pi_package.py writes this value into inquiry.ts.
+        self.assertIn("MARKER-CONTRACT", graph.inquiry.interviewer_contract)
+
+    def test_unadapted_native_passage_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "expected one match for 'record'"):
+            self._emit_with(skill_edits=[("Record the returned `agentId`.", "Note the agent.")])
 
     def test_claude_code_interviewer_uses_verified_zero_tool_pattern_and_sendmessage_continuity(self):
         agent_text = _read(_PLUGIN_ROOT / "agents" / "deliberate-interviewer.md")

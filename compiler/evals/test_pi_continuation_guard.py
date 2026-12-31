@@ -1,6 +1,8 @@
 """Control-flow, continuation guard, and runtime diagnostics tests for Pi."""
 
+import json
 import os
+import re
 import shutil
 import subprocess
 import unittest
@@ -61,9 +63,13 @@ class PiContinuationGuardTest(unittest.TestCase):
             cwd=_REPO_ROOT,
             capture_output=True,
             text=True,
-            timeout=60,
+            timeout=120,
         )
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        skipped = re.search(r"\bskipped ([1-9]\d*)", result.stdout)
+        if skipped:
+            reason = re.search(r"Pi 1\.10\.0 or newer is required; .*", result.stdout)
+            self.skipTest(f"{skipped[1]} Pi runtime tests skipped: {reason[0] if reason else 'see node output'}")
 
     def test_pi_subagent_distribution_contains_runtime_modules_and_preserves_upstream_pin(self):
         for rel in ("index.ts", "inquiry.ts", "workflow.ts", "diagnostics.ts", "upstream/index.ts", "upstream/agents.ts"):
@@ -71,7 +77,13 @@ class PiContinuationGuardTest(unittest.TestCase):
             dist_file = _PI_SUBAGENTS_DIST / rel
             self.assertTrue(template_file.is_file(), f"Missing template file: {rel}")
             self.assertTrue(dist_file.is_file(), f"Missing dist file: {rel}")
-            self.assertEqual(template_file.read_bytes(), dist_file.read_bytes(), f"Drift in {rel}")
+            expected = template_file.read_text(encoding="utf-8")
+            if rel == "inquiry.ts":
+                agent = (_REPO_ROOT / "plugin" / "agents" / "deliberate-interviewer.md").read_text(encoding="utf-8")
+                contract = json.dumps(agent.split("\n---\n", 1)[1].strip(), ensure_ascii=False)
+                self.assertEqual(expected.count('"__INTERVIEWER_CONTRACT__"'), 1)
+                expected = expected.replace('"__INTERVIEWER_CONTRACT__"', contract)
+            self.assertEqual(expected, dist_file.read_text(encoding="utf-8"), f"Drift in {rel}")
 
         upstream_readme = (_PI_SUBAGENTS_DIST / "upstream" / "README.md").read_text(encoding="utf-8")
         self.assertIn("unchanged from [Pi v1.6.0]", upstream_readme)

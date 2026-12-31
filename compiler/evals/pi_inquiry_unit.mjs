@@ -1,6 +1,6 @@
 // Deterministic unit tests for Core's Pi system2_inquiry tool and collision diagnostics.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -11,6 +11,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -88,7 +89,8 @@ test("detectInquiryShadowing flags external tool shadowing and duplicate System2
   });
   assert.equal(shadowed.owner, "external-shadow");
   assert.ok(shadowed.collisionWarning);
-  assert.match(shadowed.collisionWarning, /first-wins/);
+  assert.ok(shadowed.collisionWarning.includes(`provided by another extension (${otherExt}), not Core`));
+  assert.ok(shadowed.collisionWarning.includes(otherSkill));
   assert.match(shadowed.collisionWarning, /System2-Pi-Skills/);
   assert.match(shadowed.collisionWarning, /consult and stateless-loop remain untouched/);
 
@@ -119,8 +121,19 @@ test("inspectLegacyAndShadowingFiles flags project-local deliberate-inquiry skil
 
 // --- Full Pi 1.10.0+ runtime unit tests for system2_inquiry ---
 
-if (piPackageRoot) {
-  const scratch = mkdtempSync(join(tmpdir(), "sys2-pi-inquiry-"));
+const MIN_PI_VERSION = [1, 10];
+const piVersion = piPackageRoot && JSON.parse(readFileSync(join(piPackageRoot, "package.json"), "utf8")).version;
+const [piMajor = 0, piMinor = 0] = (piVersion ?? "").split(".").map(Number);
+const skip = !piVersion
+  ? "Pi 1.10.0 or newer is required; no installed Pi was found"
+  : (piMajor - MIN_PI_VERSION[0] || piMinor - MIN_PI_VERSION[1]) < 0
+    ? `Pi 1.10.0 or newer is required; found ${piVersion}`
+    : false;
+const piTest = (name, run) => test(name, { skip }, run);
+
+let sdk, isInquiryPiVersionSupported, registerInquiry, scratch;
+if (!skip) {
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "sys2-pi-inquiry-")));
   const agentDir = join(scratch, "agent");
   mkdirSync(agentDir, { recursive: true });
   const prevEnv = { ...process.env };
@@ -137,289 +150,375 @@ if (piPackageRoot) {
     },
   });
 
-  const sdk = await import("@earendil-works/pi-coding-agent");
-  const { isInquiryPiVersionSupported, registerInquiry } = await import("../tools/templates/pi_subagents/inquiry.ts");
+  sdk = await import("@earendil-works/pi-coding-agent");
+  // Load the shipped copy: the build inserts the interviewer contract into it.
+  ({ isInquiryPiVersionSupported, registerInquiry } = await import(
+    "../../distributions/pi/subagents/inquiry.ts"
+  ));
   hooks.deregister();
 
   test.after(() => {
     Object.assign(process.env, prevEnv);
     rmSync(scratch, { recursive: true, force: true });
   });
-
-  const model = { provider: "p", id: "x", contextWindow: 128000, compat: { allowedFallbackModels: ["fallback/y"] } };
-  const usage = { input: 20, cacheRead: 0, output: 5 };
-  const user = (content) => ({ role: "user", content, timestamp: 1 });
-  const assistantMsg = (text, fields = {}) => ({
-    role: "assistant",
-    provider: model.provider,
-    model: model.id,
-    stopReason: "stop",
-    content: [{ type: "text", text }],
-    usage,
-    timestamp: 1,
-    ...fields,
-  });
-  const done = (text, fields = {}) => ({ type: "done", reason: "stop", message: assistantMsg(text, fields) });
-  const toolResult = (res) => ({
-    role: "toolResult",
-    toolName: "system2_inquiry",
-    toolCallId: "fixture",
-    timestamp: Date.now(),
-    ...res,
-  });
-
-  function diskParent() {
-    const parent = sdk.SessionManager.create(scratch, mkdtempSync(join(scratch, "parent-")));
-    parent.appendMessage(user("PARENT-ONLY"));
-    return parent;
-  }
-
-  async function interview(parent = sdk.SessionManager.inMemory(scratch), options = {}) {
-    const events = {};
-    const tools = {};
-    const requests = [];
-    const cliEntry = join(piPackageRoot, "dist", "cli.js");
-    let respond = () => [done("What evidence supports that premise?")];
-    const ctx = {
-      cwd: options.cwd ?? scratch,
-      isProjectTrusted: () => options.trusted ?? false,
-      getSystemPrompt: () => options.prompt ?? "Parent context, never forward",
-      sessionManager: parent,
-      model: options.model ?? model,
-      scopedModels: options.scopedModels ?? [],
-      modelRegistry: {
-        getAll: () => options.models ?? [model],
-        getAvailable: () => options.available ?? options.models ?? [model],
-        streamSimple: (reqModel, context, streamOpts) => {
-          const req = { model: reqModel, context, options: streamOpts };
-          requests.push(req);
-          return respond(req);
-        },
-      },
-      ...options.ctx,
-    };
-    const fakePi = {
-      on: (event, handler) => {
-        events[event] = handler;
-      },
-      registerTool: (tool) => {
-        tools[tool.name] = tool;
-      },
-      getSettings: () => options.settings ?? {},
-    };
-    const handle = registerInquiry(fakePi);
-    const { argv, execPath } = process;
-    try {
-      process.argv = [execPath, cliEntry, ...(options.flags ?? [])];
-      await handle.onSessionStart(ctx);
-    } finally {
-      process.argv = argv;
-    }
-
-    const tool = tools.system2_inquiry;
-    assert.equal(tool?.exposure, "model-only");
-    assert.equal(tool?.executionMode, "sequential");
-
-    async function turn(params, signal) {
-      const result = await tool.execute("fixture", tool.prepareArguments(params), signal, undefined, ctx);
-      const { outcome, receipt } = result.details;
-      const text = result.content[0].text;
-      assert.ok(text.includes(outcome));
-      if (outcome === "completed") {
-        assert.ok(text.includes(receipt.id) && text.includes(receipt.mode));
-        assert.ok(!text.includes(receipt.owner));
-        parent.appendMessage(toolResult(result));
-      } else {
-        assert.equal(receipt, undefined);
-        assert.equal(result.details.response, undefined);
-      }
-      return { ...result.details, text, usage: result.usage };
-    }
-
-    return {
-      ctx,
-      tool,
-      parent,
-      requests,
-      events,
-      handle,
-      turn,
-      setRespond: (fn) => {
-        respond = fn;
-      },
-    };
-  }
-
-  test("isInquiryPiVersionSupported enforces 1.10.0+ cleanly without breaking older versions", () => {
-    assert.equal(isInquiryPiVersionSupported("1.6.0"), false);
-    assert.equal(isInquiryPiVersionSupported("1.8.0"), false);
-    assert.equal(isInquiryPiVersionSupported("1.9.9"), false);
-    assert.equal(isInquiryPiVersionSupported("1.10.0"), true);
-    assert.equal(isInquiryPiVersionSupported("1.11.2"), true);
-    assert.equal(isInquiryPiVersionSupported("2.0.0"), true);
-    assert.equal(isInquiryPiVersionSupported("unknown"), false);
-  });
-
-  test("validates arguments, specialist block, and exact model policy before provider dispatch", async () => {
-    const f = await interview();
-    const first = await f.turn({ action: "start", message: "Review migration plan" });
-    assert.equal(first.outcome, "completed");
-    const { id } = first.receipt;
-
-    for (const bad of [
-      {},
-      { action: "resume", message: "hi" },
-      { action: "start", id, message: "hi" },
-      { action: "start", message: "   " },
-      { action: "start", message: "界".repeat(90000) },
-      { action: "start", message: "hi", persist: "true" },
-      { action: "reply", id },
-      { action: "reply", message: "hi" },
-      { action: "reply", id, message: "hi", persist: false },
-      { action: "end" },
-      { action: "end", id, message: "bye" },
-      { action: "end", id, timeoutSeconds: 5 },
-      { action: "end", id, persist: false },
-    ]) {
-      assert.throws(() => f.tool.prepareArguments(bad));
-      const res = await f.tool.execute("bad", bad, undefined, undefined, f.ctx);
-      assert.equal(res.details.outcome, "failed");
-    }
-    assert.equal(f.requests.length, 1);
-    // Strips allowedFallbackModels
-    assert.equal("allowedFallbackModels" in (f.requests[0].model.compat ?? {}), false);
-
-    // Specialist context and unavailable/out-of-scope models are refused before dispatch
-    for (const opts of [
-      { prompt: "You are the System2 executor specialist." },
-      { available: [] },
-      { flags: ["--models", "p/other"] },
-      { settings: { enabledModels: ["p/other"] } },
-      { scopedModels: [{ model: { ...model, id: "other" } }] },
-    ]) {
-      const blocked = await interview(undefined, opts);
-      assert.equal((await blocked.turn({ action: "start", message: "Check" })).outcome, "failed");
-      assert.equal(blocked.requests.length, 0);
-    }
-  });
-
-  test("same-interviewer recall works in memory, strips tools, rejects toolcall events, and closes cleanly", async () => {
-    const f = await interview();
-    const first = await f.turn({ action: "start", message: "Cutoff is 07:45 on Tuesday." });
-    assert.equal(first.outcome, "completed");
-    assert.equal(first.receipt.mode, "memory");
-    assert.equal(f.requests[0].context.tools, undefined);
-    const { id } = first.receipt;
-
-    f.setRespond(({ context }) => {
-      const history = JSON.stringify(context.messages);
-      const recalled = history.includes("07:45") ? "Confirmed 07:45; what if Tuesday slips?" : "Missing cutoff";
-      return [done(recalled)];
-    });
-    const second = await f.turn({ action: "reply", id, message: "We can shift delivery to Wednesday." });
-    assert.equal(second.outcome, "completed");
-    assert.equal(second.receipt.id, id);
-    assert.match(second.response, /07:45/);
-    assert.doesNotMatch(JSON.stringify(f.requests[1].context), /PARENT-ONLY/);
-
-    // Rejects unexpected tool call stream events
-    f.setRespond(() => [{ type: "toolcall_start" }, done("Should never succeed")]);
-    const toolAttempt = await f.turn({ action: "reply", id, message: "Try reading a file" });
-    assert.equal(toolAttempt.outcome, "failed");
-    assert.match(toolAttempt.reason, /Unexpected tool call/);
-
-    // Close succeeds with zero extra provider call
-    const callsBeforeEnd = f.requests.length;
-    const ended = await f.turn({ action: "end", id });
-    assert.equal(ended.outcome, "completed");
-    assert.equal(ended.receipt.open, false);
-    assert.equal(f.requests.length, callsBeforeEnd);
-    assert.equal((await f.turn({ action: "reply", id, message: "After close" })).outcome, "failed");
-  });
-
-  test("persist: true survives owner pause and parent reopen on disk with 0700 dir and branch-tip binding", async () => {
-    const parent = diskParent();
-    const dir = join(parent.getSessionDir(), "system2-inquiry");
-    const f = await interview(parent);
-    const opening = "Ferry survey cutoff: 07:45";
-    const first = await f.turn({ action: "start", message: opening, persist: true });
-    assert.equal(first.outcome, "completed", first.reason);
-    const { id, file, mode } = first.receipt;
-    assert.equal(mode, "disk");
-    assert.equal(statSync(dir).mode & 0o777, 0o700);
-    const childPath = join(dir, file);
-    assert.ok(existsSync(childPath));
-
-    // Owner intervention on parent branch
-    parent.appendMessage(assistantMsg("PARENT-ONLY: ask owner about ferry?"));
-    parent.appendMessage(user("PARENT-ONLY: owner chose ferry"));
-
-    // Reopen parent (simulating reload) and resume exact same inquiry
-    const reopened = sdk.SessionManager.open(parent.getSessionFile(), parent.getSessionDir());
-    const fresh = await interview(reopened);
-    fresh.setRespond(({ context }) => {
-      const history = JSON.stringify(context.messages);
-      return [done(history.includes("07:45") ? "Can the ferry still meet 07:45?" : "Lost history")];
-    });
-    const second = await fresh.turn({ action: "reply", id, message: "Owner selected the ferry." });
-    assert.equal(second.outcome, "completed", second.reason);
-    assert.equal(second.receipt.id, id);
-    assert.match(second.response, /07:45/);
-    assert.doesNotMatch(JSON.stringify(fresh.requests[0].context), /PARENT-ONLY/);
-
-    // Lockfile guard rejects concurrent/busy disk inquiry
-    const lockPath = `${childPath}.lock`;
-    writeFileSync(lockPath, "");
-    try {
-      const busy = await fresh.turn({ action: "reply", id, message: "Blocked by lock" });
-      assert.equal(busy.outcome, "failed");
-      assert.match(busy.reason, /busy/i);
-    } finally {
-      unlinkSync(lockPath);
-    }
-
-    // Tampered permissions fail closed
-    chmodSync(dir, 0o755);
-    try {
-      const badMode = await fresh.turn({ action: "reply", id, message: "Bad dir mode" });
-      assert.equal(badMode.outcome, "failed");
-    } finally {
-      chmodSync(dir, 0o700);
-    }
-
-    const closed = await fresh.turn({ action: "end", id });
-    assert.equal(closed.outcome, "completed");
-    assert.equal(closed.receipt.open, false);
-    assert.ok(readdirSync(dir).includes(file));
-  });
-
-  test("cancellation via caller signal or session_tree aborts cleanly without mutating history", async () => {
-    const f = await interview();
-    const first = await f.turn({ action: "start", message: "Initial question" });
-    const { id } = first.receipt;
-
-    for (const kind of ["abort", "session_tree"]) {
-      const started = Promise.withResolvers();
-      const release = Promise.withResolvers();
-      f.setRespond(async function* (req) {
-        started.resolve(req.options.signal);
-        yield await release.promise;
-      });
-      const ac = new AbortController();
-      const work = f.turn({ action: "reply", id, message: `Pending ${kind}` }, ac.signal);
-      const signal = await started.promise;
-      if (kind === "abort") ac.abort();
-      else f.events.session_tree();
-      const res = await work;
-      assert.equal(res.outcome, "cancelled");
-      assert.equal(signal.aborted, true);
-      release.resolve(done("PRIVATE late answer"));
-    }
-
-    // Revoked trust denies even end
-    const trusted = await interview(diskParent(), { trusted: true });
-    const opened = await trusted.turn({ action: "start", message: "Check trust", persist: true });
-    trusted.ctx.isProjectTrusted = () => false;
-    assert.equal((await trusted.turn({ action: "end", id: opened.receipt.id })).outcome, "failed");
-  });
 }
+
+const model = { provider: "p", id: "x", contextWindow: 128000, compat: { allowedFallbackModels: ["fallback/y"] } };
+const usage = { input: 20, cacheRead: 0, output: 5 };
+const user = (content) => ({ role: "user", content, timestamp: 1 });
+const assistantMsg = (text, fields = {}) => ({
+  role: "assistant",
+  provider: model.provider,
+  model: model.id,
+  stopReason: "stop",
+  content: [{ type: "text", text }],
+  usage,
+  timestamp: 1,
+  ...fields,
+});
+const done = (text, fields = {}) => ({ type: "done", reason: "stop", message: assistantMsg(text, fields) });
+const toolResult = (res) => ({
+  role: "toolResult",
+  toolName: "system2_inquiry",
+  toolCallId: "fixture",
+  timestamp: Date.now(),
+  ...res,
+});
+
+function diskParent() {
+  const parent = sdk.SessionManager.create(scratch, mkdtempSync(join(scratch, "parent-")));
+  parent.appendMessage(user("PARENT-ONLY"));
+  return parent;
+}
+
+async function interview(parent = sdk.SessionManager.inMemory(scratch), options = {}) {
+  const events = {};
+  const tools = {};
+  const requests = [];
+  const cliEntry = join(piPackageRoot, "dist", "cli.js");
+  let respond = () => [done("What evidence supports that premise?")];
+  const ctx = {
+    cwd: options.cwd ?? scratch,
+    isProjectTrusted: () => options.trusted ?? false,
+    getSystemPrompt: () => options.prompt ?? "Parent context, never forward",
+    sessionManager: parent,
+    model: options.model ?? model,
+    scopedModels: options.scopedModels ?? [],
+    modelRegistry: {
+      getAll: () => options.models ?? [model],
+      getAvailable: () => options.available ?? options.models ?? [model],
+      streamSimple: (reqModel, context, streamOpts) => {
+        const req = { model: reqModel, context, options: streamOpts };
+        requests.push(req);
+        return respond(req);
+      },
+    },
+    ...options.ctx,
+  };
+  const fakePi = {
+    on: (event, handler) => {
+      events[event] = handler;
+    },
+    registerTool: (tool) => {
+      tools[tool.name] = tool;
+    },
+    getSettings: () => options.settings ?? {},
+  };
+  const handle = registerInquiry(fakePi);
+  const { argv, execPath } = process;
+  try {
+    process.argv = [execPath, cliEntry, ...(options.flags ?? [])];
+    await handle.onSessionStart(ctx);
+  } finally {
+    process.argv = argv;
+  }
+
+  const tool = tools.system2_inquiry;
+  assert.equal(tool?.exposure, "model-only");
+  assert.equal(tool?.executionMode, "sequential");
+
+  async function turn(params, signal) {
+    const result = await tool.execute("fixture", tool.prepareArguments(params), signal, undefined, ctx);
+    const { outcome, receipt } = result.details;
+    const text = result.content[0].text;
+    assert.ok(text.includes(outcome));
+    if (outcome === "completed") {
+      assert.ok(text.includes(receipt.id) && text.includes(receipt.mode));
+      assert.ok(!text.includes(receipt.owner));
+      parent.appendMessage(toolResult(result));
+    } else {
+      assert.equal(receipt, undefined);
+      assert.equal(result.details.response, undefined);
+    }
+    return { ...result.details, text, usage: result.usage };
+  }
+
+  return {
+    ctx,
+    tool,
+    parent,
+    requests,
+    events,
+    handle,
+    turn,
+    setRespond: (fn) => {
+      respond = fn;
+    },
+  };
+}
+
+piTest("isInquiryPiVersionSupported enforces 1.10.0+ cleanly without breaking older versions", () => {
+  assert.equal(isInquiryPiVersionSupported("1.6.0"), false);
+  assert.equal(isInquiryPiVersionSupported("1.8.0"), false);
+  assert.equal(isInquiryPiVersionSupported("1.9.9"), false);
+  assert.equal(isInquiryPiVersionSupported("1.10.0"), true);
+  assert.equal(isInquiryPiVersionSupported("1.11.2"), true);
+  assert.equal(isInquiryPiVersionSupported("2.0.0"), true);
+  assert.equal(isInquiryPiVersionSupported("unknown"), false);
+});
+
+piTest("validates arguments, specialist block, and exact model policy before provider dispatch", async () => {
+  const f = await interview();
+  const first = await f.turn({ action: "start", message: "Review migration plan" });
+  assert.equal(first.outcome, "completed");
+  const { id } = first.receipt;
+
+  for (const bad of [
+    {},
+    { action: "resume", message: "hi" },
+    { action: "start", id, message: "hi" },
+    { action: "start", message: "   " },
+    { action: "start", message: "界".repeat(90000) },
+    { action: "start", message: "hi", persist: "true" },
+    { action: "reply", id },
+    { action: "reply", message: "hi" },
+    { action: "reply", id, message: "hi", persist: false },
+    { action: "end" },
+    { action: "end", id, message: "bye" },
+    { action: "end", id, timeoutSeconds: 5 },
+    { action: "end", id, persist: false },
+  ]) {
+    assert.throws(() => f.tool.prepareArguments(bad));
+    const res = await f.tool.execute("bad", bad, undefined, undefined, f.ctx);
+    assert.equal(res.details.outcome, "failed");
+  }
+  assert.equal(f.requests.length, 1);
+  // Strips allowedFallbackModels
+  assert.equal("allowedFallbackModels" in (f.requests[0].model.compat ?? {}), false);
+
+  // Specialist context and unavailable/out-of-scope models are refused before dispatch
+  for (const opts of [
+    { prompt: "You are the System2 executor specialist." },
+    { available: [] },
+    { flags: ["--models", "p/other"] },
+    { settings: { enabledModels: ["p/other"] } },
+    { scopedModels: [{ model: { ...model, id: "other" } }] },
+  ]) {
+    const blocked = await interview(undefined, opts);
+    assert.equal((await blocked.turn({ action: "start", message: "Check" })).outcome, "failed");
+    assert.equal(blocked.requests.length, 0);
+  }
+});
+
+piTest("same-interviewer recall works in memory, strips tools, rejects toolcall events, and closes cleanly", async () => {
+  const f = await interview();
+  const first = await f.turn({ action: "start", message: "Cutoff is 07:45 on Tuesday." });
+  assert.equal(first.outcome, "completed");
+  assert.equal(first.receipt.mode, "memory");
+  assert.equal(f.requests[0].context.tools, undefined);
+  const contract = readFileSync(new URL("../../plugin/agents/deliberate-interviewer.md", import.meta.url), "utf8");
+  assert.equal(f.requests[0].context.messages[0].content, contract.split("\n---\n")[1].trim());
+  const { id } = first.receipt;
+
+  f.setRespond(({ context }) => {
+    const history = JSON.stringify(context.messages);
+    const recalled = history.includes("07:45") ? "Confirmed 07:45; what if Tuesday slips?" : "Missing cutoff";
+    return [done(recalled)];
+  });
+  const second = await f.turn({ action: "reply", id, message: "We can shift delivery to Wednesday." });
+  assert.equal(second.outcome, "completed");
+  assert.equal(second.receipt.id, id);
+  assert.match(second.response, /07:45/);
+  assert.doesNotMatch(JSON.stringify(f.requests[1].context), /PARENT-ONLY/);
+
+  // Rejects unexpected tool call stream events
+  f.setRespond(() => [{ type: "toolcall_start" }, done("Should never succeed")]);
+  const toolAttempt = await f.turn({ action: "reply", id, message: "Try reading a file" });
+  assert.equal(toolAttempt.outcome, "failed");
+  assert.match(toolAttempt.reason, /Unexpected tool call/);
+
+  // Close succeeds with zero extra provider call
+  const callsBeforeEnd = f.requests.length;
+  const ended = await f.turn({ action: "end", id });
+  assert.equal(ended.outcome, "completed");
+  assert.equal(ended.receipt.open, false);
+  assert.equal(f.requests.length, callsBeforeEnd);
+  assert.equal((await f.turn({ action: "reply", id, message: "After close" })).outcome, "failed");
+});
+
+piTest("persist: true survives owner pause and parent reopen on disk with 0700 dir and branch-tip binding", async () => {
+  const parent = diskParent();
+  const dir = join(parent.getSessionDir(), "system2-inquiry");
+  const f = await interview(parent);
+  const opening = "Ferry survey cutoff: 07:45";
+  const first = await f.turn({ action: "start", message: opening, persist: true });
+  assert.equal(first.outcome, "completed", first.reason);
+  const { id, file, mode } = first.receipt;
+  assert.equal(mode, "disk");
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  const childPath = join(dir, file);
+  assert.ok(existsSync(childPath));
+
+  // Owner intervention on parent branch
+  parent.appendMessage(assistantMsg("PARENT-ONLY: ask owner about ferry?"));
+  parent.appendMessage(user("PARENT-ONLY: owner chose ferry"));
+
+  // Reopen parent (simulating reload) and resume exact same inquiry
+  const reopened = sdk.SessionManager.open(parent.getSessionFile(), parent.getSessionDir());
+  const fresh = await interview(reopened);
+  fresh.setRespond(({ context }) => {
+    const history = JSON.stringify(context.messages);
+    return [done(history.includes("07:45") ? "Can the ferry still meet 07:45?" : "Lost history")];
+  });
+  const second = await fresh.turn({ action: "reply", id, message: "Owner selected the ferry." });
+  assert.equal(second.outcome, "completed", second.reason);
+  assert.equal(second.receipt.id, id);
+  assert.match(second.response, /07:45/);
+  assert.doesNotMatch(JSON.stringify(fresh.requests[0].context), /PARENT-ONLY/);
+
+  // Lockfile guard rejects concurrent/busy disk inquiry
+  const lockPath = `${childPath}.lock`;
+  writeFileSync(lockPath, "");
+  try {
+    const busy = await fresh.turn({ action: "reply", id, message: "Blocked by lock" });
+    assert.equal(busy.outcome, "failed");
+    assert.match(busy.reason, /busy/i);
+  } finally {
+    unlinkSync(lockPath);
+  }
+
+  // Tampered permissions fail closed
+  chmodSync(dir, 0o755);
+  try {
+    const badMode = await fresh.turn({ action: "reply", id, message: "Bad dir mode" });
+    assert.equal(badMode.outcome, "failed");
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+
+  const closed = await fresh.turn({ action: "end", id });
+  assert.equal(closed.outcome, "completed");
+  assert.equal(closed.receipt.open, false);
+  assert.ok(readdirSync(dir).includes(file));
+});
+
+piTest("cancellation via caller signal or session_tree aborts cleanly without mutating history", async () => {
+  const f = await interview();
+  const first = await f.turn({ action: "start", message: "Initial question" });
+  const { id } = first.receipt;
+
+  for (const kind of ["abort", "session_tree"]) {
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    f.setRespond(async function* (req) {
+      started.resolve(req.options.signal);
+      yield await release.promise;
+    });
+    const ac = new AbortController();
+    const work = f.turn({ action: "reply", id, message: `Pending ${kind}` }, ac.signal);
+    const signal = await started.promise;
+    if (kind === "abort") ac.abort();
+    else f.events.session_tree();
+    const res = await work;
+    assert.equal(res.outcome, "cancelled");
+    assert.equal(signal.aborted, true);
+    release.resolve(done("PRIVATE late answer"));
+  }
+
+  // Revoked trust denies even end
+  const trusted = await interview(diskParent(), { trusted: true });
+  const opened = await trusted.turn({ action: "start", message: "Check trust", persist: true });
+  trusted.ctx.isProjectTrusted = () => false;
+  assert.equal((await trusted.turn({ action: "end", id: opened.receipt.id })).outcome, "failed");
+});
+
+// --- Two real packages in the real Pi CLI: no model, no prompt, only extension commands ---
+
+const corePackage = realpathSync(new URL("../../distributions/pi", import.meta.url));
+const FIXTURE_EXTENSION = `export default function (pi) {
+  pi.registerTool({
+    name: "system2_inquiry", label: "Fixture", description: "Fixture",
+    parameters: { type: "object", properties: {} },
+    async execute() { throw new Error("Fixture tools must not be invoked"); },
+  });
+}`;
+const PROBE_EXTENSION = `export default function (pi) {
+  pi.registerCommand("probe", { handler: async (_args, ctx) => {
+    const tools = pi.getAllTools().filter((tool) => tool.name === "system2_inquiry");
+    ctx.ui.notify("PROBE " + JSON.stringify(tools.map((tool) => tool.sourceInfo.path)));
+  } });
+}`;
+
+async function startPi(packages) {
+  const dir = mkdtempSync(join(scratch, "startup-"));
+  const agent = join(dir, "agent");
+  const cwd = join(dir, "work");
+  mkdirSync(agent);
+  mkdirSync(cwd);
+  writeFileSync(join(dir, "probe.js"), PROBE_EXTENSION);
+  writeFileSync(join(agent, "settings.json"), JSON.stringify({ packages }));
+  const child = spawn(
+    process.execPath,
+    [join(piPackageRoot, "dist", "cli.js"), "--offline", "--no-session", "--mode", "rpc", "-e", join(dir, "probe.js")],
+    { cwd, env: { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, PI_OFFLINE: "1", PI_CODING_AGENT_DIR: agent } },
+  );
+  const timer = setTimeout(() => child.kill("SIGKILL"), 20000);
+  let stdout = "";
+  let stderr = "";
+  child.stderr.on("data", (chunk) => (stderr += chunk));
+  child.stdin.on("error", () => {}); // Pi may already have refused to start.
+  child.stdout.on("data", (chunk) => {
+    stdout += chunk;
+    if (/PROBE /.test(stdout) && /System2 subagents are ready/.test(stdout)) child.stdin.end();
+  });
+  for (const message of ["/probe", "/system2-setup"]) child.stdin.write(`${JSON.stringify({ type: "prompt", message })}\n`);
+  const code = await new Promise((done) => child.on("close", done));
+  clearTimeout(timer);
+  const notes = stdout
+    .split("\n")
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line))
+    .filter((event) => event.method === "notify")
+    .map((event) => event.message);
+  return {
+    code,
+    stderr,
+    tools: JSON.parse(notes.find((note) => note.startsWith("PROBE "))?.slice(6) ?? "null"),
+    diagnostics: notes.find((note) => note.startsWith("System2 subagents are ready")) ?? "",
+  };
+}
+
+piTest("Pi starts with another package's system2_inquiry in either order, and diagnostics name its owner", async () => {
+  const other = join(scratch, "other-package");
+  mkdirSync(other);
+  writeFileSync(join(other, "index.js"), FIXTURE_EXTENSION);
+  writeFileSync(join(other, "package.json"), JSON.stringify({ name: "other", type: "module", pi: { extensions: ["./index.js"] } }));
+
+  for (const packages of [[corePackage, other], [other, corePackage]]) {
+    const run = await startPi(packages);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(run.tools, [join(other, "index.js")]);
+    assert.match(run.diagnostics, /Inquiry: external-shadow \(active/);
+    assert.ok(run.diagnostics.includes(`provided by another extension (${join(other, "index.js")}), not Core`));
+  }
+
+  const linked = join(scratch, "linked-core");
+  symlinkSync(corePackage, linked);
+  for (const core of [corePackage, linked]) {
+    const alone = await startPi([core]);
+    assert.equal(alone.code, 0, alone.stderr);
+    assert.deepEqual(alone.tools, [join(core, "subagents", "index.ts")]);
+    assert.match(alone.diagnostics, /Inquiry: bundled-system2 \(active/);
+    assert.doesNotMatch(alone.diagnostics, /Inquiry warning/);
+  }
+});

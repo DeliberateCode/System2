@@ -1,4 +1,4 @@
-import { access, lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -280,6 +280,7 @@ export default function (pi: ExtensionAPI) {
   let sessionGeneration = 0;
   let isShutDown = false;
   let bundledSubagentRegistered = false;
+  let inquiry: ReturnType<typeof registerInquiry> | undefined;
   let pendingSystem2Activation: { generation: number; objective: string } | null = null;
   let runStartTaskFingerprint = "";
   let runHadActionToolSuccess = false;
@@ -334,28 +335,7 @@ export default function (pi: ExtensionAPI) {
     };
   }
 
-  async function inspectExternalInquirySkillPaths(): Promise<string[]> {
-    const duplicates: string[] = [];
-    try {
-      const candidate = join(
-        getAgentDir(),
-        "git",
-        "github.com",
-        "DeliberateCode",
-        "System2-Pi-Skills",
-        "skills",
-        "deliberate-inquiry",
-        "SKILL.md",
-      );
-      await access(candidate);
-      duplicates.push(candidate);
-    } catch {
-      // System2-Pi-Skills deliberate-inquiry copy not present under agent git cache.
-    }
-    return duplicates;
-  }
-
-  async function inspectInquiryRuntime(packageRoot: string): Promise<InquiryRuntimeInfo> {
+  function inspectInquiryRuntime(packageRoot: string): InquiryRuntimeInfo {
     const commands =
       typeof (pi as { getCommands?: () => unknown }).getCommands === "function"
         ? ((
@@ -364,7 +344,6 @@ export default function (pi: ExtensionAPI) {
             }
           ).getCommands() ?? [])
         : [];
-    const externalDuplicateSkillPaths = await inspectExternalInquirySkillPaths();
     return detectInquiryShadowing({
       piVersionSupported: isInquiryPiVersionSupported(PI_VERSION),
       verifiedPiVersion: VERIFIED_INQUIRY_PI_VERSION,
@@ -373,7 +352,6 @@ export default function (pi: ExtensionAPI) {
       allTools: pi.getAllTools(),
       activeTools: pi.getActiveTools(),
       commands,
-      externalDuplicateSkillPaths,
     });
   }
 
@@ -383,7 +361,7 @@ export default function (pi: ExtensionAPI) {
       inspectSubagentRuntime(ctx),
       inspectLegacyAndShadowingFiles(ctx.cwd),
     ]);
-    const inquiryInfo = await inspectInquiryRuntime(system2.packageRoot);
+    const inquiryInfo = inspectInquiryRuntime(system2.packageRoot);
     const branch = getBranchEntries(ctx);
     const { state, lastSettlement } = reconstructWorkflowStateFromBranch(branch);
     return buildDiagnosticsReport({
@@ -397,8 +375,6 @@ export default function (pi: ExtensionAPI) {
       lastSettlement,
     });
   }
-
-  const inquiry = registerInquiry(pi, { isSpecialist: isSpecialistContext });
 
   pi.registerTool({
     name: "system2_compiler_path",
@@ -783,7 +759,12 @@ export default function (pi: ExtensionAPI) {
     } else {
       bundledSubagentRegistered = false;
     }
-    await inquiry.onSessionStart(ctx);
+    // Pi refuses to start when two extensions register the same tool while loading, and
+    // System2-Pi-Skills 0.1.0 also ships system2_inquiry. Use an existing copy instead.
+    if (!pi.getAllTools().some((tool) => tool.name === "system2_inquiry")) {
+      inquiry = registerInquiry(pi, { isSpecialist: isSpecialistContext });
+    }
+    await inquiry?.onSessionStart(ctx);
     await setup(ctx, false);
     if (!isShutDown && !isSpecialistContext(ctx)) {
       const { state } = reconstructWorkflowStateFromBranch(getBranchEntries(ctx));
@@ -808,7 +789,7 @@ export default function (pi: ExtensionAPI) {
     sessionGeneration++;
     isShutDown = true;
     pendingSystem2Activation = null;
-    await inquiry.teardown();
+    await inquiry?.teardown();
     runStartTaskFingerprint = "";
     runHadActionToolSuccess = false;
     runHadDirectActionToolSuccess = false;

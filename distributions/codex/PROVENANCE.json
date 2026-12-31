@@ -1,6 +1,6 @@
 {
-  "source_sha256": "3a4c43919a8a3443a9170af93f874400fa975f441b480f938954bb99bed85903",
-  "artifact_sha256": "dd6de57468a773650eda2be8561ca41d35059994d6bd2cc1a296f570c43afd3e",
+  "source_sha256": "7cc0fbce1471a78f057a6617f040825db4466ea7fec2c6afac1278dc9943ab55",
+  "artifact_sha256": "783d8e336d039f5af27e50d027e7047c7f5d778695b10bf4fb052ec41219e56d",
   "artifact_inventory": [
     ".codex-plugin/plugin.json",
     "compiler/LICENSE",
@@ -130,9 +130,9 @@
     "skills/system2/agents/openai.yaml",
     "system2.codex.lock.json"
   ],
-  "generated_from": "System2@dbea81a",
+  "generated_from": "System2@9f8096c",
   "generator": "compiler/tools/regen_all.py",
   "channel_version": "1.7.1",
   "compiler_version": "0.1.0",
-  "generated_at": "2026-12-31T19:25:00.822534+00:00"
+  "generated_at": "2026-12-31T20:07:26.115532+00:00"
 }

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { access, readdir, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -253,6 +254,16 @@ export async function inspectLegacyAndShadowingFiles(cwd: string): Promise<Legac
   return findings;
 }
 
+// Pi reports paths as configured, while import.meta.url is resolved. Compare real paths so
+// a symlinked install is not mistaken for another package.
+function realPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
 export function detectInquiryShadowing(params: {
   piVersionSupported: boolean;
   verifiedPiVersion: string;
@@ -261,18 +272,17 @@ export function detectInquiryShadowing(params: {
   allTools: ReadonlyArray<{ name: string; sourceInfo?: { path?: string } }>;
   activeTools: ReadonlyArray<string>;
   commands?: ReadonlyArray<{ name?: string; source?: string; path?: string; sourceInfo?: { path?: string } }>;
-  externalDuplicateSkillPaths?: ReadonlyArray<string>;
 }): InquiryRuntimeInfo {
   const inquiryTools = params.allTools.filter((tool) => tool.name === "system2_inquiry");
   const toolRegistered = inquiryTools.length > 0;
   const toolActive = params.activeTools.includes("system2_inquiry");
   const toolSourcePath = inquiryTools[0]?.sourceInfo?.path;
-  const ownExt = resolve(params.extensionFilePath);
-  const ownRoot = resolve(params.packageRoot);
+  const ownExt = realPath(params.extensionFilePath);
+  const ownRoot = realPath(params.packageRoot);
 
   const owner: InquiryRuntimeInfo["owner"] = !toolRegistered
     ? "none"
-    : !toolSourcePath || resolve(toolSourcePath) === ownExt
+    : !toolSourcePath || realPath(toolSourcePath) === ownExt
       ? "bundled-system2"
       : "external-shadow";
 
@@ -281,29 +291,27 @@ export function detectInquiryShadowing(params: {
     if (cmd.name !== "skill:deliberate-inquiry") continue;
     const cmdPath = cmd.path ?? cmd.sourceInfo?.path;
     if (!cmdPath) continue;
-    const resolvedCmd = resolve(cmdPath);
+    const resolvedCmd = realPath(cmdPath);
     if (resolvedCmd !== ownRoot && !resolvedCmd.startsWith(`${ownRoot}/`) && !resolvedCmd.startsWith(`${ownRoot}\\`)) {
       duplicateSkillSet.add(resolvedCmd);
     }
   }
-  for (const p of params.externalDuplicateSkillPaths ?? []) {
-    const resolvedExt = resolve(p);
-    if (resolvedExt !== ownRoot && !resolvedExt.startsWith(`${ownRoot}/`) && !resolvedExt.startsWith(`${ownRoot}\\`)) {
-      duplicateSkillSet.add(resolvedExt);
-    }
-  }
   const duplicateSkillPaths = [...duplicateSkillSet].sort();
 
-  let collisionWarning: string | undefined;
-  if (owner === "external-shadow" || duplicateSkillPaths.length > 0) {
-    const sources: string[] = [];
-    if (owner === "external-shadow" && toolSourcePath) sources.push(`tool ${toolSourcePath}`);
-    for (const p of duplicateSkillPaths) sources.push(`skill ${p}`);
-    collisionWarning =
-      `Duplicate deliberate-inquiry / system2_inquiry registration detected (${sources.join("; ")}). ` +
-      "Pi uses first-wins loading for skills and extension tools, so an earlier-loaded package (such as System2-Pi-Skills <= 0.1.0) shadows Core. " +
-      "Update System2-Pi-Skills to retire its duplicate deliberate-inquiry and system2_inquiry (consult and stateless-loop remain untouched) or remove the duplicate, then run /reload.";
+  const collisions: string[] = [];
+  if (owner === "external-shadow") {
+    collisions.push(`system2_inquiry is provided by another extension (${toolSourcePath}), not Core.`);
   }
+  if (duplicateSkillPaths.length > 0) {
+    collisions.push(`The loaded deliberate-inquiry skill is not Core's copy (${duplicateSkillPaths.join(", ")}).`);
+  }
+  const collisionWarning =
+    collisions.length > 0
+      ? `${collisions.join(" ")} Core registers its own tool only when no other extension has one. ` +
+        "If the other copy is System2-Pi-Skills 0.1.0 or older, update that package " +
+        "(0.2.0 retires its inquiry copy; consult and stateless-loop remain untouched). " +
+        "Otherwise remove the duplicate if you want Core's copy. Then run /reload."
+      : undefined;
 
   return {
     piVersionSupported: params.piVersionSupported,

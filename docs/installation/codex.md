@@ -1,6 +1,6 @@
 # Installation and Updating (Codex)
 
-System2 is available as a Codex plugin. It installs the workflow, `/deliberate-inquiry` (`$system2:deliberate-inquiry`), overlay and profile commands, and 13 specialist role skills inside the `system2` plugin namespace. Overlay and profile commands need Python 3.11 or newer on your `PATH`.
+System2 is available as a Codex plugin. It installs the workflow, `$system2:deliberate-inquiry`, overlay and profile commands, and 13 specialist role skills inside the `system2` plugin namespace. Overlay and profile commands need Python 3.11 or newer on your `PATH`.
 
 ## Install
 
