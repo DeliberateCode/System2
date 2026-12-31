@@ -1,6 +1,6 @@
 # Installation and Updating (Pi)
 
-System2 is available as a Pi package. It installs the workflow, overlay and profile commands, and 13 specialist role skills. Use Pi 1.6.0 or newer. Overlay and profile commands also need Python 3.11 or newer on your `PATH`.
+System2 is available as a Pi package. It installs the workflow, `/skill:deliberate-inquiry` (`system2_inquiry`), overlay and profile commands, and 13 specialist role skills. Use Pi `1.6.0` or newer for `/system2` (deliberate inquiry via `system2_inquiry` requires and is verified on Pi `1.10.0+`). Overlay and profile commands also need Python 3.11 or newer on your `PATH`.
 
 ## Install
 
@@ -40,7 +40,9 @@ Open your project and start the workflow explicitly with:
 - System2 never creates or modifies your repository's `CLAUDE.md` or `AGENTS.md`.
 - For an existing System2 project, invoke `/system2` and ask it to read the current `spec/` files and diff, then continue the next unfinished task.
 - Directly requesting a System2 role skill completes only that bounded assignment without activating the full workflow.
-- Use `/system2-doctor` for a read-only summary of the current workflow state and runtime diagnostics (installed System2 revision/source, active `subagent` implementation, workflow and continuation guard status, legacy or shadowing `.pi/` files, and the most recent settlement metadata). `/system2-compose` and `/system2-profile` work with the bundled compiler. None of these commands start an engineering workflow. See [examples for overlays and profiles](../overlays/codex-pi.md).
+- Use `/skill:deliberate-inquiry <request>` to test premises, assumptions, and alternatives with a dedicated zero-tool interviewer via `system2_inquiry` (direct `streamSimple` without tool declarations, memory-first with opt-in `persist: true` for authorized native disk storage across reload on the original continuing branch; verified on Pi `1.10.0`, returning a truthful version error on Pi `< 1.10.0` without breaking `/system2`).
+- If `System2-Pi-Skills <= 0.1.0` is also installed, Pi's first-wins package loading can shadow Core's `deliberate-inquiry` and `system2_inquiry`; `/system2-doctor` / `system2_runtime_diagnostics` reports this collision. Update `System2-Pi-Skills` to retire its duplicate inquiry copy (`consult` and `stateless-loop` remain untouched) and run `/reload`.
+- Use `/system2-doctor` for a read-only summary of the current workflow state and runtime diagnostics (installed System2 revision/source, active `subagent` implementation, `inquiry` status and collision checks, workflow and continuation guard status, legacy or shadowing `.pi/` files, and the most recent settlement metadata). `/system2-compose` and `/system2-profile` work with the bundled compiler. None of these commands start an engineering workflow. See [examples for overlays and profiles](../overlays/codex-pi.md).
 
 ### Optional shared default
 

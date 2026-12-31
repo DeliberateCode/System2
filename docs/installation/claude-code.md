@@ -1,6 +1,6 @@
 # Installation and Updating (Claude Code)
 
-System2 is available as a Claude Code plugin. It installs the explicit orchestrator command (`/system2:run`), 13 specialist roles, workflow skills, and supporting hooks without creating or modifying your repository's `CLAUDE.md` or `AGENTS.md`.
+System2 is available as a Claude Code plugin. It installs the explicit orchestrator command (`/system2:run`), `/system2:deliberate-inquiry`, 13 pipeline specialist roles plus a tool-free `deliberate-interviewer`, workflow skills, and supporting hooks without creating or modifying your repository's `CLAUDE.md` or `AGENTS.md`.
 
 ## Install
 
@@ -26,6 +26,7 @@ Open your project and invoke System2 explicitly for the task you want orchestrat
 - `/system2:run` uses the verified project composition from `.system2/claude-code/orchestrator.md` when `spec/overlay-manifest.lock` exists. Without that lock it can inherit your shared default; otherwise it uses base. Unverifiable guidance blocks affected work.
 - To continue an existing System2 project, run `/system2:run` and ask it to read the current `spec/` files and diff, then continue the next unfinished task.
 - Directly requesting a System2 specialist performs only that bounded assignment without starting the full workflow.
+- Use `/system2:deliberate-inquiry <request>` to test premises, assumptions, and alternatives with a dedicated zero-tool `system2:deliberate-interviewer` before committing. Inquiry imposes no minimum rounds, consensus requirement, mandatory brief artifact, or extra gate, and never authorizes implementation or replaces final review.
 - Use `/system2:doctor` for a read-only summary of overlay drift, bundle integrity, and legacy `CLAUDE.md` checks. Doctor, profile, and compose commands do not start an engineering workflow.
 
 ### Ending a workflow
@@ -36,7 +37,7 @@ Ending a workflow does not erase instructions already present in conversation hi
 
 ## Runtime boundary
 
-Claude Code runs System2 specialist roles as native subagents. The plugin also supplies hooks and role-specific write restrictions, while Claude Code's permissions and user configuration remain authoritative. System2 does not routinely edit `.claude/settings.json` or `.claude/rules/`; any recommended host changes are reported for a separate user decision.
+Claude Code runs System2 specialist roles as native subagents. The plugin also supplies hooks and role-specific write restrictions, while Claude Code's permissions and user configuration remain authoritative. For `/system2:deliberate-inquiry`, `system2:deliberate-interviewer` is host-restricted to zero tools (`tools: [Read]` intersected with `disallowedTools: [Read, mcp__*]`, `permissionMode: dontAsk`, verified on Claude Code `2.1.358`). Continuing the same interviewer via `SendMessage` uses Claude Code's native session transcript (unavailable under `--no-session-persistence`). System2 does not routinely edit `.claude/settings.json` or `.claude/rules/`; any recommended host changes are reported for a separate user decision.
 
 Pause any other agent before allowing Claude Code to edit the same checkout.
 

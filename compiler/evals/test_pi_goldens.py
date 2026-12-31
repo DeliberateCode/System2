@@ -48,11 +48,13 @@ class PiProjectionTest(unittest.TestCase):
         self.assertEqual(prompts, {"system2.md", "system2-doctor.md", "system2-compose.md", "system2-profile.md"})
 
         skills_root = os.path.join(self.root, ".pi", "skills")
-        roles = {
+        skills = {
             name for name in os.listdir(skills_root)
             if os.path.isfile(os.path.join(skills_root, name, "SKILL.md"))
         }
+        roles = {name for name in skills if name.startswith("system2-role-")}
         self.assertEqual(roles, _EXPECTED_ROLES)
+        self.assertEqual(skills - roles, {"deliberate-inquiry"})
 
     def test_orchestrator_is_a_plain_prompt_template(self):
         text = Path(self.root, ".pi", "prompts", "system2.md").read_text()

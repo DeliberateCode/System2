@@ -1,10 +1,10 @@
 {
   "backend": "codex",
-  "codex_plugin_version": "1.7.0",
+  "codex_plugin_version": "1.7.1",
   "enforcement": "host-managed",
   "subagent_isolation": "separate-thread-context",
   "delegation_mode": "native-subagents",
-  "FIDELITY": "System2 supplies workflow and role guidance through Codex skills and delegates through Codex's native subagent tools. Codex's sandbox, approval policy, and tool permissions remain authoritative. A separate agent thread is not a separate permission boundary. System2's role scopes, dangerous-command guidance, sensitive-path guidance, formatting, type-checking, and budget reporting are advisory.",
+  "FIDELITY": "System2 supplies workflow and role guidance through Codex skills and delegates through Codex's native subagent tools. Codex's sandbox, approval policy, and tool permissions remain authoritative. A separate agent thread is not a separate permission boundary. System2's role scopes, dangerous-command guidance, sensitive-path guidance, formatting, type-checking, budget reporting, and deliberate-inquiry interviewer restrictions are advisory (instructions-guided, not host-locked).",
   "capabilities": {
     "enforce-lease": {
       "status": "advisory",
@@ -48,7 +48,7 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "7eb7230afec36c4f8daf02ee2df2489e27de2be3206ef3f689af9a2cd33f3de2"
+        "sha256": "e17232f10bd0e3e325482b9398c1229f175f501ace21d7da12f246c547ccf939"
       },
       {
         "path": "skills/system2/agents/openai.yaml",
@@ -56,7 +56,7 @@
       },
       {
         "path": ".codex-plugin/plugin.json",
-        "sha256": "c32918d1c9571916f5d5951e6d2c39651424d0e8f08b576e7c85fc90711db6a1"
+        "sha256": "14ed98ce08897f7e45e410aa93b8c016c7be3a4ebf1346e3dd6cd537174a2fb2"
       },
       {
         "path": "skills/system2-doctor/SKILL.md",
@@ -65,6 +65,14 @@
       {
         "path": "skills/system2-doctor/agents/openai.yaml",
         "sha256": "7cb793504b06d964361f6bf8fdea683554a6ffb47c32fa28c7a19ae524188309"
+      },
+      {
+        "path": "skills/deliberate-inquiry/SKILL.md",
+        "sha256": "29003bea12a08fab9019446bb3ee9cbddf8c9ec19ded8c6f8e9ef16395a594d0"
+      },
+      {
+        "path": "skills/deliberate-inquiry/agents/openai.yaml",
+        "sha256": "07b763a0e3ed1137fe13bb6990d5db47bd64255d48d55014dc4fc3b8a8601c0e"
       },
       {
         "path": "skills/system2-compose/SKILL.md",
@@ -124,7 +132,7 @@
       },
       {
         "path": "skills/system2-role-executor/SKILL.md",
-        "sha256": "9d3b19749e3bbe8d042c6db3edba63bf4dfe7d8a9e7198604e90d8d7d901432e"
+        "sha256": "91c74f06143314eabf36a66b60f4841fd5a720aed498434895f066588669a8b9"
       },
       {
         "path": "skills/system2-role-executor/agents/openai.yaml",

@@ -280,18 +280,20 @@ def check_hook_command_quoting_follows_expected_pattern():
 
 
 def check_exactly_13_named_agent_md_files_in_agents():
-    """Exactly 13 named agent .md files in agents/"""
+    """Exactly 13 pipeline specialist .md files (plus declared utility agents) in agents/"""
     golden = load_golden("agent_inventory.json")
-    expected = set(golden["agents"].keys())
+    expected_pipeline = set(golden["agents"].keys())
+    expected_utility = set(golden.get("utility_agents", {}).keys())
+    expected = expected_pipeline | expected_utility
     actual = set(list_files(f"{PLUGIN_DIR}/agents", ".md"))
     missing = expected - actual
     extra = actual - expected
     record(
         'File Inventory: Exactly 13 named agent .md files in agents/',
-        f"Exactly {golden['expected_count']} agent .md files in agents/",
-        missing == set() and extra == set() and len(actual) == golden["expected_count"],
+        f"Exactly {golden['expected_count']} pipeline agent .md files (plus {len(expected_utility)} utility agent) in agents/",
+        missing == set() and extra == set() and len(expected_pipeline) == golden["expected_count"],
         f"missing={sorted(missing)}, extra={sorted(extra)}, count={len(actual)}"
-        if missing or extra or len(actual) != golden["expected_count"]
+        if missing or extra or len(expected_pipeline) != golden["expected_count"]
         else "",
     )
 
@@ -602,9 +604,11 @@ def check_template_contains_all_required_section_headings():
 
 
 def check_delegation_map_names_match_agent_filenames():
-    """Delegation map names match agent filenames"""
+    """Delegation map names match pipeline agent filenames (excluding utility agents)"""
     golden = load_golden("delegation_map.json")
-    agent_files = list_files(f"{PLUGIN_DIR}/agents", ".md")
+    inv = load_golden("agent_inventory.json")
+    utility_files = set(inv.get("utility_agents", {}).keys())
+    agent_files = [f for f in list_files(f"{PLUGIN_DIR}/agents", ".md") if f not in utility_files]
     agent_names_from_files = sorted(f.replace(".md", "") for f in agent_files)
     delegation_names = sorted(golden["delegation_order"])
     missing_in_files = set(delegation_names) - set(agent_names_from_files)
@@ -625,8 +629,9 @@ def check_delegation_map_names_match_agent_filenames():
 def check_agent_frontmatter_name_field_matches_filename():
     """Agent frontmatter name: field matches filename"""
     golden = load_golden("agent_inventory.json")
+    all_agents = {**golden["agents"], **golden.get("utility_agents", {})}
     errors = []
-    for filename, expected_name in golden["agents"].items():
+    for filename, expected_name in all_agents.items():
         content = read_file(f"{PLUGIN_DIR}/agents/{filename}")
         fm = extract_frontmatter(content)
         if fm is None:

@@ -11,6 +11,7 @@ from evals import oracle
 _THIS_DIR = Path(__file__).resolve().parent
 _REPO_ROOT = Path(oracle.PLUGIN_REPO_ROOT)
 _UNIT_SCRIPT = _THIS_DIR / "pi_workflow_unit.mjs"
+_INQUIRY_UNIT_SCRIPT = _THIS_DIR / "pi_inquiry_unit.mjs"
 _PI_SUBAGENTS_TEMPLATE = _REPO_ROOT / "compiler" / "tools" / "templates" / "pi_subagents"
 _PI_SUBAGENTS_DIST = _REPO_ROOT / "distributions" / "pi" / "subagents"
 
@@ -51,8 +52,21 @@ class PiContinuationGuardTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertIn("all 26 behavioral scenarios", result.stdout)
 
+    def test_inquiry_unit_suite_passes(self):
+        cmd = _node_ts_command()
+        if cmd is None:
+            self.skipTest("Node.js 22.6+ with TypeScript stripping is required for pi_inquiry_unit.mjs")
+        result = subprocess.run(
+            [*cmd, "--test", str(_INQUIRY_UNIT_SCRIPT)],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
     def test_pi_subagent_distribution_contains_runtime_modules_and_preserves_upstream_pin(self):
-        for rel in ("index.ts", "workflow.ts", "diagnostics.ts", "upstream/index.ts", "upstream/agents.ts"):
+        for rel in ("index.ts", "inquiry.ts", "workflow.ts", "diagnostics.ts", "upstream/index.ts", "upstream/agents.ts"):
             template_file = _PI_SUBAGENTS_TEMPLATE / rel
             dist_file = _PI_SUBAGENTS_DIST / rel
             self.assertTrue(template_file.is_file(), f"Missing template file: {rel}")

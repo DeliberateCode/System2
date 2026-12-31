@@ -79,13 +79,16 @@ class HumanCommunicationPolicyTest(unittest.TestCase):
                 self.assertIn("Completion summary requirements (files changed, commands run, decisions, risks)", text)
 
     def test_every_claude_specialist_uses_shared_policy_without_copying_it(self):
+        inventory = json.loads((_REPO / "evals/goldens/agent_inventory.json").read_text())
+        pipeline_files = set(inventory["agents"].keys())
         for path in sorted((_REPO / "plugin/agents").glob("*.md")):
             with self.subTest(role=path.stem):
                 text = path.read_text()
-                self.assertIn("shared Human communication policy", text)
                 self.assertNotIn("<thinking>", text)
                 self.assertNotIn("## Thinking Protocol", text)
-                self.assertIn("Completion", text)
+                if path.name in pipeline_files:
+                    self.assertIn("shared Human communication policy", text)
+                    self.assertIn("Completion", text)
                 if self.policy:
                     self.assertNotIn(self.policy, text)
 

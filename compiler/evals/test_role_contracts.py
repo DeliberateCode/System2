@@ -572,7 +572,7 @@ class CanonicalRoleContractTest(unittest.TestCase):
                 "Ambiguity resolution:",
                 "For ordinary reversible engineering decisions, choose the simplest reasonable interpretation using available context and evidence",
                 "do not convert tentative assumptions into binding requirements or defensive verification obligations",
-                "Return to the parent to clarify with the user only when materially different outcomes, binding constraints, consequential risks, or authority decisions cannot responsibly be resolved within your assignment.",
+                "Return to the parent (for deliberate inquiry or user clarification) only when materially different outcomes, binding constraints, consequential risks, or authority decisions cannot responsibly be resolved within your assignment.",
                 "Uncertainty should reduce commitment to an assumption, not increase the effort spent defending it.",
             )
 

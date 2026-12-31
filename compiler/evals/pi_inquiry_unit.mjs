@@ -1,0 +1,425 @@
+// Deterministic unit tests for Core's Pi system2_inquiry tool and collision diagnostics.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { registerHooks } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+import {
+  buildDiagnosticsReport,
+  detectInquiryShadowing,
+  formatDiagnosticsSummary,
+  inspectLegacyAndShadowingFiles,
+} from "../tools/templates/pi_subagents/diagnostics.ts";
+import { createInactiveState } from "../tools/templates/pi_subagents/workflow.ts";
+
+function findInstalledPiPackage() {
+  if (process.env.PI_CODING_AGENT_ROOT && existsSync(join(process.env.PI_CODING_AGENT_ROOT, "package.json"))) {
+    return realpathSync(process.env.PI_CODING_AGENT_ROOT);
+  }
+  const which = spawnSync("which", ["pi"], { encoding: "utf8" });
+  if (which.status !== 0) return null;
+  const bin = realpathSync(which.stdout.trim());
+  // Check managed Pi layout (~/.pi/agent/bin/pi -> ~/.pi/agent/install/releases/<ver>/node_modules/@earendil-works/pi-coding-agent)
+  const agentDir = dirname(dirname(bin));
+  const currentVersionFile = join(agentDir, "install", "current-version");
+  if (existsSync(currentVersionFile)) {
+    const ver = readFileSync(currentVersionFile, "utf8").trim();
+    const candidate = join(agentDir, "install", "releases", ver, "node_modules", "@earendil-works", "pi-coding-agent");
+    if (existsSync(join(candidate, "package.json"))) return realpathSync(candidate);
+  }
+  // Fallback: walk up from resolved bin path
+  let dir = dirname(bin);
+  while (true) {
+    const candidate = join(dir, "node_modules", "@earendil-works", "pi-coding-agent");
+    if (existsSync(join(candidate, "package.json"))) return realpathSync(candidate);
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return null;
+}
+
+const piPackageRoot = findInstalledPiPackage();
+
+// --- Always-run pure diagnostics & shadowing checks (no Pi SDK required) ---
+
+test("detectInquiryShadowing flags external tool shadowing and duplicate System2-Pi-Skills skill", () => {
+  const ownPkg = "/opt/system2/distributions/pi";
+  const ownExt = `${ownPkg}/subagents/index.ts`;
+  const otherExt = "/home/user/.pi/agent/git/github.com/DeliberateCode/System2-Pi-Skills/extensions/index.ts";
+  const otherSkill = "/home/user/.pi/agent/git/github.com/DeliberateCode/System2-Pi-Skills/skills/deliberate-inquiry/SKILL.md";
+
+  const clean = detectInquiryShadowing({
+    piVersionSupported: true,
+    verifiedPiVersion: "1.10.0",
+    extensionFilePath: ownExt,
+    packageRoot: ownPkg,
+    allTools: [{ name: "system2_inquiry", sourceInfo: { path: ownExt } }],
+    activeTools: ["system2_inquiry"],
+    commands: [{ name: "skill:deliberate-inquiry", path: `${ownPkg}/skills/deliberate-inquiry/SKILL.md` }],
+  });
+  assert.equal(clean.owner, "bundled-system2");
+  assert.equal(clean.collisionWarning, undefined);
+  assert.deepEqual(clean.duplicateSkillPaths, []);
+
+  const shadowed = detectInquiryShadowing({
+    piVersionSupported: true,
+    verifiedPiVersion: "1.10.0",
+    extensionFilePath: ownExt,
+    packageRoot: ownPkg,
+    allTools: [{ name: "system2_inquiry", sourceInfo: { path: otherExt } }],
+    activeTools: ["system2_inquiry"],
+    commands: [{ name: "skill:deliberate-inquiry", path: otherSkill }],
+  });
+  assert.equal(shadowed.owner, "external-shadow");
+  assert.ok(shadowed.collisionWarning);
+  assert.match(shadowed.collisionWarning, /first-wins/);
+  assert.match(shadowed.collisionWarning, /System2-Pi-Skills/);
+  assert.match(shadowed.collisionWarning, /consult and stateless-loop remain untouched/);
+
+  const report = buildDiagnosticsReport({
+    piVersion: "1.10.0",
+    system2: { packageRoot: ownPkg, version: "1.7.1" },
+    subagent: { registered: true, active: true, implementation: "bundled-system2-upstream", specialistStatus: "valid" },
+    inquiry: shadowed,
+    state: createInactiveState(),
+    isSpecialist: false,
+    legacyAndShadowing: [],
+  });
+  const text = formatDiagnosticsSummary(report);
+  assert.match(text, /Inquiry: external-shadow/);
+  assert.match(text, /Inquiry warning:.*System2-Pi-Skills/);
+});
+
+test("inspectLegacyAndShadowingFiles flags project-local deliberate-inquiry skill", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sys2-inq-shadow-"));
+  try {
+    mkdirSync(join(dir, ".pi", "skills", "deliberate-inquiry"), { recursive: true });
+    const findings = await inspectLegacyAndShadowingFiles(dir);
+    assert.ok(findings.some((f) => f.path === ".pi/skills/deliberate-inquiry" && f.kind === "shadowing_skill"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// --- Full Pi 1.10.0+ runtime unit tests for system2_inquiry ---
+
+if (piPackageRoot) {
+  const scratch = mkdtempSync(join(tmpdir(), "sys2-pi-inquiry-"));
+  const agentDir = join(scratch, "agent");
+  mkdirSync(agentDir, { recursive: true });
+  const prevEnv = { ...process.env };
+  process.env.PI_OFFLINE = "1";
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+
+  const hooks = registerHooks({
+    resolve(name, context, next) {
+      const peer = ["@earendil-works/pi-coding-agent", "typebox", "typebox/value"].includes(name);
+      return next(
+        name,
+        peer ? { ...context, parentURL: pathToFileURL(join(piPackageRoot, "package.json")).href } : context,
+      );
+    },
+  });
+
+  const sdk = await import("@earendil-works/pi-coding-agent");
+  const { isInquiryPiVersionSupported, registerInquiry } = await import("../tools/templates/pi_subagents/inquiry.ts");
+  hooks.deregister();
+
+  test.after(() => {
+    Object.assign(process.env, prevEnv);
+    rmSync(scratch, { recursive: true, force: true });
+  });
+
+  const model = { provider: "p", id: "x", contextWindow: 128000, compat: { allowedFallbackModels: ["fallback/y"] } };
+  const usage = { input: 20, cacheRead: 0, output: 5 };
+  const user = (content) => ({ role: "user", content, timestamp: 1 });
+  const assistantMsg = (text, fields = {}) => ({
+    role: "assistant",
+    provider: model.provider,
+    model: model.id,
+    stopReason: "stop",
+    content: [{ type: "text", text }],
+    usage,
+    timestamp: 1,
+    ...fields,
+  });
+  const done = (text, fields = {}) => ({ type: "done", reason: "stop", message: assistantMsg(text, fields) });
+  const toolResult = (res) => ({
+    role: "toolResult",
+    toolName: "system2_inquiry",
+    toolCallId: "fixture",
+    timestamp: Date.now(),
+    ...res,
+  });
+
+  function diskParent() {
+    const parent = sdk.SessionManager.create(scratch, mkdtempSync(join(scratch, "parent-")));
+    parent.appendMessage(user("PARENT-ONLY"));
+    return parent;
+  }
+
+  async function interview(parent = sdk.SessionManager.inMemory(scratch), options = {}) {
+    const events = {};
+    const tools = {};
+    const requests = [];
+    const cliEntry = join(piPackageRoot, "dist", "cli.js");
+    let respond = () => [done("What evidence supports that premise?")];
+    const ctx = {
+      cwd: options.cwd ?? scratch,
+      isProjectTrusted: () => options.trusted ?? false,
+      getSystemPrompt: () => options.prompt ?? "Parent context, never forward",
+      sessionManager: parent,
+      model: options.model ?? model,
+      scopedModels: options.scopedModels ?? [],
+      modelRegistry: {
+        getAll: () => options.models ?? [model],
+        getAvailable: () => options.available ?? options.models ?? [model],
+        streamSimple: (reqModel, context, streamOpts) => {
+          const req = { model: reqModel, context, options: streamOpts };
+          requests.push(req);
+          return respond(req);
+        },
+      },
+      ...options.ctx,
+    };
+    const fakePi = {
+      on: (event, handler) => {
+        events[event] = handler;
+      },
+      registerTool: (tool) => {
+        tools[tool.name] = tool;
+      },
+      getSettings: () => options.settings ?? {},
+    };
+    const handle = registerInquiry(fakePi);
+    const { argv, execPath } = process;
+    try {
+      process.argv = [execPath, cliEntry, ...(options.flags ?? [])];
+      await handle.onSessionStart(ctx);
+    } finally {
+      process.argv = argv;
+    }
+
+    const tool = tools.system2_inquiry;
+    assert.equal(tool?.exposure, "model-only");
+    assert.equal(tool?.executionMode, "sequential");
+
+    async function turn(params, signal) {
+      const result = await tool.execute("fixture", tool.prepareArguments(params), signal, undefined, ctx);
+      const { outcome, receipt } = result.details;
+      const text = result.content[0].text;
+      assert.ok(text.includes(outcome));
+      if (outcome === "completed") {
+        assert.ok(text.includes(receipt.id) && text.includes(receipt.mode));
+        assert.ok(!text.includes(receipt.owner));
+        parent.appendMessage(toolResult(result));
+      } else {
+        assert.equal(receipt, undefined);
+        assert.equal(result.details.response, undefined);
+      }
+      return { ...result.details, text, usage: result.usage };
+    }
+
+    return {
+      ctx,
+      tool,
+      parent,
+      requests,
+      events,
+      handle,
+      turn,
+      setRespond: (fn) => {
+        respond = fn;
+      },
+    };
+  }
+
+  test("isInquiryPiVersionSupported enforces 1.10.0+ cleanly without breaking older versions", () => {
+    assert.equal(isInquiryPiVersionSupported("1.6.0"), false);
+    assert.equal(isInquiryPiVersionSupported("1.8.0"), false);
+    assert.equal(isInquiryPiVersionSupported("1.9.9"), false);
+    assert.equal(isInquiryPiVersionSupported("1.10.0"), true);
+    assert.equal(isInquiryPiVersionSupported("1.11.2"), true);
+    assert.equal(isInquiryPiVersionSupported("2.0.0"), true);
+    assert.equal(isInquiryPiVersionSupported("unknown"), false);
+  });
+
+  test("validates arguments, specialist block, and exact model policy before provider dispatch", async () => {
+    const f = await interview();
+    const first = await f.turn({ action: "start", message: "Review migration plan" });
+    assert.equal(first.outcome, "completed");
+    const { id } = first.receipt;
+
+    for (const bad of [
+      {},
+      { action: "resume", message: "hi" },
+      { action: "start", id, message: "hi" },
+      { action: "start", message: "   " },
+      { action: "start", message: "界".repeat(90000) },
+      { action: "start", message: "hi", persist: "true" },
+      { action: "reply", id },
+      { action: "reply", message: "hi" },
+      { action: "reply", id, message: "hi", persist: false },
+      { action: "end" },
+      { action: "end", id, message: "bye" },
+      { action: "end", id, timeoutSeconds: 5 },
+      { action: "end", id, persist: false },
+    ]) {
+      assert.throws(() => f.tool.prepareArguments(bad));
+      const res = await f.tool.execute("bad", bad, undefined, undefined, f.ctx);
+      assert.equal(res.details.outcome, "failed");
+    }
+    assert.equal(f.requests.length, 1);
+    // Strips allowedFallbackModels
+    assert.equal("allowedFallbackModels" in (f.requests[0].model.compat ?? {}), false);
+
+    // Specialist context and unavailable/out-of-scope models are refused before dispatch
+    for (const opts of [
+      { prompt: "You are the System2 executor specialist." },
+      { available: [] },
+      { flags: ["--models", "p/other"] },
+      { settings: { enabledModels: ["p/other"] } },
+      { scopedModels: [{ model: { ...model, id: "other" } }] },
+    ]) {
+      const blocked = await interview(undefined, opts);
+      assert.equal((await blocked.turn({ action: "start", message: "Check" })).outcome, "failed");
+      assert.equal(blocked.requests.length, 0);
+    }
+  });
+
+  test("same-interviewer recall works in memory, strips tools, rejects toolcall events, and closes cleanly", async () => {
+    const f = await interview();
+    const first = await f.turn({ action: "start", message: "Cutoff is 07:45 on Tuesday." });
+    assert.equal(first.outcome, "completed");
+    assert.equal(first.receipt.mode, "memory");
+    assert.equal(f.requests[0].context.tools, undefined);
+    const { id } = first.receipt;
+
+    f.setRespond(({ context }) => {
+      const history = JSON.stringify(context.messages);
+      const recalled = history.includes("07:45") ? "Confirmed 07:45; what if Tuesday slips?" : "Missing cutoff";
+      return [done(recalled)];
+    });
+    const second = await f.turn({ action: "reply", id, message: "We can shift delivery to Wednesday." });
+    assert.equal(second.outcome, "completed");
+    assert.equal(second.receipt.id, id);
+    assert.match(second.response, /07:45/);
+    assert.doesNotMatch(JSON.stringify(f.requests[1].context), /PARENT-ONLY/);
+
+    // Rejects unexpected tool call stream events
+    f.setRespond(() => [{ type: "toolcall_start" }, done("Should never succeed")]);
+    const toolAttempt = await f.turn({ action: "reply", id, message: "Try reading a file" });
+    assert.equal(toolAttempt.outcome, "failed");
+    assert.match(toolAttempt.reason, /Unexpected tool call/);
+
+    // Close succeeds with zero extra provider call
+    const callsBeforeEnd = f.requests.length;
+    const ended = await f.turn({ action: "end", id });
+    assert.equal(ended.outcome, "completed");
+    assert.equal(ended.receipt.open, false);
+    assert.equal(f.requests.length, callsBeforeEnd);
+    assert.equal((await f.turn({ action: "reply", id, message: "After close" })).outcome, "failed");
+  });
+
+  test("persist: true survives owner pause and parent reopen on disk with 0700 dir and branch-tip binding", async () => {
+    const parent = diskParent();
+    const dir = join(parent.getSessionDir(), "system2-inquiry");
+    const f = await interview(parent);
+    const opening = "Ferry survey cutoff: 07:45";
+    const first = await f.turn({ action: "start", message: opening, persist: true });
+    assert.equal(first.outcome, "completed", first.reason);
+    const { id, file, mode } = first.receipt;
+    assert.equal(mode, "disk");
+    assert.equal(statSync(dir).mode & 0o777, 0o700);
+    const childPath = join(dir, file);
+    assert.ok(existsSync(childPath));
+
+    // Owner intervention on parent branch
+    parent.appendMessage(assistantMsg("PARENT-ONLY: ask owner about ferry?"));
+    parent.appendMessage(user("PARENT-ONLY: owner chose ferry"));
+
+    // Reopen parent (simulating reload) and resume exact same inquiry
+    const reopened = sdk.SessionManager.open(parent.getSessionFile(), parent.getSessionDir());
+    const fresh = await interview(reopened);
+    fresh.setRespond(({ context }) => {
+      const history = JSON.stringify(context.messages);
+      return [done(history.includes("07:45") ? "Can the ferry still meet 07:45?" : "Lost history")];
+    });
+    const second = await fresh.turn({ action: "reply", id, message: "Owner selected the ferry." });
+    assert.equal(second.outcome, "completed", second.reason);
+    assert.equal(second.receipt.id, id);
+    assert.match(second.response, /07:45/);
+    assert.doesNotMatch(JSON.stringify(fresh.requests[0].context), /PARENT-ONLY/);
+
+    // Lockfile guard rejects concurrent/busy disk inquiry
+    const lockPath = `${childPath}.lock`;
+    writeFileSync(lockPath, "");
+    try {
+      const busy = await fresh.turn({ action: "reply", id, message: "Blocked by lock" });
+      assert.equal(busy.outcome, "failed");
+      assert.match(busy.reason, /busy/i);
+    } finally {
+      unlinkSync(lockPath);
+    }
+
+    // Tampered permissions fail closed
+    chmodSync(dir, 0o755);
+    try {
+      const badMode = await fresh.turn({ action: "reply", id, message: "Bad dir mode" });
+      assert.equal(badMode.outcome, "failed");
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+
+    const closed = await fresh.turn({ action: "end", id });
+    assert.equal(closed.outcome, "completed");
+    assert.equal(closed.receipt.open, false);
+    assert.ok(readdirSync(dir).includes(file));
+  });
+
+  test("cancellation via caller signal or session_tree aborts cleanly without mutating history", async () => {
+    const f = await interview();
+    const first = await f.turn({ action: "start", message: "Initial question" });
+    const { id } = first.receipt;
+
+    for (const kind of ["abort", "session_tree"]) {
+      const started = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      f.setRespond(async function* (req) {
+        started.resolve(req.options.signal);
+        yield await release.promise;
+      });
+      const ac = new AbortController();
+      const work = f.turn({ action: "reply", id, message: `Pending ${kind}` }, ac.signal);
+      const signal = await started.promise;
+      if (kind === "abort") ac.abort();
+      else f.events.session_tree();
+      const res = await work;
+      assert.equal(res.outcome, "cancelled");
+      assert.equal(signal.aborted, true);
+      release.resolve(done("PRIVATE late answer"));
+    }
+
+    // Revoked trust denies even end
+    const trusted = await interview(diskParent(), { trusted: true });
+    const opened = await trusted.turn({ action: "start", message: "Check trust", persist: true });
+    trusted.ctx.isProjectTrusted = () => false;
+    assert.equal((await trusted.turn({ action: "end", id: opened.receipt.id })).outcome, "failed");
+  });
+}

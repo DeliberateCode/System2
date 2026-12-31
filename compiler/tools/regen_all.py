@@ -122,6 +122,12 @@ def _plugin_graph_inputs(ctx: _Context):
         ("base/run_workflow", os.path.join(
             ctx.plugin_root, "skills", "run", "SKILL.md"
         ), ctx.plugin_root),
+        ("base/deliberate_inquiry", os.path.join(
+            ctx.plugin_root, "skills", "deliberate-inquiry", "SKILL.md"
+        ), ctx.plugin_root),
+        ("base/deliberate_interviewer", os.path.join(
+            ctx.plugin_root, "agents", "deliberate-interviewer.md"
+        ), ctx.plugin_root),
         ("base/schema/overlay", schema_path, ctx.plugin_root),
         ("base/schema/anchor_map", anchor_map_path, ctx.plugin_root),
     ]

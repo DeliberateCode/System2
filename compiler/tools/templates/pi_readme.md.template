@@ -10,7 +10,7 @@ Install directly from GitHub:
 pi install git:github.com/DeliberateCode/System2
 ```
 
-Use Pi 1.6.0 or newer. Restart Pi or run `/reload`; System2 sets up its specialist automatically without overwriting an existing definition. Start work with `/system2 <your task>`. Use `/system2-setup` only to check or retry specialist setup.
+Use Pi 1.6.0 or newer for `/system2` (deliberate inquiry via `/skill:deliberate-inquiry` and `system2_inquiry` requires and is verified on Pi 1.10.0+). Restart Pi or run `/reload`; System2 sets up its specialist automatically without overwriting an existing definition. Start work with `/system2 <your task>`, or run `/skill:deliberate-inquiry <request>` to test assumptions with a zero-tool interviewer. Use `/system2-setup` only to check or retry specialist setup.
 
 Use `/system2-doctor` for a read-only summary of the current workflow state. `/system2-compose` and `/system2-profile` use the bundled compiler and require Python 3.11 or newer. See [overlays and profiles](https://github.com/DeliberateCode/System2/blob/main/docs/overlays/codex-pi.md).
 

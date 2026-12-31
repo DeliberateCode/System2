@@ -1,6 +1,6 @@
 {
   "backend": "antigravity",
-  "antigravity_plugin_version": "1.7.0",
+  "antigravity_plugin_version": "1.7.1",
   "enforcement": "host-managed",
   "subagent_isolation": "native-plugin-subagents",
   "delegation_mode": "native-subagents",
@@ -48,7 +48,7 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "f724005d8ea3dca66f1cf8722757b2b8b914351cc182c3769128929791683449"
+        "sha256": "6c003a3c93cf4910f6107e628aa75803f6e17c0c89f5fce7b5c38bac0c24f397"
       },
       {
         "path": "skills/system2/references/human-communication.md",
@@ -64,11 +64,11 @@
       },
       {
         "path": "plugin.json",
-        "sha256": "22a9f15040bc60f398fd861c57e0d713d03a8212b21c10c8472d321e833bffb4"
+        "sha256": "4594c8fff8391bf4f37f2ee8d857c5442e2990989440b5c993b3222fe5425a7f"
       },
       {
         "path": "README.md",
-        "sha256": "2cb4c098b2d63b55d7fae087511f555a04a6df71026d60a139d0e17b90ae306e"
+        "sha256": "9d788e7b7751d3e2d63ddb13efdcd22dfa7e8091bb19ab7ae2d385de86bfb2de"
       },
       {
         "path": "assets/logo.svg",
@@ -77,6 +77,14 @@
       {
         "path": "skills/system2-doctor/SKILL.md",
         "sha256": "41093fa41d18b627de50859a372031490b4d9f1bf319827ef6d15de3e1135c78"
+      },
+      {
+        "path": "skills/deliberate-inquiry/SKILL.md",
+        "sha256": "ee262e8515c87791cc86fa981373001e956f96358b72f8318aaf3b2cf26e69fd"
+      },
+      {
+        "path": "agents/deliberate-interviewer.md",
+        "sha256": "5c5777516779a2e485a944ebfd377867e377733acf9f41ff4186566990d2f25f"
       },
       {
         "path": "skills/system2-compose/SKILL.md",
@@ -108,7 +116,7 @@
       },
       {
         "path": "agents/executor.md",
-        "sha256": "f4c204476a94396efc4c02509a5ce12204e0b9de02703dd00ac82abb54ddfd72"
+        "sha256": "714cf29da8d481ec7684c571857ecdfd90a2a39798d556fa163918181e0407be"
       },
       {
         "path": "agents/test-engineer.md",

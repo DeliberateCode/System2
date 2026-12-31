@@ -14,12 +14,13 @@ from system2_compiler.backends.antigravity import AntigravityBackend
 
 _EXPECTED_SKILLS = {
     "system2",
+    "deliberate-inquiry",
     "system2-doctor",
     "system2-compose",
     "system2-profile",
 }
 
-_EXPECTED_AGENTS = {
+_EXPECTED_PIPELINE_AGENTS = {
     "code-reviewer",
     "design-architect",
     "docs-release",
@@ -34,6 +35,8 @@ _EXPECTED_AGENTS = {
     "task-planner",
     "test-engineer",
 }
+
+_EXPECTED_AGENTS = _EXPECTED_PIPELINE_AGENTS | {"deliberate-interviewer"}
 
 _ALLOWED_MANIFEST_KEYS = {
     "name",
@@ -126,7 +129,12 @@ class AntigravityManifestTest(unittest.TestCase):
                 self.assertIn("subagent: true\n", text)
                 self.assertIn("mainAgent: false\n", text)
                 self.assertIn("tools:\n", text)
-                self.assertIn("- read_file\n", text)
+                if name == "deliberate-interviewer":
+                    self.assertIn("inheritMcp: false\n", text)
+                    self.assertIn("- send_message\n", text)
+                    self.assertNotIn("- read_file\n", text)
+                else:
+                    self.assertIn("- read_file\n", text)
 
         reviewer = Path(agents_root, "code-reviewer.md").read_text(encoding="utf-8")
         frontmatter = reviewer.split("---\n", 2)[1]

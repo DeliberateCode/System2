@@ -37,10 +37,22 @@ export interface SubagentRuntimeInfo {
   specialistDetail?: string;
 }
 
+export interface InquiryRuntimeInfo {
+  piVersionSupported: boolean;
+  verifiedPiVersion: string;
+  toolRegistered: boolean;
+  toolActive: boolean;
+  owner: "bundled-system2" | "external-shadow" | "none";
+  toolSourcePath?: string;
+  duplicateSkillPaths: string[];
+  collisionWarning?: string;
+}
+
 export interface System2RuntimeDiagnosticsReport {
   piVersion: string;
   system2: InstalledSystem2Info;
   subagent: SubagentRuntimeInfo;
+  inquiry?: InquiryRuntimeInfo;
   workflow: {
     contextRole: "lead" | "specialist";
     guardActive: boolean;
@@ -226,6 +238,13 @@ export async function inspectLegacyAndShadowingFiles(cwd: string): Promise<Legac
           note: `${shadowing.length} project-local System2 role skill(s) (${shadowing.slice(0, 3).join(", ")}${shadowing.length > 3 ? ", ..." : ""}) may shadow the installed package skills.`,
         });
       }
+      if (entries.includes("deliberate-inquiry")) {
+        findings.push({
+          path: ".pi/skills/deliberate-inquiry",
+          kind: "shadowing_skill",
+          note: "Project-local `deliberate-inquiry` skill may shadow Core's installed `deliberate-inquiry` skill.",
+        });
+      }
     } catch {
       // Ignore unreadable directories.
     }
@@ -234,10 +253,75 @@ export async function inspectLegacyAndShadowingFiles(cwd: string): Promise<Legac
   return findings;
 }
 
+export function detectInquiryShadowing(params: {
+  piVersionSupported: boolean;
+  verifiedPiVersion: string;
+  extensionFilePath: string;
+  packageRoot: string;
+  allTools: ReadonlyArray<{ name: string; sourceInfo?: { path?: string } }>;
+  activeTools: ReadonlyArray<string>;
+  commands?: ReadonlyArray<{ name?: string; source?: string; path?: string; sourceInfo?: { path?: string } }>;
+  externalDuplicateSkillPaths?: ReadonlyArray<string>;
+}): InquiryRuntimeInfo {
+  const inquiryTools = params.allTools.filter((tool) => tool.name === "system2_inquiry");
+  const toolRegistered = inquiryTools.length > 0;
+  const toolActive = params.activeTools.includes("system2_inquiry");
+  const toolSourcePath = inquiryTools[0]?.sourceInfo?.path;
+  const ownExt = resolve(params.extensionFilePath);
+  const ownRoot = resolve(params.packageRoot);
+
+  const owner: InquiryRuntimeInfo["owner"] = !toolRegistered
+    ? "none"
+    : !toolSourcePath || resolve(toolSourcePath) === ownExt
+      ? "bundled-system2"
+      : "external-shadow";
+
+  const duplicateSkillSet = new Set<string>();
+  for (const cmd of params.commands ?? []) {
+    if (cmd.name !== "skill:deliberate-inquiry") continue;
+    const cmdPath = cmd.path ?? cmd.sourceInfo?.path;
+    if (!cmdPath) continue;
+    const resolvedCmd = resolve(cmdPath);
+    if (resolvedCmd !== ownRoot && !resolvedCmd.startsWith(`${ownRoot}/`) && !resolvedCmd.startsWith(`${ownRoot}\\`)) {
+      duplicateSkillSet.add(resolvedCmd);
+    }
+  }
+  for (const p of params.externalDuplicateSkillPaths ?? []) {
+    const resolvedExt = resolve(p);
+    if (resolvedExt !== ownRoot && !resolvedExt.startsWith(`${ownRoot}/`) && !resolvedExt.startsWith(`${ownRoot}\\`)) {
+      duplicateSkillSet.add(resolvedExt);
+    }
+  }
+  const duplicateSkillPaths = [...duplicateSkillSet].sort();
+
+  let collisionWarning: string | undefined;
+  if (owner === "external-shadow" || duplicateSkillPaths.length > 0) {
+    const sources: string[] = [];
+    if (owner === "external-shadow" && toolSourcePath) sources.push(`tool ${toolSourcePath}`);
+    for (const p of duplicateSkillPaths) sources.push(`skill ${p}`);
+    collisionWarning =
+      `Duplicate deliberate-inquiry / system2_inquiry registration detected (${sources.join("; ")}). ` +
+      "Pi uses first-wins loading for skills and extension tools, so an earlier-loaded package (such as System2-Pi-Skills <= 0.1.0) shadows Core. " +
+      "Update System2-Pi-Skills to retire its duplicate deliberate-inquiry and system2_inquiry (consult and stateless-loop remain untouched) or remove the duplicate, then run /reload.";
+  }
+
+  return {
+    piVersionSupported: params.piVersionSupported,
+    verifiedPiVersion: params.verifiedPiVersion,
+    toolRegistered,
+    toolActive,
+    owner,
+    toolSourcePath,
+    duplicateSkillPaths,
+    collisionWarning,
+  };
+}
+
 export function buildDiagnosticsReport(params: {
   piVersion: string;
   system2: InstalledSystem2Info;
   subagent: SubagentRuntimeInfo;
+  inquiry?: InquiryRuntimeInfo;
   state: WorkflowState;
   isSpecialist: boolean;
   legacyAndShadowing: LegacyFileFinding[];
@@ -254,6 +338,7 @@ export function buildDiagnosticsReport(params: {
     piVersion: params.piVersion,
     system2: params.system2,
     subagent: params.subagent,
+    inquiry: params.inquiry,
     workflow: {
       contextRole: params.isSpecialist ? "specialist" : "lead",
       guardActive: !params.isSpecialist && params.state.active && params.state.status === "executing",
@@ -299,6 +384,12 @@ export function formatDiagnosticsSummary(report: System2RuntimeDiagnosticsReport
   const lines: string[] = [
     `System2 ${report.system2.version} (${report.system2.packageRoot}${report.system2.gitRevision ? `, git ${report.system2.gitRevision}${report.system2.gitBranch ? ` @ ${report.system2.gitBranch}` : ""}` : ""}) on Pi ${report.piVersion}`,
     `Subagent: ${report.subagent.implementation} (${report.subagent.active ? "active" : report.subagent.registered ? "registered-inactive" : "missing"}${report.subagent.sourcePath ? `, ${report.subagent.sourcePath}` : ""}); specialist=${report.subagent.specialistStatus}${report.subagent.specialistDetail ? ` (${report.subagent.specialistDetail})` : ""}`,
+    ...(report.inquiry
+      ? [
+          `Inquiry: ${report.inquiry.owner} (${report.inquiry.toolActive ? "active" : report.inquiry.toolRegistered ? "registered-inactive" : "missing"}; pi>=${report.inquiry.verifiedPiVersion}=${report.inquiry.piVersionSupported ? "yes" : "no"}${report.inquiry.toolSourcePath ? `, ${report.inquiry.toolSourcePath}` : ""})`,
+          ...(report.inquiry.collisionWarning ? [`Inquiry warning: ${report.inquiry.collisionWarning}`] : []),
+        ]
+      : []),
     `Workflow (${report.workflow.contextRole}): ${report.workflow.active ? report.workflow.status : "inactive"}; continuation guard=${report.workflow.guardActive ? "active" : "inactive"}${report.workflow.objective ? `; objective="${report.workflow.objective}"` : ""}`,
   ];
   if (report.workflow.active) {

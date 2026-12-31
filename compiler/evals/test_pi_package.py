@@ -118,9 +118,10 @@ class PiPackageTest(unittest.TestCase):
             set(os.listdir(os.path.join(self.root, "prompts"))),
             {"system2.md", "system2-doctor.md", "system2-compose.md", "system2-profile.md"},
         )
-        skills = os.listdir(os.path.join(self.root, "skills"))
-        self.assertEqual(len(skills), 13)
-        self.assertTrue(all(name.startswith("system2-role-") for name in skills))
+        skills = sorted(os.listdir(os.path.join(self.root, "skills")))
+        role_skills = [name for name in skills if name.startswith("system2-role-")]
+        self.assertEqual(len(role_skills), 13)
+        self.assertEqual(set(skills) - set(role_skills), {"deliberate-inquiry"})
 
     def test_readme_documents_install_run_update_and_remove(self):
         readme = Path(self.root, "README.md").read_text()

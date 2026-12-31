@@ -14,6 +14,7 @@ from system2_compiler.backends.codex import CodexBackend
 
 _EXPECTED_SKILLS = {
     "system2",
+    "deliberate-inquiry",
     "system2-doctor",
     "system2-compose",
     "system2-profile",

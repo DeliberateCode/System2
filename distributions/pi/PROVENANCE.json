@@ -1,6 +1,6 @@
 {
-  "source_sha256": "8ddda16251928ecee6e4336a5f1743d7dbcc07f4140437d2f42ce165904c4eb2",
-  "artifact_sha256": "ce880ae70094804d6343926b7885140debbbdbd641b3790844b338ac260e58b7",
+  "source_sha256": "6db310855861b8ab264755a6e0ca912ce0e2d63f386ce0de76c63ceb88449b08",
+  "artifact_sha256": "e888aa76af717651a27f0ce7878637bf97cf4ecb29f8eb8e46a5a24790df14ea",
   "artifact_inventory": [
     "LICENSE",
     "README.md",
@@ -8,6 +8,7 @@
     "compiler/auxiliary/SKILL.md",
     "compiler/base/.claude-plugin/plugin.json",
     "compiler/base/agents/code-reviewer.md",
+    "compiler/base/agents/deliberate-interviewer.md",
     "compiler/base/agents/design-architect.md",
     "compiler/base/agents/docs-release.md",
     "compiler/base/agents/eval-engineer.md",
@@ -34,6 +35,7 @@
     "compiler/base/allowlists/test-engineer.regex",
     "compiler/base/schemas/anchor-map.json",
     "compiler/base/schemas/overlay.schema.json",
+    "compiler/base/skills/deliberate-inquiry/SKILL.md",
     "compiler/base/skills/run/SKILL.md",
     "compiler/run.py",
     "compiler/system2_compiler/__init__.py",
@@ -97,6 +99,7 @@
     "prompts/system2-doctor.md",
     "prompts/system2-profile.md",
     "prompts/system2.md",
+    "skills/deliberate-inquiry/SKILL.md",
     "skills/system2-role-code-reviewer/SKILL.md",
     "skills/system2-role-design-architect/SKILL.md",
     "skills/system2-role-docs-release/SKILL.md",
@@ -112,15 +115,16 @@
     "skills/system2-role-test-engineer/SKILL.md",
     "subagents/diagnostics.ts",
     "subagents/index.ts",
+    "subagents/inquiry.ts",
     "subagents/upstream/LICENSE",
     "subagents/upstream/README.md",
     "subagents/upstream/agents.ts",
     "subagents/upstream/index.ts",
     "subagents/workflow.ts"
   ],
-  "generated_from": "System2@eb50967",
+  "generated_from": "System2@dbea81a",
   "generator": "compiler/tools/regen_all.py",
-  "channel_version": "1.7.0",
+  "channel_version": "1.7.1",
   "compiler_version": "0.1.0",
-  "generated_at": "2026-12-31T19:12:50.010373+00:00"
+  "generated_at": "2026-12-31T19:25:00.889177+00:00"
 }

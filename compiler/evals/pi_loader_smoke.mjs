@@ -61,8 +61,10 @@ async function loadPackage() {
   assert.equal(extensions.length, 1);
   assert.match(extensions[0].path, /subagents\/index\.ts$/);
   assert.deepEqual(prompts.map((prompt) => prompt.name).sort(), ["system2", "system2-compose", "system2-doctor", "system2-profile"]);
-  assert.equal(skills.length, 13);
-  assert.ok(skills.every((skill) => skill.name.startsWith("system2-role-")));
+  const roleSkills = skills.filter((skill) => skill.name.startsWith("system2-role-"));
+  const nonRoleSkills = skills.filter((skill) => !skill.name.startsWith("system2-role-")).map((skill) => skill.name);
+  assert.equal(roleSkills.length, 13);
+  assert.deepEqual(nonRoleSkills, ["deliberate-inquiry"]);
   assert.match(prompts.find((prompt) => prompt.name === "system2").content, /spec\/post-execution-log\.md/);
 }
 
