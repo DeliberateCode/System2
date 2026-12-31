@@ -2,7 +2,7 @@
   "name": "@deliberatecode/system2",
   "version": "1.7.0",
   "private": true,
-  "description": "Deliberate, spec-driven engineering workflows for Pi.",
+  "description": "Deliberate, outcome-driven engineering workflows for Pi.",
   "keywords": [
     "pi-package",
     "pi",

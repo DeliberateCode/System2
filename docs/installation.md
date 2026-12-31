@@ -1,6 +1,6 @@
 # Installation and Updating
 
-System2 supports Claude Code, Codex, Pi, and Antigravity for its explicit, opt-in spec-driven workflow. Installing System2 never creates or modifies a repository's `CLAUDE.md` or `AGENTS.md`, and ordinary conversations in the same repository stay outside System2.
+System2 supports Claude Code, Codex, Pi, and Antigravity for its explicit, opt-in outcome-driven workflow. Installing System2 never creates or modifies a repository's `CLAUDE.md` or `AGENTS.md`, and ordinary conversations in the same repository stay outside System2.
 
 | Harness | After installing | Start work explicitly |
 |---------|------------------|-----------------------|

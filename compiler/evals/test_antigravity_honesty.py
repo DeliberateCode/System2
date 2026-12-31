@@ -62,7 +62,7 @@ class AntigravityHonestyTest(unittest.TestCase):
         ).read_text(encoding="utf-8"))
         self.assertEqual(
             manifest["description"],
-            "Deliberate, spec-driven engineering workflows for Antigravity.",
+            "Deliberate, outcome-driven engineering workflows for Antigravity.",
         )
 
         lock = json.loads(Path(

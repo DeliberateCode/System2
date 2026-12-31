@@ -132,7 +132,7 @@ def _build_plugin_readme(version: str) -> str:
     return "\n".join([
         f"# System2 for Antigravity (v{version})",
         "",
-        "Deliberate, spec-driven, verification-first engineering workflows for Antigravity.",
+        "Deliberate, outcome-driven, verification-first engineering workflows for Antigravity.",
         "",
         "## What this plugin provides",
         "",
@@ -199,7 +199,7 @@ def _build_manifest(version: str) -> dict:
         "name": "system2",
         "displayName": "System2",
         "version": version,
-        "description": "Deliberate, spec-driven engineering workflows for Antigravity.",
+        "description": "Deliberate, outcome-driven engineering workflows for Antigravity.",
         "logo": "assets/logo.svg",
         "author": {
             "name": "DeliberateCode",

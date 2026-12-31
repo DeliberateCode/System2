@@ -1,6 +1,6 @@
 # @deliberatecode/system2
 
-System2 provides a deliberate, spec-driven engineering workflow for Pi.
+System2 provides a deliberate, outcome-driven engineering workflow for Pi.
 
 ## Install
 

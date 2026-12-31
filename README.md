@@ -1,6 +1,6 @@
 # System2 — Deliberate Engineering Workflows
 
-System2 is a **spec-driven, verification-first** workflow for software engineering with AI assistance. It is available for **Claude Code**, **Codex**, **Pi**, and **Antigravity**; all four support the same gates, roles, and project artifacts.
+System2 is an **outcome-driven, verification-first** workflow for software engineering with AI assistance. It is available for **Claude Code**, **Codex**, **Pi**, and **Antigravity**; all four support the same gates, roles, and project artifacts.
 
 ## What is System2?
 

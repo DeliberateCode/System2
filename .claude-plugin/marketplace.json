@@ -5,21 +5,21 @@
     "url": "https://github.com/DeliberateCode"
   },
   "metadata": {
-    "description": "Multi-agent engineering workflows with spec-driven quality gates for Claude Code"
+    "description": "Multi-agent engineering workflows with outcome-driven quality gates for Claude Code"
   },
   "plugins": [
     {
       "name": "system2",
       "version": "1.7.0",
       "source": "./plugin",
-      "description": "Multi-agent engineering workflows with spec-driven quality gates, safety hooks, and structured verification.",
+      "description": "Multi-agent engineering workflows with outcome-driven quality gates, safety hooks, and structured verification.",
       "author": {
         "name": "DeliberateCode"
       },
       "homepage": "https://github.com/DeliberateCode/System2",
       "repository": "https://github.com/DeliberateCode/System2",
       "license": "MIT",
-      "keywords": ["agents", "skills", "hooks", "workflow", "spec-driven", "quality-gates", "multi-agent"],
+      "keywords": ["agents", "skills", "hooks", "workflow", "outcome-driven", "quality-gates", "multi-agent"],
       "category": "workflow"
     }
   ]

@@ -1,6 +1,6 @@
 # System2 for Antigravity (v1.7.0)
 
-Deliberate, spec-driven, verification-first engineering workflows for Antigravity.
+Deliberate, outcome-driven, verification-first engineering workflows for Antigravity.
 
 ## What this plugin provides
 

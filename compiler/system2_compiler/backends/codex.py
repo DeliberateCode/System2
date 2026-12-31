@@ -54,7 +54,7 @@ def _build_manifest(version: str) -> dict:
     return {
         "name": "system2",
         "version": version,
-        "description": "Deliberate, spec-driven engineering workflows for Codex.",
+        "description": "Deliberate, outcome-driven engineering workflows for Codex.",
         "publisher": {
             "name": "DeliberateCode",
             "url": "https://github.com/DeliberateCode/System2",
