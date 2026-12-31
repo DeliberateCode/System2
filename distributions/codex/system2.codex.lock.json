@@ -1,6 +1,6 @@
 {
   "backend": "codex",
-  "codex_plugin_version": "1.6.3",
+  "codex_plugin_version": "1.7.0",
   "enforcement": "host-managed",
   "subagent_isolation": "separate-thread-context",
   "delegation_mode": "native-subagents",
@@ -48,7 +48,7 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "7a9ed511f12f76fa2271428c68f668e376cfb495f3d01bd3e997915debfb1803"
+        "sha256": "34e76487bb9afc2896ed1603665892d29a6cffc615bebf7093c238e231284027"
       },
       {
         "path": "skills/system2/agents/openai.yaml",
@@ -56,11 +56,11 @@
       },
       {
         "path": ".codex-plugin/plugin.json",
-        "sha256": "9bbdbfb552d549feceba43526ef77a39244c755a70535c21f314ed5376af320d"
+        "sha256": "decb31b44cae508479dbb5ba1e5e596e0201bdcaf04c3bb3ffc07e759f5a4946"
       },
       {
         "path": "skills/system2-doctor/SKILL.md",
-        "sha256": "e8b0232c25f049eeecf43f4b83f391e6bf5a6133240330957eba961df4e919ae"
+        "sha256": "e6c73a76b44da07c977a9126267490ad17f51f8ced90b1e57174d12588b49fe9"
       },
       {
         "path": "skills/system2-doctor/agents/openai.yaml",
@@ -84,7 +84,7 @@
       },
       {
         "path": "skills/system2-role-repo-governor/SKILL.md",
-        "sha256": "48ed28ce25f5096023923098c6935d0e1b17eeb41b5c005e86389050484409fd"
+        "sha256": "e392479b8677b1e31ed4ce1b62d159d53263b0e1f7eafaa1ec8117e703228166"
       },
       {
         "path": "skills/system2-role-repo-governor/agents/openai.yaml",
@@ -92,7 +92,7 @@
       },
       {
         "path": "skills/system2-role-spec-coordinator/SKILL.md",
-        "sha256": "c155dae7de2229f5ea0fecb76318ba742d815d4ffb0c164a7d80a2f073d9e4f2"
+        "sha256": "d9ee0a4dd3e10ff5b26732d38ccfb5eb9a220a356959271667a3b34d2d18b7f4"
       },
       {
         "path": "skills/system2-role-spec-coordinator/agents/openai.yaml",
@@ -100,7 +100,7 @@
       },
       {
         "path": "skills/system2-role-requirements-engineer/SKILL.md",
-        "sha256": "ba91d83f8d256affdbda8637ed3442f1b47cb1558728952f8d25beb0ebe5e297"
+        "sha256": "10821e06191ae6eb88c9e3c54bd8e6c18787c8ffb5776bf375241fba4cb079fe"
       },
       {
         "path": "skills/system2-role-requirements-engineer/agents/openai.yaml",
@@ -108,7 +108,7 @@
       },
       {
         "path": "skills/system2-role-design-architect/SKILL.md",
-        "sha256": "151a58bebdc227c94cc6ddb58543ec4bcf64e57d75f40eb4bef525f16e402c52"
+        "sha256": "78221403f15de02337fa36e6f951f576f900e92cf0ef42551317beab456b6bcf"
       },
       {
         "path": "skills/system2-role-design-architect/agents/openai.yaml",
@@ -116,7 +116,7 @@
       },
       {
         "path": "skills/system2-role-task-planner/SKILL.md",
-        "sha256": "61c7b73b74b63858bb343bd46b7652292078235a7a8121348048c900d8185e0e"
+        "sha256": "9be1eedd33e160a1e79feab848e0d22fa9410b2b2eec2fcdfc332a5826a406c8"
       },
       {
         "path": "skills/system2-role-task-planner/agents/openai.yaml",
@@ -124,7 +124,7 @@
       },
       {
         "path": "skills/system2-role-executor/SKILL.md",
-        "sha256": "f9224b4e911e89633fe07fabe3f457580da3b7c5ad13cc88a36f4f2b3131cc49"
+        "sha256": "d0d530ee70adf01489f53b318c00683e3c924bda1b5080f8040d295cc455ca0f"
       },
       {
         "path": "skills/system2-role-executor/agents/openai.yaml",
@@ -132,7 +132,7 @@
       },
       {
         "path": "skills/system2-role-test-engineer/SKILL.md",
-        "sha256": "37f1a820febb4f9db0ee589db33dfeb31c9fd256f44932921120bafde594194c"
+        "sha256": "56cfe63b44d6159c7de36a283ad4735bd7ce17aab2bbaed44d92ca8a998d083e"
       },
       {
         "path": "skills/system2-role-test-engineer/agents/openai.yaml",
@@ -140,7 +140,7 @@
       },
       {
         "path": "skills/system2-role-security-sentinel/SKILL.md",
-        "sha256": "47a7d6f7c548d0dc548ec721a548ae92f69f0768e1c2fce32d34cb12eca1899a"
+        "sha256": "cf140426164926c3c87edaad92a5799549769472a3081c46c6032acceb9c0a87"
       },
       {
         "path": "skills/system2-role-security-sentinel/agents/openai.yaml",
@@ -148,7 +148,7 @@
       },
       {
         "path": "skills/system2-role-eval-engineer/SKILL.md",
-        "sha256": "1ba3ddd87365df4b30ce305f7cda769121f7b0a30e05e3dd4bf23d1efd20321c"
+        "sha256": "3bda0662c1ab1d9148d2e2da7a112872477d0d92d82aa64aee67c4cc758d48fb"
       },
       {
         "path": "skills/system2-role-eval-engineer/agents/openai.yaml",
@@ -156,7 +156,7 @@
       },
       {
         "path": "skills/system2-role-docs-release/SKILL.md",
-        "sha256": "076947acc11b0969b147d6fce865d980c1f96dc443929a977a8fc2bf491aa443"
+        "sha256": "6ac94d4df8f0df778a086ce98e8be1f6c61ef47e7d824094000e417993aca49e"
       },
       {
         "path": "skills/system2-role-docs-release/agents/openai.yaml",
@@ -164,7 +164,7 @@
       },
       {
         "path": "skills/system2-role-code-reviewer/SKILL.md",
-        "sha256": "851da44d7cd2c4f4589a186829456dd9323950da8ac91f91c61ba5f690d32b1d"
+        "sha256": "8ee3105e6d4fca4bd4862f2773ac4c81df7c3d3ebe9bab8bbaab5e62c095ddf0"
       },
       {
         "path": "skills/system2-role-code-reviewer/agents/openai.yaml",
@@ -172,7 +172,7 @@
       },
       {
         "path": "skills/system2-role-postmortem-scribe/SKILL.md",
-        "sha256": "af6facd7e679be38d6a68c7eafef9b7cd520d647463f5416198304de0b2552d5"
+        "sha256": "4e9a235cd93bb9d16276458e53e6cb2c7c799b271d00342bf8ee0eb7a0629014"
       },
       {
         "path": "skills/system2-role-postmortem-scribe/agents/openai.yaml",
@@ -180,7 +180,7 @@
       },
       {
         "path": "skills/system2-role-mcp-toolsmith/SKILL.md",
-        "sha256": "7dade0cae5ef03e7fe84f35ce87062034e4c64ed76f73e71a05ea0e6fbc6e31f"
+        "sha256": "c7bb550f356e45a2ca8220f0c863a497ccee2288e439222bdba2c76ce4f17d93"
       },
       {
         "path": "skills/system2-role-mcp-toolsmith/agents/openai.yaml",

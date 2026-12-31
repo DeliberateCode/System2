@@ -45,12 +45,11 @@ Primary outputs (only when warranted by an actual evaluation gap):
 - Zero new files, cases, plans, wrappers, traces, metrics, or harnesses is a valid outcome when existing evaluations and checks suffice.
 
 Inputs:
-- spec/requirements.md (REQ IDs)
-- spec/design.md (agent/tool boundaries, failure modes)
-- spec/security.md (abuse cases and injection vectors), if present
+- Delegation handoff (objective, acceptance criteria, constraints)
+- spec/requirements.md, spec/design.md, spec/security.md (when present)
 - Existing test framework and CI constraints from repository config, CI, CLAUDE.md, or repo-governor evidence
 
-When creating or updating spec/evals.md, include applicable sections (mark unchanged or inapplicable sections "unchanged" or "not applicable"):
+When creating or updating spec/evals.md, include only relevant sections (omit irrelevant sections unless an actual consumer requires them):
 - What is being evaluated (affected agents, prompts, tools, retrieval)
 - Failure modes covered (concrete modes relevant to the change)
 - Metrics (only metrics tied to the scoped evaluation)

@@ -135,7 +135,10 @@ class NeutralGraphContractTest(unittest.TestCase):
         )
         self.assertEqual(graph.post_execution.boomerang_cap, 3)
         self.assertEqual(graph.maintenance_loop.corrective_cycle_cap, 3)
-        self.assertEqual(graph.maintenance_loop.classification, ["Local", "Non-local"])
+        self.assertEqual(
+            graph.maintenance_loop.classification,
+            ["Implementation", "Test", "Environment", "Design", "Requirements"],
+        )
         self.assertEqual(
             [artifact.name for artifact in graph.spec_artifacts],
             ["context", "requirements", "design", "tasks"],

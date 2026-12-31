@@ -7,6 +7,22 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-31
+
+### Changed
+
+- **Engineering decision rules**:
+  - Strengthened **Requirement authority** in `## Shared Quality Policy` and specialist prompts so mandatory product behavior derives only from the requested outcome, binding existing obligations, or demonstrated necessity for correctness or safety. Agent assumptions, precautions, plausible failure modes, or coding-agent/development-environment restrictions do not independently establish product requirements or application-level restrictions; reversible implementation choices remain revisable.
+  - Added **Withdrawal of unnecessary commitments** so agents may reconsider and remove unnecessary self-generated requirements, design choices, tasks, and verification obligations when doing so preserves the authorized outcome, explicit user decisions, binding contracts, permission boundaries, valid acceptance criteria, and adverse evidence.
+  - Replaced automatic non-local escalation to corrective requirements engineering (`requirements-engineer` corrective mode and mandatory `spec/regression-ledger.md`) with **cause-based correction** routing failures to implementation, test, environment, design, or requirements according to their demonstrated cause while preserving bounded retry/corrective caps and escalation for genuine nonconvergence.
+  - Updated `code-reviewer` (normal and `spec-audit` modes) to treat the original requested outcome and binding constraints as the primary reference, flagging material unnecessary behavior, infrastructure, abstractions, dependencies, verification machinery, or maintenance burden even when originating in an agent-generated specification.
+- **Default implementation path and conditional planning**:
+  - Removed universal planning prerequisites (`spec/context.md`, EARS `spec/requirements.md`, `spec/design.md`, `spec/interfaces.json`, `spec/module-boundaries.json`, `spec/tasks.md`, planning specialists, and preimplementation `spec-audit`) so authorized work can proceed directly from Gate 0 scope confirmation to `executor`, verification, independent final review, and Gate 5 ship approval.
+  - Expanded `executor` discretion to own repository discovery, ordinary reversible design decisions, early working behavior on uncertain tasks, implementation, and verification from a complete delegation handoff without requiring `spec/tasks.md`, while preserving orchestrator/executor separation, runtime workflow-state bookkeeping, and mandatory independent final review.
+  - Made intermediate planning gates (Gates 1–4) apply only when required by the user or a binding obligation; performing optional planning no longer automatically activates intermediate approval gates or the rest of the planning pipeline. Gate 0 and Gate 5 retain their existing authorization and waiver semantics, and formal planning artifacts and `spec-audit` remain supported when requested or warranted.
+  - Made formal specification artifact template sections optional so irrelevant sections are omitted rather than filled with placeholder content unless an actual consumer requires them, and updated `plugin/schemas/anchor-map.json` section references accordingly while keeping all 13 roles and 22 overlay anchor names intact.
+  - Updated compiler guidance projection (`_guidance.py`, `antigravity.py`, `pi.py`), maintenance-loop IR classification (`ir/build.py`), and regenerated all committed channel distributions (`distributions/antigravity/`, `distributions/codex/`, `distributions/pi/`), vendored Claude compiler bundle, release manifests, and compiler/CLI goldens for `1.7.0`.
+
 ## [1.6.3] - 2026-12-26
 
 ### Changed

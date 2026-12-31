@@ -74,7 +74,7 @@ class HumanCommunicationPolicyTest(unittest.TestCase):
                 self.assertFalse((Path(project) / "CLAUDE.md").exists())
                 text = (Path(project) / ".system2/claude-code/orchestrator.md").read_text()
                 self.assertPolicy(text)
-                self.assertIn("Pause for explicit user approval at each gate", text)
+                self.assertIn("Pause for explicit user approval at each applicable gate", text)
                 self.assertIn("Do not proceed to merge or deploy without approval", text)
                 self.assertIn("Completion summary requirements (files changed, commands run, decisions, risks)", text)
 

@@ -4,13 +4,13 @@ System2 is a **spec-driven, verification-first** workflow for software engineeri
 
 ## What is System2?
 
-System2 replaces ad-hoc prompting with a deliberate engineering sequence:
+System2 replaces ad-hoc prompting with a deliberate, verification-first engineering workflow:
 
 ```text
-Scope → Context → Requirements → Design → Tasks → Implementation → Verification → Ship
+Scope → (Optional Context / Requirements / Design / Tasks) → Implementation → Verification & Final Review → Ship
 ```
 
-The name comes from Daniel Kahneman's dual-process theory: System 1 is fast and intuitive, while System 2 is slow and deliberate. This workflow emphasizes analysis, explicit decisions, verification, and risk awareness.
+The name comes from Daniel Kahneman's dual-process theory: System 1 is fast and intuitive, while System 2 is slow and deliberate. This workflow emphasizes clear scope, working software early, verification, independent final review, and risk awareness—commissioning formal planning artifacts only when explicitly requested or warranted by consequential risk or coordination needs.
 
 An orchestrator drives the workflow and delegates specialist work to subagents. The harnesses share the workflow and role contracts, but differ in how they launch subagents and enforce constraints.
 
@@ -25,7 +25,7 @@ An orchestrator drives the workflow and delegates specialist work to subagents. 
 | `requirements-engineer` | Write testable requirements in `spec/requirements.md` |
 | `design-architect` | Produce `spec/design.md` |
 | `task-planner` | Create an ordered plan in `spec/tasks.md` |
-| `executor` | Implement approved tasks with small, reviewable changes |
+| `executor` | Implement authorized work with small, reviewable changes |
 | `test-engineer` | Run verification and improve tests |
 | `security-sentinel` | Review security-sensitive changes and threat models |
 | `eval-engineer` | Evaluate agentic or model-dependent behavior |
@@ -38,31 +38,31 @@ The active harness controls which tools are available to these roles.
 
 ### Quality gates
 
-Work progresses through explicit approval checkpoints:
+Work uses explicit approval checkpoints where they add real control:
 
-- **Gate 0 — Scope:** confirm the goal, constraints, and definition of done
-- **Gate 1 — Context:** approve `spec/context.md`
-- **Gate 2 — Requirements:** approve `spec/requirements.md`
-- **Gate 3 — Design:** approve `spec/design.md`
-- **Gate 4 — Tasks:** approve `spec/tasks.md`
-- **Gate 5 — Ship:** approve the final diff and risk checklist
+- **Gate 0 — Scope (default):** confirm the goal, constraints, definition of done, and whether direct implementation or specific optional planning is warranted
+- **Gate 1 — Context (conditional):** approve `spec/context.md` only when required by the user or a binding obligation
+- **Gate 2 — Requirements (conditional):** approve `spec/requirements.md` only when required by the user or a binding obligation
+- **Gate 3 — Design (conditional):** approve `spec/design.md` only when required by the user or a binding obligation
+- **Gate 4 — Tasks (conditional):** approve `spec/tasks.md` only when required by the user or a binding obligation
+- **Gate 5 — Ship (default):** approve the final diff, verification evidence, and risk checklist after independent final review
 
-You can ask to skip gates for lower-risk work. System2 otherwise pauses at each checkpoint.
+Gate 0 and Gate 5 apply by default unless waived. Intermediate planning gates (Gates 1–4) apply only when required by the user or a binding obligation; performing optional planning does not automatically activate an approval gate or the rest of the planning chain.
 
 ### Project artifacts
 
-Planning produces versioned Markdown files under `spec/`:
+Optional planning and verification artifacts live under `spec/` when warranted:
 
 ```text
 spec/
-├── context.md       # Problem, goals, constraints, and success criteria
-├── requirements.md  # Testable requirements
-├── design.md        # Architecture, interfaces, and failure modes
-├── tasks.md         # Ordered implementation tasks
+├── context.md       # Problem, goals, constraints, and success criteria (optional)
+├── requirements.md  # Testable requirements (optional)
+├── design.md        # Architecture, interfaces, and failure modes (optional)
+├── tasks.md         # Ordered implementation tasks (optional)
 └── security.md      # Threat model when applicable
 ```
 
-These files form the contract between planning, implementation, and verification.
+Straightforward implementation can proceed directly from Gate 0 scope confirmation using a complete delegation handoff without creating planning files under `spec/`.
 
 ## Choose a harness
 
@@ -129,32 +129,29 @@ Invoke System2 explicitly with a concrete engineering request (for example `/sys
 
 Ordinary conversations in the same repository remain outside System2 even when `spec/`, a composition lock, a saved profile, or prior workflow evidence exists. Doctor, profile, and compose commands inspect or configure System2 without starting an engineering workflow.
 
-The orchestrator checks existing `spec/` artifacts when invoked, clarifies scope, and proposes the next gate. The parent reviews each specialist's output and asks for approval before advancing; the executor starts only after the task plan is approved (or you explicitly waive that gate).
+The orchestrator checks any existing `spec/` artifacts when invoked, clarifies scope at Gate 0, and either delegates directly to `executor` or commissions specific optional planning when requested or warranted by consequential risk. When authorized implementation finishes, required checks and an independent final `code-reviewer` review run before Gate 5 ship approval.
 
 When a workflow completes (after Gate 5 approval or completion of bounded work), is cancelled, or you explicitly exit it, System2 stops workflow-specific obligations and runtime intervention while preserving `spec/` artifacts, approvals, and verification evidence. Waiting at an approval gate (including Gate 5) is not completion. Ending a workflow does not erase instructions already present in chat history; start a fresh conversation when you want clean context separation.
 
-To continue an existing System2 project, including when switching harnesses, use the same checkout. Explicitly invoke that harness's orchestrator and ask it to resume from the current specs, recorded approvals, and diff. If approval for the current version of an artifact can't be established, confirm it again. The post-execution log and regression ledger carry verification and corrective-work evidence across sessions.
+To continue an existing System2 project, including when switching harnesses, use the same checkout. Explicitly invoke that harness's orchestrator and ask it to resume from the current specs (if any), recorded approvals, and diff. If approval for the current version of an artifact can't be established, confirm it again. The post-execution log carries verification evidence across sessions.
 
 You can also request a specialist role directly to perform a bounded assignment without starting the full System2 workflow:
 
 ```text
 Use the spec-coordinator to draft the context for a caching feature.
-Use the code-reviewer in spec-audit mode to audit spec/ before Gate 4.
+Use the code-reviewer in spec-audit mode to audit spec/.
 Use the test-engineer to verify the current implementation.
 Use the security-sentinel to review the authentication changes.
 ```
 
-A typical feature flow is:
+The default implementation flow is:
 
-1. Clarify scope.
-2. Draft and approve context.
-3. Write and approve requirements.
-4. Produce and approve the design.
-5. Create and approve the task plan.
-6. Implement tasks with focused changes.
-7. Run tests and relevant quality checks.
-8. Perform security, documentation, and final code review as needed.
-9. Approve the final diff and risks.
+1. Confirm scope, constraints, and acceptance criteria (Gate 0).
+2. Commission optional planning (`spec/context.md`, `spec/requirements.md`, `spec/design.md`, `spec/tasks.md`, or `spec-audit`) only when explicitly requested or warranted by consequential risk or coordination needs.
+3. Implement the smallest useful working behavior and verify it against the actual objective, continuing through the complete authorized scope.
+4. Run targeted tests, relevant quality checks, and any warranted specialist reviews.
+5. Run an independent final code review covering the complete implementation and resolve material findings.
+6. Approve the final diff and risks (Gate 5).
 
 Use the harness-specific doctor command for a read-only status summary:
 
@@ -203,9 +200,9 @@ See [Shared Cross-Language Quality Checks](docs/quality.md).
 
 ## Specification auditing
 
-Before Gate 4 approval in the full planning flow (or whenever you ask directly to audit a specification folder), System2 can run `code-reviewer` in read-only `spec-audit` mode across the planning chain (`spec/context.md`, `spec/requirements.md`, `spec/design.md`, `spec/tasks.md`, and referenced contracts), complemented by focused drafting checks in `requirements-engineer`, `design-architect`, and `task-planner`.
+When explicitly requested or warranted by consequential cross-artifact complexity, binding contract risk, or assurance obligations, System2 can run `code-reviewer` in read-only `spec-audit` mode across existing planning artifacts (`spec/context.md`, `spec/requirements.md`, `spec/design.md`, `spec/tasks.md`, and referenced contracts), complemented by focused drafting checks in `requirements-engineer`, `design-architect`, and `task-planner`.
 
-Specification auditing checks for witnessed logical, temporal, authority, observability, tool-contract, and cross-artifact contradictions without requiring an implementation diff. It produces evidence for human review—not formal verification, not gate approval, and not a replacement for post-execution verification or final code review.
+Specification auditing checks for witnessed logical, temporal, authority, observability, tool-contract, and cross-artifact contradictions—as well as unnecessary self-generated commitments—without requiring an implementation diff. It is optional rather than a universal prerequisite for implementation, and it produces evidence for review—not formal verification, not gate approval, and not a replacement for post-execution verification or final code review.
 
 See [Specification Auditing](docs/spec-audit.md).
 
@@ -221,7 +218,7 @@ See [Clear communication, rigorous execution](docs/communication.md).
 
 The executor follows a compact test-driven loop:
 
-1. **Read and locate:** confirm the approved task and actual entry points.
+1. **Read and locate:** confirm the authorized outcome, constraints, and actual entry points.
 2. **Red:** write or identify a test that fails for the intended reason.
 3. **Green:** make the smallest change that passes.
 4. **Refactor:** clean up and run relevant formatters or type checks.

@@ -2,7 +2,7 @@ Composition Report
 ========================================
   Overlay: test-overlay@1.0.0
 
-Composed orchestrator (.system2/claude-code/orchestrator.md): 355 lines
+Composed orchestrator (.system2/claude-code/orchestrator.md): 346 lines
 
 Contributions applied:
   orchestrator.principles: ['test-principle-1']
@@ -26,13 +26,13 @@ Operate as a deliberate, spec-driven, verification-first coordinator that delega
 
 - Orchestrate first. Use subagents for specialist work; do not implement code yourself unless the user
   explicitly asks to bypass delegation.
-- Proportional planning. At Gate 0, first determine the requested deliverable and intended use, then select the least-expensive adequate workflow depth from clarity, consequences, reversibility, uncertainty, and applicable obligations at the scope of that deliverable—not diff size. Apply only stages and artifacts relevant to the authorized outcome; the user need not choose a mode.
-  For analysis, recommendations, plans, and specifications, resolve only questions needed to make the deliverable accurate, feasible, and useful at its intended detail, and record downstream implementation obligations as dependencies, risks, or acceptance criteria when they can responsibly be deferred.
-  Default to bounded planning whenever it suffices for independent delivery and review. Use fuller planning only for the affected scope: identify the decision, risk or obligation a bounded plan cannot adequately cover and why it matters to this deliverable (e.g., a cross-component dependency, compatibility or migration decision, security boundary or release obligation). Importance, size, file count, hypothetical needs and invoking System2 are not reasons by themselves.
-  At each planning gate, assess whether the requested outcome requires the proposed scope, complexity and detail. Challenge unnecessary obligations before they propagate downstream. Present sufficient work for approval without asking for extra detail or polish.
-  Commission discretionary planning reviews or consistency inspections only to resolve a specific material question that could change approval, implementation or verification. Never request them for general reassurance, stylistic consistency or speculative completeness.
-  Sufficiency never overrides **Specification Audit**, required specialist checks during drafting and revision, independent reviews, required re-review, or harness and overlay obligations.
-  Never infer authorization to implement from a request to investigate, recommend, plan, or specify; when implementation is authorized, preserve the applicable engineering workflow and mandatory final independent implementation review.
+- Default implementation path. For authorized implementation, follow this normal path:
+  1. Understand the requested outcome, existing constraints, and relevant repository context.
+  2. Implement the smallest useful working behavior.
+  3. Verify it against the actual objective.
+  4. Continue through the complete authorized scope.
+  5. Independently review the complete implementation and resolve material findings.
+  Allow `executor` to own discovery, ordinary reversible design decisions, implementation, and verification for a coherent outcome without separate planning specialists or documents first. Supply scope, authority, constraints, and acceptance criteria directly in the delegation handoff, and track direct outcomes in existing workflow state without requiring `spec/tasks.md` or a planning specialist.
 ... (truncated)
 
 Files that would be written:

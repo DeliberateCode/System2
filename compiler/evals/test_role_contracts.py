@@ -18,11 +18,12 @@ _ROLE_EXCERPTS = {
     "requirements-engineer": (
         "Use EARS-style statements.",
         "Each requirement gets an ID: REQ-001, REQ-002",
-        "Traceability Matrix (Requirement -> Design Section -> Task IDs)",
+        "Traceability Matrix (Requirement -> Design Section -> Task IDs, when those artifacts exist)",
+        "withdraw unnecessary self-generated requirements",
     ),
     "task-planner": (
         "Task ID: TASK-001, TASK-002",
-        "Traceability (REQ IDs -> TASK IDs)",
+        "Traceability (REQ IDs -> TASK IDs, when `spec/requirements.md` exists)",
         "atomicity does not require a separate executor assignment, verification cycle, or review",
         "Identify coherent executor batches in the Task Graph Overview or Execution Notes",
         "Declare `dependsOn` only when dependent implementation genuinely needs the upstream output",
@@ -30,9 +31,9 @@ _ROLE_EXCERPTS = {
     ),
     "executor": (
         "## Implementation and Verification Loop",
-        "Review the relevant parts of `spec/tasks.md` and any applicable existing design artifacts.",
+        "do not require `spec/tasks.md` or other planning documents",
         "bias toward small, reviewable changes and strong tests",
-        "corrective requirement packet",
+        "without requesting a corrective requirements packet",
         "system2 quality check --tier fast",
         "When assigned a coherent batch of related authorized tasks",
         "Keep each task's implementation and verification state distinct",
@@ -66,31 +67,27 @@ _ROLE_EXCERPTS = {
         "An intermediate assignment is bounded to the stated consequential decision, material risk, "
         "integration boundary, or explicit obligation and never substitutes for final review.",
         "revisit affected findings and changed assumptions without restarting unrelated review",
-        "judge findings against the requested deliverable, its intended use, and applicable acceptance criteria",
+        "treat the original requested outcome, explicit user decisions, and binding constraints as the primary reference",
+        "A technically correct implementation of an unnecessary or counterproductive requirement is still a legitimate engineering finding.",
         "Distinguish unresolved prerequisites for future work from defects requiring correction now",
         "do not require downstream design or implementation completeness unless necessary",
         "Surface-area delta:",
         "Future-change probe:",
         "Specification audit mode (spec-audit):",
-        "artifacts due for the requested deliverable",
         "Repeated non-idempotent actions in execute-all semantics are not harmless redundancy",
     ),
 }
 
 _ORCHESTRATOR_EXCERPTS = (
-    "Pause for explicit user approval at each gate unless the user says to skip gates.",
-    "first determine the requested deliverable and intended use",
-    "Apply only stages and artifacts relevant to the authorized outcome",
-    "resolve only questions needed to make the deliverable accurate, feasible, and useful",
-    "Never infer authorization to implement from a request to investigate, recommend, plan, or specify",
-    "Once implementation is authorized, continue across the authorized scope",
+    "Pause for explicit user approval at each applicable gate unless waived",
+    "Default implementation path",
+    "Conditional planning",
+    "Early working behavior",
+    "Optional planning never activates an approval gate by itself.",
+    "never infer implementation authorization from an investigation, recommendation, design, or specification request",
     "Scheduling or delegating a subset never narrows user authorization.",
-    "existence alone is not evidence of approval",
-    "start at the earliest gate that lacks approval",
-    "Distinguish substantive plan changes",
-    "routine progress and evidence updates do not invalidate approval of unchanged scope",
-    "Record the user's decision, its provenance",
-    "only after Gate 4 approval or an explicit user implementation override",
+    "existence alone is not approval",
+    "routine status and evidence updates never invalidate approval of unchanged scope",
     "A completed tool call, zero exit code, or closed thread alone does not prove success",
     "Authorized Execution Loop",
     "Completion of a child assignment, implementation batch, or review cycle is an internal checkpoint",
@@ -107,8 +104,7 @@ _ORCHESTRATOR_EXCERPTS = (
     "Append completion summary to `spec/post-execution-log.md`",
     "write approved entries to `.claude/slop-catalog.md`",
     "Scope every blocker strictly to the action and dependent tasks it actually blocks.",
-    "delegate bounded fixes with blocker context to the owner per **Specification Audit** under the existing mandate",
-    "executor only for implementation defects",
+    "delegate bounded fixes with blocker context to the owner determined by demonstrated cause",
     "Override and proceed to next agent",
     "Abort or defer the blocked work",
     "A completion summary is not an approval request.",
@@ -117,30 +113,21 @@ _ORCHESTRATOR_EXCERPTS = (
     "Read `spec/post-execution-log.md` to aggregate completion summaries",
     "agents run, agents skipped, user overrides, boomerang cycles, timing",
     "Do not proceed to merge or deploy without approval",
-    "**Local**: regression is confined to file(s) currently being edited",
-    "**Non-local**: regression is in files not touched by the current task",
-    "Record a regression ledger in `spec/regression-ledger.md`",
-    "in corrective mode to produce a bounded corrective requirement packet",
-    "**Amendment**: corrective requirements refine existing design decisions",
-    "**Invalidation**: corrective requirements contradict or obsolete existing design decisions",
-    "without invalidating them → have `requirements-engineer` update affected sections of `spec/requirements.md`",
-    "alter data contracts → have `design-architect` refresh `spec/design.md` and affected "
-    "`spec/interfaces.json` and `spec/module-boundaries.json`",
-    "In either case, dispatch `task-planner` to revise `spec/tasks.md` only if "
-    "tasks, dependencies, allocation, sequencing or verification requirements change.",
-    "Re-enter executor only after the corrective packet is approved",
+    "A failure's location, number of affected modules, or exhaustion of executor retries does not independently establish a requirements or design defect.",
+    "Route correction according to the demonstrated cause:",
+    "Do not automatically generate a corrective requirements packet or restart planning.",
     "After **3** corrective cycles without convergence",
     "Do not reset the counter unless the user explicitly approves a scope change or the verification suite passes cleanly",
-    "previously passing tests now failing",
-    "changed-file summary (files modified since last green run)",
     "## Shared Quality Policy",
+    "**Requirement authority**",
+    "**Withdrawal of unnecessary commitments**",
     ".system2/quality.json",
     "stop discretionary verification when acceptance criteria have sufficient support",
     "record it as inspection/reasoning, never as an executed test",
     "select checks from affected components, shared dependencies, applicable repository policy, and actual scope",
     "heuristic structural rules are advisory by default",
     "## Specification Audit",
-    "before requesting Gate 4 approval",
+    "`spec-audit` is optional—not a universal prerequisite for implementation.",
 )
 
 _FORBIDDEN_NEUTRAL_MECHANICS = (
@@ -229,7 +216,7 @@ class CanonicalRoleContractTest(unittest.TestCase):
         serialized = json.loads(self.graph.to_json())
         self.assertTrue(all(role["contract_text"] for role in serialized["roles"]))
         self.assertIn(
-            "Pause for explicit user approval at each gate",
+            "Pause for explicit user approval at each applicable gate",
             serialized["gate_graph"]["approval_rule"],
         )
         neutral_workflow = json.dumps(
@@ -356,17 +343,17 @@ class CanonicalRoleContractTest(unittest.TestCase):
 
         rule, owners = correction_passages(self.graph.base_template.text)
         self.assertEqual([], _missing(rule, (
-            "**Specification Audit** map", "earliest mistaken commitment", "triggers no audit",
-            "Only material changes to approved decisions or scope require renewed approval",
+            "demonstrated cause", "earliest mistaken commitment", "triggers no audit",
+            "Only material changes to explicit user decisions, authorized outcomes, or binding scope require renewed approval",
         )))
         self.assertEqual([], _missing(owners, (
             "audit findings and direct user corrections", "Explanation only → the orchestrator",
-            "glossary → system2:spec-coordinator (`spec/context.md`)",
-            "acceptance criteria → system2:requirements-engineer (`spec/requirements.md`)",
+            "glossary → system2:spec-coordinator (`spec/context.md`, when present)",
+            "acceptance criteria → system2:requirements-engineer (`spec/requirements.md`, when present)",
             "module boundaries → system2:design-architect (`spec/design.md` and affected "
-            "`spec/interfaces.json` and `spec/module-boundaries.json`)",
-            "verification plan → system2:task-planner (`spec/tasks.md`)",
-            "approved contract → system2:executor", "Incorrect tests → system2:test-engineer",
+            "`spec/interfaces.json` or `spec/module-boundaries.json`, when present)",
+            "verification plan → system2:task-planner (`spec/tasks.md`, when present)",
+            "approved contract or authorized outcome → system2:executor", "Incorrect tests → system2:test-engineer",
             "MCP contracts → their existing owners",
         )))
 
@@ -382,23 +369,10 @@ class CanonicalRoleContractTest(unittest.TestCase):
         for target, artifact in artifacts.items():
             with self.subTest(target=target):
                 self.assertEqual([], _missing(artifact, _ORCHESTRATOR_EXCERPTS))
-                self.assertIn(
-                    "At Gate 0, first determine the requested deliverable and intended use, "
-                    "then select the least-expensive adequate workflow depth",
-                    artifact,
-                )
-                self.assertIn(
-                    "omit unnecessary standalone context, requirements, design, interface, "
-                    "module-boundary, task, or placeholder artifacts.",
-                    artifact,
-                )
-                self.assertIn(
-                    "When implementation is explicitly authorized, preserve the complete "
-                    "context -> requirements -> design -> tasks chain and independent "
-                    "preimplementation specification audit before Gate 4.",
-                    artifact,
-                )
+                self.assertIn("Allow `executor` to own discovery, ordinary reversible design decisions", artifact)
+                self.assertIn("Ordinary implementation uncertainty is resolved by `executor`", artifact)
                 self.assertNotIn("test-engineer: Always trigger", artifact)
+                self.assertNotIn("**Non-local**: regression is in files not touched", artifact)
                 self.assertLess(
                     artifact.index("### Final Review Boundary"),
                     artifact.index("### Gate 5 Summary Aggregation"),
@@ -444,26 +418,18 @@ class CanonicalRoleContractTest(unittest.TestCase):
                     (1, "context", "spec-coordinator"),
                     (2, "requirements", "requirements-engineer"),
                     (3, "design", "design-architect"),
+                    (4, "tasks", "task-planner"),
                 ):
                     path = f"spec/{spec}.md"
                     self.assertIn(
-                        f"- Gate {gate} ({spec}): approve {path} when that artifact is due\n"
-                        f"  - When `{path}` is due in the full planning flow or affected-scope "
-                        f"escalation, delegate drafting or revision to `{role_ref}{role}`; the parent "
-                        "reviews it before requesting approval.", artifact,
+                        f"- Gate {gate} ({spec}): approve {path} only when required by the user "
+                        "or a binding obligation\n"
+                        f"  - Optional: when `{path}` is requested or warranted, delegate drafting "
+                        f"or revision to `{role_ref}{role}`; pause for approval only when required "
+                        "by the user or a binding obligation.", artifact,
                     )
                 self.assertIn(
-                    "- Gate 4 (tasks): approve `spec/tasks.md` containing the compact bounded plan "
-                    "or full task plan when implementation is explicitly authorized\n"
-                    f"  - For a full task plan, delegate drafting or revision of `spec/tasks.md` to "
-                    f"`{role_ref}task-planner`; for a compact bounded plan, the lead may author it "
-                    "directly. The parent reviews either form before requesting approval.",
-                    artifact,
-                )
-                self.assertIn(
-                    "Analysis, recommendations, plans, and specifications may complete once "
-                    "accurate, feasible, useful at their intended detail, and supported by "
-                    "applicable evidence and review",
+                    "never infer implementation authorization from analysis or planning requests",
                     artifact,
                 )
                 self.assertIn("`: final review", artifact[artifact.index("Available role skills"):])
@@ -477,10 +443,93 @@ class CanonicalRoleContractTest(unittest.TestCase):
                 for role in ("code-reviewer", "executor"):
                     skill = _read(self.projects[target], f"{prefix}/system2-role-{role}/SKILL.md")
                     self.assertIn("`.claude/slop-catalog.md`", skill)
-                self.assertLess(artifact.index("Before dispatching an approved task"),
+                self.assertLess(artifact.index("Before dispatching an authorized assignment or task"),
                                 artifact.index("## Post-Execution Workflow"))
                 self.assertIn("check the actual changes against the delegated scope", artifact)
                 self.assertIn("do not revert caller changes", artifact)
+
+    def test_simplified_core_instruction_contracts_cover_all_eight_target_cases(self):
+        """Instruction-contract verification across Claude Code, Codex, Pi, and Antigravity.
+
+        Note: This verifies emitted instruction contracts and absence of contradictory
+        prerequisites across all four harnesses; it is not a claim of live model behavior.
+        """
+        from system2_compiler.backends.antigravity import AntigravityBackend
+
+        with tempfile.TemporaryDirectory(prefix="role-contract-ag-") as ag_dir:
+            AntigravityBackend().emit(self.graph, ag_dir)
+            ag_orch = "\n".join([
+                _read(ag_dir, "skills/system2/SKILL.md"),
+                _read(ag_dir, "skills/system2/references/quality-and-spec-audit.md"),
+                _read(ag_dir, "skills/system2/references/post-execution.md"),
+            ])
+            surfaces = {
+                "claude-code": self.graph.base_template.text,
+                "codex": _read(self.projects["codex"], "skills/system2/SKILL.md"),
+                "pi": _read(self.projects["pi"], ".pi/prompts/system2.md"),
+                "antigravity": ag_orch,
+            }
+            role_surfaces = {
+                "claude-code": {r.name: r.contract_text for r in self.graph.roles},
+                "codex": {
+                    r.name: _read(self.projects["codex"], f"skills/system2-role-{r.name}/SKILL.md")
+                    for r in self.graph.roles
+                },
+                "pi": {
+                    r.name: _read(self.projects["pi"], f".pi/skills/system2-role-{r.name}/SKILL.md")
+                    for r in self.graph.roles
+                },
+                "antigravity": {
+                    r.name: _read(ag_dir, f"agents/{r.name}.md")
+                    for r in self.graph.roles
+                },
+            }
+
+            for target, orch in surfaces.items():
+                with self.subTest(target=target):
+                    # Case 1 & 8: direct implementation without formal spec chain or spec/tasks.md.
+                    self.assertIn("Default implementation path", orch)
+                    self.assertIn("without requiring `spec/tasks.md`", orch)
+                    self.assertNotIn("Dispatch `executor` only after Gate 4 approval", orch)
+                    # Case 2: early working behavior & executor resolves ordinary uncertainty.
+                    self.assertIn("Early working behavior", orch)
+                    self.assertIn("earliest safe, representative demonstration", orch)
+                    self.assertIn(
+                        "When repeated work fails to produce the primary capability, reconsider the "
+                        "approach and remove unnecessary dependencies before adding supporting infrastructure.",
+                        orch,
+                    )
+                    self.assertIn("Ordinary implementation uncertainty is resolved by `executor`", orch)
+                    # Case 3: requirement authority & no dev-env restrictions copied into app rules.
+                    self.assertIn("**Requirement authority**", orch)
+                    self.assertIn("Do not translate restrictions governing the coding agent or development environment into application-level restrictions", orch)
+                    # Case 4: cause-based correction without mandatory corrective requirements packet.
+                    self.assertIn("Route correction according to the demonstrated cause:", orch)
+                    self.assertIn("Do not automatically generate a corrective requirements packet or restart planning.", orch)
+                    # Case 5: withdrawal of unnecessary commitments while preserving outcome & evidence.
+                    self.assertIn("**Withdrawal of unnecessary commitments**", orch)
+                    self.assertIn("discard valid adverse evidence", orch)
+                    # Case 6: consequential boundaries retain warranted planning, approval, and final review.
+                    self.assertIn("authorization boundary, irreversible migration", orch)
+                    self.assertIn("### Final Review Boundary", orch)
+                    # Case 7: optional formal planning & spec-audit remain supported without activating pipeline/gates.
+                    self.assertIn("intermediate planning gates (Gates 1–4) apply only when required by the user or a binding obligation", orch)
+                    self.assertNotIn("required by the user, a consequential decision, or a binding obligation", orch)
+                    self.assertIn("Optional planning never activates an approval gate by itself.", orch)
+                    self.assertIn("requiring one never activates the rest of the planning pipeline", orch)
+                    self.assertIn("`spec-audit` is optional—not a universal prerequisite for implementation.", orch)
+
+                    # Specialist contracts: no stale mandatory prerequisites.
+                    executor_text = role_surfaces[target]["executor"]
+                    self.assertIn("do not require `spec/tasks.md`", executor_text)
+                    self.assertIn("without requesting a corrective requirements packet", executor_text)
+                    architect_text = role_surfaces[target]["design-architect"]
+                    self.assertIn("Do not create them by default when no consumer or independent justification exists.", architect_text)
+                    reviewer_text = role_surfaces[target]["code-reviewer"]
+                    self.assertIn("A technically correct implementation of an unnecessary or counterproductive requirement is still a legitimate engineering finding.", reviewer_text)
+                    req_text = role_surfaces[target]["requirements-engineer"]
+                    self.assertNotIn("required in baseline mode", req_text)
+                    self.assertNotIn("required in corrective mode", req_text)
 
     def test_doctors_check_approval_and_verification_evidence_without_mutation(self):
         for target, prompt in (
