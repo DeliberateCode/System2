@@ -9,6 +9,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -191,6 +192,21 @@ function diskParent() {
   return parent;
 }
 
+const reopen = (parent) => sdk.SessionManager.open(parent.getSessionFile(), parent.getSessionDir());
+const replyTo = (id, message = "Update") => ({ action: "reply", id, message });
+const persistStart = { action: "start", message: "Review a proposal", persist: true };
+
+// Hold a provider response open so a test can change state while the exchange is in flight.
+function hold(f) {
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  f.setRespond(async function* (req) {
+    started.resolve(req.options.signal);
+    yield await release.promise;
+  });
+  return { started: started.promise, finish: () => release.resolve(done("PRIVATE late answer")) };
+}
+
 async function interview(parent = sdk.SessionManager.inMemory(scratch), options = {}) {
   const events = {};
   const tools = {};
@@ -249,6 +265,7 @@ async function interview(parent = sdk.SessionManager.inMemory(scratch), options 
     } else {
       assert.equal(receipt, undefined);
       assert.equal(result.details.response, undefined);
+      assert.doesNotMatch(JSON.stringify(result), /PRIVATE/);
     }
     return { ...result.details, text, usage: result.usage };
   }
@@ -374,7 +391,7 @@ piTest("persist: true survives owner pause and parent reopen on disk with 0700 d
   parent.appendMessage(user("PARENT-ONLY: owner chose ferry"));
 
   // Reopen parent (simulating reload) and resume exact same inquiry
-  const reopened = sdk.SessionManager.open(parent.getSessionFile(), parent.getSessionDir());
+  const reopened = reopen(parent);
   const fresh = await interview(reopened);
   fresh.setRespond(({ context }) => {
     const history = JSON.stringify(context.messages);
@@ -412,34 +429,248 @@ piTest("persist: true survives owner pause and parent reopen on disk with 0700 d
   assert.ok(readdirSync(dir).includes(file));
 });
 
-piTest("cancellation via caller signal or session_tree aborts cleanly without mutating history", async () => {
+piTest("timeout, cancellation, tree change and shutdown discard late answers and release ownership", async () => {
   const f = await interview();
   const first = await f.turn({ action: "start", message: "Initial question" });
   const { id } = first.receipt;
 
-  for (const kind of ["abort", "session_tree"]) {
-    const started = Promise.withResolvers();
-    const release = Promise.withResolvers();
-    f.setRespond(async function* (req) {
-      started.resolve(req.options.signal);
-      yield await release.promise;
-    });
+  for (const kind of ["timeout", "abort", "session_tree"]) {
+    const pending = hold(f);
     const ac = new AbortController();
-    const work = f.turn({ action: "reply", id, message: `Pending ${kind}` }, ac.signal);
-    const signal = await started.promise;
+    const work = f.turn({ ...replyTo(id, "PRIVATE staged"), timeoutSeconds: kind === "timeout" ? 0.1 : 5 }, ac.signal);
+    const signal = await pending.started;
     if (kind === "abort") ac.abort();
-    else f.events.session_tree();
+    else if (kind === "session_tree") f.events.session_tree();
     const res = await work;
-    assert.equal(res.outcome, "cancelled");
+    assert.equal(res.outcome, kind === "timeout" ? "failed" : "cancelled");
     assert.equal(signal.aborted, true);
-    release.resolve(done("PRIVATE late answer"));
+    pending.finish();
   }
+  // Ownership is free again, and no discarded turn reached the interviewer's history.
+  f.setRespond(() => [done("Next question?")]);
+  assert.equal((await f.turn(replyTo(id))).outcome, "completed");
+  assert.doesNotMatch(JSON.stringify(f.requests.at(-1).context), /PRIVATE/);
+
+  const disk = await interview(diskParent());
+  const saved = (await disk.turn(persistStart)).receipt;
+  const path = join(disk.parent.getSessionDir(), "system2-inquiry", saved.file);
+  const bytes = readFileSync(path);
+  const pending = hold(disk);
+  const work = disk.turn(replyTo(saved.id));
+  await pending.started;
+  await disk.handle.teardown();
+  assert.equal((await work).outcome, "cancelled");
+  pending.finish();
+  assert.deepEqual(readFileSync(path), bytes);
+  assert.equal(existsSync(`${path}.lock`), false);
 
   // Revoked trust denies even end
   const trusted = await interview(diskParent(), { trusted: true });
   const opened = await trusted.turn({ action: "start", message: "Check trust", persist: true });
   trusted.ctx.isProjectTrusted = () => false;
   assert.equal((await trusted.turn({ action: "end", id: opened.receipt.id })).outcome, "failed");
+});
+
+piTest("a response from another provider or model never commits a turn", async () => {
+  const f = await interview();
+  const { id } = (await f.turn({ action: "start", message: "Opening" })).receipt;
+  for (const fields of [{ provider: "other" }, { model: "other" }, { responseModel: "other" }]) {
+    f.setRespond(() => [done("PRIVATE answer", fields)]);
+    const res = await f.turn(replyTo(id, "PRIVATE discarded"));
+    assert.equal(res.outcome, "failed");
+    assert.match(res.reason, /differs from the requested/);
+  }
+  f.setRespond(() => [done("Confirmed", { responseModel: model.id })]);
+  assert.equal((await f.turn(replyTo(id))).outcome, "completed");
+  assert.doesNotMatch(JSON.stringify(f.requests.at(-1).context), /PRIVATE/);
+  const { options } = f.requests[0];
+  assert.equal(options.maxRetries, 0);
+  assert.equal(options.disableContinuation, true);
+});
+
+piTest("incomplete, oversized or invalid responses are rejected without raw errors or reasoning", async () => {
+  const f = await interview(undefined, { model: { ...model, contextWindow: 100 } });
+  const block = { type: "text", text: "PRIVATE" };
+  const huge = "x".repeat(16 * 1024 ** 2 + 1);
+  const start = { action: "start", message: "Review a proposal" };
+  for (const [events, reason] of [
+    [[{ type: "text_delta", delta: "PRIVATE" }], /ended without a final response/],
+    [[{ type: "error", error: assistantMsg("PRIVATE") }], /provider failed or stopped early/],
+    [[{ ...done("PRIVATE"), reason: "length" }], /provider failed or stopped early/],
+    [[done("PRIVATE", { stopReason: "aborted" })], /Incomplete inquiry response/],
+    [[done("PRIVATE", { usage: { ...usage, input: 101 } })], /context overflow/],
+    [[done(" ")], /No readable final/],
+    [[done("", { content: [block, { type: "toolCall" }] })], /Unexpected tool call/],
+    [[done("x".repeat(32769))], /exceeded 32,768 characters/],
+    [[{ type: "thinking_delta", delta: huge }, done("PRIVATE")], /16 MiB/],
+    [[done("", { content: [block, { type: "thinking", thinking: huge }] })], /16 MiB/],
+  ]) {
+    f.setRespond(() => events);
+    const res = await f.turn(start);
+    assert.equal(res.outcome, "failed");
+    assert.match(res.reason, reason);
+  }
+  f.setRespond(() => {
+    throw new Error("PRIVATE");
+  });
+  assert.equal((await f.turn(start)).outcome, "failed");
+
+  f.setRespond(() => [
+    done("", {
+      content: [
+        { type: "thinking", thinking: "PRIVATE" },
+        { type: "text", text: "Question?\nAuthorization: Bearer PRIVATE" },
+      ],
+    }),
+  ]);
+  const res = await f.turn(start);
+  assert.equal(res.outcome, "completed");
+  assert.match(res.text, /Question/);
+  assert.doesNotMatch(JSON.stringify(res), /PRIVATE/);
+});
+
+piTest("losing trust, the model, its availability or its scope mid-exchange discards the response", async () => {
+  const other = { ...model, id: "y" };
+  const f = await interview(diskParent(), { trusted: true, models: [model, other] });
+  const { id, file } = (await f.turn(persistStart)).receipt;
+  const path = join(f.parent.getSessionDir(), "system2-inquiry", file);
+  const bytes = readFileSync(path);
+  const { isProjectTrusted, modelRegistry } = f.ctx;
+  const allowed = { isProjectTrusted, modelRegistry, model, scopedModels: [] };
+  for (const [change, reason] of [
+    [{ isProjectTrusted: () => false }, /trust changed/],
+    [{ model: other }, /model changed/],
+    [{ modelRegistry: { ...modelRegistry, getAvailable: () => [other] } }, /unavailable/],
+    [{ scopedModels: [{ model: other }] }, /outside the session's configured model scope/],
+  ]) {
+    const pending = hold(f);
+    const work = f.turn(replyTo(id));
+    await pending.started;
+    Object.assign(f.ctx, change);
+    pending.finish();
+    const res = await work;
+    assert.equal(res.outcome, "failed");
+    assert.match(res.reason, reason);
+    assert.deepEqual(readFileSync(path), bytes);
+    Object.assign(f.ctx, allowed);
+  }
+  f.setRespond(() => [done("Still here?")]);
+  assert.equal((await f.turn(replyTo(id))).outcome, "completed");
+});
+
+piTest("only one competing reply commits, and only on the original continuing branch", async () => {
+  const parent = diskParent();
+  const stale = await interview(parent);
+  const { id, file } = (await stale.turn(persistStart)).receipt;
+  const path = join(parent.getSessionDir(), "system2-inquiry", file);
+  const pending = hold(stale);
+  const loser = stale.turn(replyTo(id, "PRIVATE staged"));
+  await pending.started;
+  assert.match((await stale.turn(replyTo(id))).reason, /busy/);
+
+  // Release the stale turn after the winner commits but before Pi records the winner's receipt.
+  const winner = await interview(reopen(parent));
+  const result = await winner.tool.execute("fixture", replyTo(id, "Winner"), undefined, undefined, winner.ctx);
+  assert.equal(result.details.outcome, "completed", result.details.reason);
+  const committed = readFileSync(path);
+  pending.finish();
+  assert.equal((await loser).outcome, "failed");
+  assert.deepEqual(readFileSync(path), committed);
+  winner.parent.appendMessage(toolResult(result));
+
+  // The parent advancing elsewhere during an exchange also discards the turn.
+  const advanced = hold(winner);
+  const late = winner.turn(replyTo(id));
+  await advanced.started;
+  const first = reopen(parent);
+  const sibling = reopen(parent);
+  first.appendMessage(user("first child"));
+  advanced.finish();
+  assert.match((await late).reason, /Parent branch changed/);
+
+  sibling.appendMessage(user("later sibling"));
+  const fork = sdk.SessionManager.forkFrom(parent.getSessionFile(), scratch, parent.getSessionDir());
+  for (const other of [sibling, fork, diskParent()]) {
+    const f = await interview(other);
+    assert.equal((await f.turn(replyTo(id))).outcome, "failed");
+    assert.equal(f.requests.length, 0);
+  }
+  assert.deepEqual(readFileSync(path), committed);
+  assert.equal((await (await interview(first)).turn(replyTo(id))).outcome, "completed");
+});
+
+piTest("missing, damaged or unauthorized storage cannot create or replace an inquiry on resume", async () => {
+  const parent = diskParent();
+  const f = await interview(parent);
+  const { id, file } = (await f.turn(persistStart)).receipt;
+  const dir = join(parent.getSessionDir(), "system2-inquiry");
+  const path = join(dir, file);
+  const bytes = readFileSync(path);
+  const denied = async (input = replyTo(id)) => {
+    assert.equal((await f.turn(input)).outcome, "failed");
+    assert.equal(f.requests.length, 1);
+  };
+  await denied(replyTo(crypto.randomUUID()));
+  chmodSync(dir, 0o755);
+  await denied(persistStart);
+  chmodSync(dir, 0o700);
+
+  renameSync(path, `${path}.saved`);
+  await denied();
+  assert.equal(existsSync(path), false);
+  symlinkSync(`${path}.saved`, path);
+  await denied();
+  unlinkSync(path);
+  for (const contents of ["", bytes.toString().trimEnd(), `${bytes}\n`]) {
+    writeFileSync(path, contents);
+    await denied();
+    assert.equal(readFileSync(path, "utf8"), contents);
+  }
+  renameSync(`${path}.saved`, path);
+
+  const original = readFileSync(parent.getSessionFile(), "utf8");
+  for (const suffix of ["partial", original.trimEnd().split("\n").at(-1), '{"id":"lost","parentId":"absent"}']) {
+    writeFileSync(parent.getSessionFile(), original + suffix);
+    await denied();
+    assert.equal(readFileSync(parent.getSessionFile(), "utf8"), original + suffix);
+  }
+  assert.deepEqual(readFileSync(path), bytes);
+  assert.deepEqual(readdirSync(dir), [file]);
+});
+
+piTest("without POSIX ownership checks, disk storage fails before dispatch and memory still works", async () => {
+  const parent = diskParent();
+  const f = await interview(parent);
+  const { id } = (await f.turn(persistStart)).receipt;
+  const fresh = await interview(diskParent());
+  const fileless = await interview();
+  const { getuid } = process;
+  process.getuid = undefined; // As on Windows.
+  try {
+    for (const [host, input, sent] of [
+      [fresh, persistStart, 0],
+      [f, replyTo(id), 1],
+      [f, { action: "end", id }, 1],
+    ]) {
+      const res = await host.turn(input);
+      assert.equal(res.outcome, "failed");
+      assert.match(res.reason, /needs POSIX file ownership checks/);
+      assert.equal(host.requests.length, sent);
+    }
+    assert.equal(existsSync(join(fresh.parent.getSessionDir(), "system2-inquiry")), false);
+
+    for (const [host, input] of [
+      [fresh, { action: "start", message: "Review a proposal" }],
+      [fileless, persistStart],
+    ]) {
+      const { receipt } = await host.turn(input);
+      assert.equal(receipt.mode, "memory");
+      assert.equal((await host.turn(replyTo(receipt.id))).outcome, "completed");
+      assert.equal((await host.turn({ action: "end", id: receipt.id })).receipt.open, false);
+    }
+  } finally {
+    process.getuid = getuid;
+  }
 });
 
 // --- Two real packages in the real Pi CLI: no model, no prompt, only extension commands ---

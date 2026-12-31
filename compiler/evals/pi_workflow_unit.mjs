@@ -91,7 +91,7 @@ function evalBoundary(state, overrides = {}) {
     },
     toolSignals: { completedSpecialistCalls: 3, successfulActionToolCalls: 2 },
     hadMaterialProgressThisRun: true,
-    piVersion: "1.8.0",
+    piVersion: "1.10.0",
     system2Version: "1.2.2",
     nowIso: NOW,
     ...overrides,
@@ -1102,7 +1102,7 @@ function evalBoundary(state, overrides = {}) {
   assert.equal(formatWorkflowStatusText(completed.state), undefined);
 
   const inactiveReport = buildDiagnosticsReport({
-    piVersion: "1.8.0",
+    piVersion: "1.10.0",
     system2: { packageRoot: "/tmp/s2", version: "1.4.0" },
     subagent: { registered: true, active: true, implementation: "bundled-system2-upstream", specialistStatus: "valid" },
     state: inactive,

@@ -114,7 +114,7 @@ jobs:
   channel-smoke:
     runs-on: ubuntu-latest
     env:
-      PI_CI_VERSION: "1.6.0"
+      PI_CI_VERSION: "1.10.0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -135,6 +135,13 @@ jobs:
           test "$(pi --version)" = "$PI_CI_VERSION"
           export PI_PKG_ENTRY="$(npm root -g)/@earendil-works/pi-coding-agent/dist/index.js"
           bash compiler/evals/channel_upgrade_smoke.sh
+
+      # compiler-evals has no Pi and skips these, so a skip here is a failure.
+      - name: Run every Pi inquiry test
+        run: |
+          set -euo pipefail
+          node --test --test-reporter=tap compiler/evals/pi_inquiry_unit.mjs | tee "$RUNNER_TEMP/pi-inquiry.tap"
+          grep -qx '# skipped 0' "$RUNNER_TEMP/pi-inquiry.tap"
 
   guards:
     runs-on: ubuntu-latest

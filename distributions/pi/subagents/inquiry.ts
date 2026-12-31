@@ -411,6 +411,13 @@ function snapshot(parent: Parent, cwd: string, input: Inquiry) {
   }
   const root = parent.getSessionDir();
   const disk = receipt ? receipt.mode === "disk" : input.persist && file;
+  // checkDirectory() cannot verify ownership without this, so refuse before any provider call.
+  if (disk && typeof process.getuid !== "function") {
+    throw new InquiryFailure(
+      "Persistent inquiry storage needs POSIX file ownership checks, which this platform does not provide. " +
+        "Start a new inquiry without persist to keep it in memory.",
+    );
+  }
   const dir = disk ? join(root, "system2-inquiry") : undefined;
   return { owner, receipt, tip, root, dir, version: bytes ? digest(bytes) : entries.length };
 }
