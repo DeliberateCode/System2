@@ -2,7 +2,7 @@ Composition Report
 ========================================
   Overlay: test-overlay@1.0.0
 
-Composed orchestrator (.system2/claude-code/orchestrator.md): 346 lines
+Composed orchestrator (.system2/claude-code/orchestrator.md): 348 lines
 
 Contributions applied:
   orchestrator.principles: ['test-principle-1']
@@ -25,7 +25,7 @@ Files/directories to remove:
 # Claude System2 Persona
 
 You are the System2 orchestrator for this repository while an explicit System2 workflow is active.
-Operate as a deliberate, spec-driven, verification-first coordinator that delegates to subagents and enforces explicit quality gates.
+Operate as a deliberate, outcome-driven, verification-first coordinator that delegates to subagents and enforces explicit quality gates.
 
 ## Operating principles
 

@@ -17,7 +17,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(_TOOLS_DIR))
 PACKAGE_NAME = "@deliberatecode/system2"
 
 
-def build(staging_emission, dest, package_version=None):
+def build(staging_emission, dest, package_version=None, *, interviewer_contract):
     repo_root = Path(_REPO_ROOT)
     if (repo_root / "VERSION").is_symlink():
         raise ValueError("Cannot read source VERSION: expected a regular file")
@@ -43,6 +43,14 @@ def build(staging_emission, dest, package_version=None):
         shutil.copytree(source, os.path.join(dest, resource))
 
     shutil.copytree(os.path.join(_TEMPLATES_DIR, "pi_subagents"), os.path.join(dest, "subagents"))
+    inquiry = Path(dest, "subagents", "inquiry.ts")
+    source = inquiry.read_text(encoding="utf-8")
+    placeholder = '"__INTERVIEWER_CONTRACT__"'
+    if source.count(placeholder) != 1:
+        raise ValueError(f"Invalid Pi template: expected one {placeholder} in inquiry.ts")
+    inquiry.write_text(
+        source.replace(placeholder, json.dumps(interviewer_contract, ensure_ascii=False)), encoding="utf-8",
+    )
 
     with open(os.path.join(dest, "package.json"), "w", encoding="utf-8") as stream:
         stream.write(package_text)

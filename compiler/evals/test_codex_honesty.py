@@ -63,7 +63,7 @@ class CodexHonestyTest(unittest.TestCase):
         ).read_text(encoding="utf-8"))
         self.assertEqual(
             manifest["description"],
-            "Deliberate, spec-driven engineering workflows for Codex.",
+            "Deliberate, outcome-driven engineering workflows for Codex.",
         )
 
         lock = json.loads(Path(

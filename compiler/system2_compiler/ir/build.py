@@ -17,6 +17,7 @@ from .graph import (
     DelegationContract,
     GateGraph,
     GateNode,
+    InquirySource,
     MaintenanceLoop,
     OrderedContributions,
     OverlayInput,
@@ -93,6 +94,28 @@ def _load_base_template(base_path: str, read_text=_read_text) -> str:
             f"Canonical workflow source is empty: {relative_path}"
         )
     return body + "\n"
+
+
+def _load_described(relative_path: str, base_path: str, read_text=_read_text) -> Tuple[str, str]:
+    """Return the frontmatter description and the body of a canonical Markdown source."""
+    try:
+        text = read_text(base_path, relative_path)
+    except (OSError, UnicodeError):
+        raise RoleContractError(f"Canonical source is missing or unreadable: {relative_path}") from None
+    match = re.match(r"---\n(.*?)\n---\n(.*)", text, re.DOTALL)
+    # The three generated channels re-serialize this value, so accept only a plain one-line scalar.
+    description = match and re.search(r"^description: ([A-Za-z].*)$", match.group(1), re.MULTILINE)
+    if not description or not match.group(2).strip():
+        raise RoleContractError(f"Canonical source needs a plain one-line description and a body: {relative_path}")
+    return description.group(1).strip(), match.group(2).strip()
+
+
+def _load_inquiry(base_path: str, read_text=_read_text) -> InquirySource:
+    """Load the skill and interviewer contract that every channel shares."""
+    return InquirySource(
+        *_load_described("skills/deliberate-inquiry/SKILL.md", base_path, read_text),
+        *_load_described("agents/deliberate-interviewer.md", base_path, read_text),
+    )
 
 
 def _section_offsets(text: str) -> Dict[str, int]:
@@ -567,6 +590,7 @@ def build_graph(
         blocking_semantics=_capabilities.blocking_semantics(),
         warnings=warnings,
         base_template=base_template,
+        inquiry=_load_inquiry(base_path, read_text),
         overlay_sources=tuple(item.source_path for item in overlay_inputs),
         overlay_inputs=overlay_inputs,
     )

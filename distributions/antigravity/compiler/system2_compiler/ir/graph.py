@@ -26,6 +26,7 @@ __all__ = [
     "ProfileRef",
     "Warnings",
     "BaseTemplate",
+    "InquirySource",
     "OverlayInput",
     "System2Graph",
 ]
@@ -134,6 +135,15 @@ class BaseTemplate:
 
 
 @dataclass(frozen=True)
+class InquirySource:
+    # Claude's skill body; each backend substitutes its own native mechanics.
+    skill_description: str
+    skill_body: str
+    interviewer_description: str
+    interviewer_contract: str
+
+
+@dataclass(frozen=True)
 class OverlayInput:
     # Opaque Claude input retained for byte-compatible locks and content copies.
     manifest: dict
@@ -157,6 +167,7 @@ class System2Graph:
     blocking_semantics: list
     warnings: Warnings
     base_template: BaseTemplate
+    inquiry: InquirySource
     overlay_sources: Tuple[str, ...] = field(default_factory=tuple)
     overlay_inputs: list = field(default_factory=list)
 

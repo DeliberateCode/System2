@@ -13,6 +13,7 @@ from ._guidance import (
     _template_section,
     overlay_commands,
     overlay_doctor_guidance,
+    render_deliberate_inquiry_body,
     render_orchestrator_guidance,
     render_role_guidance,
     role_contracts,
@@ -132,16 +133,17 @@ def _build_plugin_readme(version: str) -> str:
     return "\n".join([
         f"# System2 for Antigravity (v{version})",
         "",
-        "Deliberate, spec-driven, verification-first engineering workflows for Antigravity.",
+        "Deliberate, outcome-driven, verification-first engineering workflows for Antigravity.",
         "",
         "## What this plugin provides",
         "",
-        "- **4 opt-in skills** extending Antigravity's base orchestrator without touching repository `AGENTS.md` or `CLAUDE.md`:",
+        "- **5 opt-in skills** extending Antigravity's base orchestrator without touching repository `AGENTS.md` or `CLAUDE.md`:",
         "  - `/system2 <task>` — Start or resume a System2 gate workflow (Gates 0–5).",
+        "  - `/deliberate-inquiry <request>` — Test assumptions and refine an assignment with a host-restricted questioning-only interviewer.",
         "  - `/system2-doctor` — Read-only status summary of `spec/` artifacts, diff, and overlay state.",
         "  - `/system2-compose` — Preview and apply optional project overlays or shared default profiles.",
         "  - `/system2-profile` — Read-only listing and inspection of saved overlay profiles.",
-        "- **13 native specialist subagents** (`subagent: true`, `mainAgent: false`) with least-privilege tool allowlists (`code-reviewer` is read-only; spec/doc roles omit shell execution).",
+        "- **13 native pipeline specialist subagents** plus **1 dedicated `deliberate-interviewer` subagent** (`subagent: true`, `mainAgent: false`) with least-privilege native tool allowlists (`deliberate-interviewer` restricts tools to `send_message` with `inheritMcp: false`; `code-reviewer` is read-only; spec/doc roles omit shell execution).",
         "- **Bundled compiler & quality CLI** (`compiler/run.py`) for overlays, profiles, and `system2 quality` (requires Python 3.11+).",
         "",
         "## Usage",
@@ -199,7 +201,7 @@ def _build_manifest(version: str) -> dict:
         "name": "system2",
         "displayName": "System2",
         "version": version,
-        "description": "Deliberate, spec-driven engineering workflows for Antigravity.",
+        "description": "Deliberate, outcome-driven engineering workflows for Antigravity.",
         "logo": "assets/logo.svg",
         "author": {
             "name": "DeliberateCode",
@@ -359,6 +361,67 @@ def _build_degradation_report(ir: System2Graph) -> dict:
     }
 
 
+def _build_deliberate_interviewer_agent(ir: System2Graph) -> str:
+    lines = _frontmatter({
+        "name": "deliberate-interviewer",
+        "description": ir.inquiry.interviewer_description,
+        "subagent": True,
+        "mainAgent": False,
+        "inheritMcp": False,
+        "tools": ["send_message"],
+    })
+    lines.extend([
+        "# Deliberate Interviewer (Antigravity)",
+        "",
+        ir.inquiry.interviewer_contract,
+        "",
+        "Reply to the parent agent via `send_message` and wait for follow-up messages.",
+    ])
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _build_deliberate_inquiry_skill(ir: System2Graph) -> str:
+    lines = _frontmatter({
+        "name": "deliberate-inquiry",
+        "description": ir.inquiry.skill_description,
+    })
+    lines.append(render_deliberate_inquiry_body(ir, {
+        "command": "/deliberate-inquiry",
+        "launch": (
+            "launch **one** separate interviewer via "
+            "`invoke_subagent(TypeName=\"deliberate-interviewer\", Role=\"Deliberate Interviewer\", Prompt=...)` "
+            "and keep using that **exact same** interviewer across rounds."
+        ),
+        "boundary": (
+            "In Antigravity, `deliberate-interviewer` is host-restricted via native plugin frontmatter "
+            "(`subagent: true`, `mainAgent: false`, `inheritMcp: false`, `tools: [send_message]`), verified on "
+            "Antigravity 1.6.4 to expose only `send_message` and `manage_task`—with no file-read, file-write, "
+            "shell, web, subagent-spawn, or MCP tools. It cannot research, implement, delegate, or contact the owner."
+        ),
+        "start": "Call `invoke_subagent(TypeName=\"deliberate-interviewer\", ...)` with",
+        "record": "Record the returned `conversationId` and wait for its message.",
+        "reply": (
+            "Re-engage the exact same idle interviewer using "
+            "`send_message(Recipient=<conversationId>, Message=...)` with"
+        ),
+        "same": "Continue on the same `conversationId`",
+        "resume": (
+            "Keep the interviewer alive across owner turns and re-engage the same `conversationId` via "
+            "`send_message` once the owner answers. If a session reload or server restart drops the active "
+            "subagent `conversationId`, disclose that limitation honestly"
+        ),
+        "close": (
+            "- When stopping or cancelling an open interview, terminate the interviewer cleanly with "
+            "`manage_subagents(Action=\"kill\", ConversationIds=[<conversationId>])`.\n"
+        ),
+    }, {
+        "After each interviewer response": "After each interviewer reply",
+        "spawning a replacement pretending to be the same interviewer":
+            "launching a fresh interviewer pretending to be the same one",
+    }))
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def _planned_files(
     ir: System2Graph, workspace: bool, content=None
 ) -> List[Tuple[str, str]]:
@@ -372,6 +435,8 @@ def _planned_files(
             ("README.md", _build_plugin_readme(ir.system2_version)),
             ("assets/logo.svg", _LOGO_SVG),
             ("skills/system2-doctor/SKILL.md", _build_doctor_skill()),
+            ("skills/deliberate-inquiry/SKILL.md", _build_deliberate_inquiry_skill(ir)),
+            ("agents/deliberate-interviewer.md", _build_deliberate_interviewer_agent(ir)),
         ])
         for name, description, profiles in (
             (

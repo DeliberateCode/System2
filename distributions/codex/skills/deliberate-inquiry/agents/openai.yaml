@@ -1,0 +1,5 @@
+interface:
+  display_name: Deliberate Inquiry
+  short_description: "Test assumptions and refine an assignment before acting when consequential uncertainty, risk, or a questionable premise could change the decision."
+policy:
+  allow_implicit_invocation: false

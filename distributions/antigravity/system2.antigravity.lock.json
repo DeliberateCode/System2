@@ -1,6 +1,6 @@
 {
   "backend": "antigravity",
-  "antigravity_plugin_version": "1.7.0",
+  "antigravity_plugin_version": "1.7.1",
   "enforcement": "host-managed",
   "subagent_isolation": "native-plugin-subagents",
   "delegation_mode": "native-subagents",
@@ -48,7 +48,7 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "856a0804813504ab36d6f2ee4076b45d31c15552275ccb54260e66c3263b814a"
+        "sha256": "6c003a3c93cf4910f6107e628aa75803f6e17c0c89f5fce7b5c38bac0c24f397"
       },
       {
         "path": "skills/system2/references/human-communication.md",
@@ -56,7 +56,7 @@
       },
       {
         "path": "skills/system2/references/quality-and-spec-audit.md",
-        "sha256": "4386c3f3f3d45a565574a71d8d3a8953560c5fc0c44c27cfbef99eed60e17444"
+        "sha256": "10fd3ed027a164bff9f77bbba01816981ede30d9591dc63f10afcaa58fb68c5f"
       },
       {
         "path": "skills/system2/references/post-execution.md",
@@ -64,11 +64,11 @@
       },
       {
         "path": "plugin.json",
-        "sha256": "0f9ff3e0e9de1d9703855717f8ec57a7a216c8bf6c0234718a14e71d750bf7e8"
+        "sha256": "4594c8fff8391bf4f37f2ee8d857c5442e2990989440b5c993b3222fe5425a7f"
       },
       {
         "path": "README.md",
-        "sha256": "d02e746e169a2b5f3fa3063cd379ac34621c0a1c003fb5cce5e97c319776954f"
+        "sha256": "9d788e7b7751d3e2d63ddb13efdcd22dfa7e8091bb19ab7ae2d385de86bfb2de"
       },
       {
         "path": "assets/logo.svg",
@@ -77,6 +77,14 @@
       {
         "path": "skills/system2-doctor/SKILL.md",
         "sha256": "41093fa41d18b627de50859a372031490b4d9f1bf319827ef6d15de3e1135c78"
+      },
+      {
+        "path": "skills/deliberate-inquiry/SKILL.md",
+        "sha256": "ee262e8515c87791cc86fa981373001e956f96358b72f8318aaf3b2cf26e69fd"
+      },
+      {
+        "path": "agents/deliberate-interviewer.md",
+        "sha256": "5c5777516779a2e485a944ebfd377867e377733acf9f41ff4186566990d2f25f"
       },
       {
         "path": "skills/system2-compose/SKILL.md",
@@ -88,55 +96,55 @@
       },
       {
         "path": "agents/repo-governor.md",
-        "sha256": "78af91d731ca9d6d9fa9a47056a7a454653f5168921f408778b4df5d963cb5f0"
+        "sha256": "43202e4b692cb8968327fb8ac1923202eb6218e71d997977d850f2e5a3e1b914"
       },
       {
         "path": "agents/spec-coordinator.md",
-        "sha256": "2cee4de76d7754c61632e61c81a7134176f30c295b6c5fad78202e347b4497f3"
+        "sha256": "15c5f26f9c9d00ef2a48138dde305661f59c8dadaee911c4d99c095e728dff92"
       },
       {
         "path": "agents/requirements-engineer.md",
-        "sha256": "5c2828b2102912df4e4b737ef4f5efcba4a8173f06f12d5982d4f4b6d3d9dedc"
+        "sha256": "00d85dd205fba4c9300c3d790f53f939cf0a17cf5ee3dabde8f3871a3bdb21fe"
       },
       {
         "path": "agents/design-architect.md",
-        "sha256": "f405abbc431212ab77e2908f2b777c037066b1978df04b8be8d1b93842f03ca4"
+        "sha256": "1d49fc3d46abbdc824f81e52165f36ac6225c649dc68205dcfb5e57c96437c79"
       },
       {
         "path": "agents/task-planner.md",
-        "sha256": "3a1790ff71ca5b2771e2a5cf7adca8a545e49ee71854e73f7050305d2ed46e5f"
+        "sha256": "84e8b718ab55944548076e934441c0083552b4d64934f7fb46dc209215ab2885"
       },
       {
         "path": "agents/executor.md",
-        "sha256": "9fb0acea794d4be0b0b53e28a529445925828a6225cd0fd3882e2819432e82ee"
+        "sha256": "714cf29da8d481ec7684c571857ecdfd90a2a39798d556fa163918181e0407be"
       },
       {
         "path": "agents/test-engineer.md",
-        "sha256": "06830b9ade8f11bd220c5cb1e7a546cc4af68caa33095e1a16f397b7e37a6fb4"
+        "sha256": "d8cc811ee5b523b5a2494df18c46ee8f94d4ef47860e2c7df96d39d35a6deff9"
       },
       {
         "path": "agents/security-sentinel.md",
-        "sha256": "03aad909f924cf8cc4da45d59869910c7771593a6be787054b9c1b4d7b77f4f5"
+        "sha256": "528f9da7772e88384e56d5702edb6b56ca5a4afb69b10cc6d34f8cc850bbbd7f"
       },
       {
         "path": "agents/eval-engineer.md",
-        "sha256": "5b881fed1617dc30a86d1f50fdf842bc4c9e700155281ec9fef81d5e4138c0ee"
+        "sha256": "90eae428f96991420fdff6f0c9e58a4ee7e401bc8bd8998214106d2bf31d43a9"
       },
       {
         "path": "agents/docs-release.md",
-        "sha256": "908a8ecd8d3007aa6499f59bc550e9d4bf2344d25c82fc355adad7dc9fa4eb42"
+        "sha256": "49e2b39142c7b44dda7cf6fc76907054347db179d0c06fccb43da5d776daa81b"
       },
       {
         "path": "agents/code-reviewer.md",
-        "sha256": "16b7890a2bd6da138198dca61ed64d3f8c3e5f277340809774cb0a3ef05b6404"
+        "sha256": "f1907c30bae85b37337efe0483bc5872fad0cf468a545279065489b9a735f3e2"
       },
       {
         "path": "agents/postmortem-scribe.md",
-        "sha256": "69a61190b8dc9407dc9c85a8cb2634aa926c927b3e062b71ece8dbef18bfc6b6"
+        "sha256": "3797bfb1408f607789d7b69cdafc7ca97d67462b46464a63943d0d1a45c9bbb3"
       },
       {
         "path": "agents/mcp-toolsmith.md",
-        "sha256": "99b1fda0aa90a9c069394b3795efd2d90fc483e4578dcc7ce425e83d8a4971d9"
+        "sha256": "17c7840bb8d6d251fd67f40eacb316f10bc89fa1e38e10c0e520194ce99170ca"
       },
       {
         "path": "system2.antigravity.lock.json"

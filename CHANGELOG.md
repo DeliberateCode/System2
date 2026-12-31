@@ -7,6 +7,26 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-31
+
+### Added
+
+- **Deliberate inquiry across all four harnesses**:
+  - Added canonical `deliberate-inquiry` skill and dedicated non-pipeline `deliberate-interviewer` contract for testing premises, assumptions, and alternatives with a separate interviewer across rounds before committing, while keeping the 13 pipeline specialist roles and 22 overlay anchors unchanged.
+  - **Pi**: Ported `system2_inquiry` (direct zero-tool `streamSimple` execution, memory-first with opt-in `persist: true`, same-branch continuity, verified on Pi `1.10.0`) into `@deliberatecode/system2` while keeping `/system2` compatible with Pi `1.6.0+` (returning a truthful version error below `1.10.0` without breaking load). Core registers `system2_inquiry` only if no other extension already provides it, so Pi still starts when `System2-Pi-Skills <= 0.1.0` is also installed; `system2_runtime_diagnostics` and `/system2-doctor` report which copy is in use. Update Core before moving to `System2-Pi-Skills` `0.2.0`, which retires its copy, to keep inquiry available throughout. Where POSIX file ownership checks are unavailable (Windows), disk-backed inquiry fails before the model is called and in-memory inquiry still works.
+  - **Claude Code**: Added `/system2:deliberate-inquiry` and `system2:deliberate-interviewer` with host-enforced zero tools (`tools: [Read]` intersected with `disallowedTools: [Read, mcp__*]`, `permissionMode: dontAsk`, verified on Claude Code `2.1.358`) and same-interviewer continuation via `SendMessage` (noting that `--no-session-persistence` disables subagent transcript resumption).
+  - **Antigravity**: Added `/deliberate-inquiry` and native plugin subagent `deliberate-interviewer` with host-enforced frontmatter (`subagent: true`, `mainAgent: false`, `inheritMcp: false`, `tools: [send_message]`, verified on Antigravity `1.6.4` to expose only `send_message` and `manage_task`), idle re-engagement via `send_message`, and cleanup via `manage_subagents`.
+  - **Codex**: Added `$system2:deliberate-inquiry` using native `spawn_agent` (`fork_turns: "none"`) and `followup_task` / `send_input` + `wait_agent` continuity with an explicit **instructions-guided, advisory** boundary (honestly disclosing that Codex `0.179.0` cannot host-enforce tool removal on subagents or bundle agent TOMLs in plugins, and requiring fallback to disclosed grounded self-critique whenever host-locked tool isolation is needed).
+
+### Changed
+
+- **Proportionate ambiguity resolution**:
+  - Added **Ambiguity resolution** to `## Shared Quality Policy` in `plugin/skills/run/SKILL.md` (and delegation handoff guidance), distinguishing outcome uncertainty from means uncertainty, resolving ordinary reversible engineering choices with the simplest reasonable interpretation, avoiding conversion of tentative assumptions into binding requirements or defensive verification obligations, and clarifying with the user only for material outcome, constraint, risk, or authority decisions.
+  - Replaced `Assumptions-first protocol` in `plugin/agents/executor.md` with proportionate ambiguity resolution aligned with the Shared Quality Policy, and integrated optional `deliberate-inquiry` into orchestrator operating principles without adding a gate, minimum rounds, consensus requirement, or mandatory brief artifact.
+- **Outcome-driven terminology**:
+  - Replaced residual `"spec-driven"` descriptions across canonical skills, manifests, docs, compiler templates, and generated distributions with `"outcome-driven"`, leaving historical changelog entries unchanged.
+- Regenerated all committed channel distributions (`distributions/antigravity/`, `distributions/codex/`, `distributions/pi/`), vendored Claude compiler bundle, provenance records, and compiler/CLI goldens for `1.7.1`.
+
 ## [1.7.0] - 2026-12-31
 
 ### Changed

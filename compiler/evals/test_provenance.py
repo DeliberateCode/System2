@@ -712,7 +712,7 @@ class ChannelVersionTest(unittest.TestCase):
                     with self.assertRaisesRegex(
                         ValueError, r"^Invalid Pi package template: compiler/tools/templates/pi_package\.json$",
                     ):
-                        pi.build("staging", "package")
+                        pi.build("staging", "package", interviewer_contract="")
                     remove.assert_not_called()
                     create.assert_not_called()
 
@@ -723,8 +723,8 @@ class ChannelVersionTest(unittest.TestCase):
         other = "0.0.0" if ctx.release_version != "0.0.0" else "0.0.1"
         build = regen_all.build_pi_package.build
 
-        def wrong_package(staging, dest, version):
-            build(staging, dest, version)
+        def wrong_package(staging, dest, version, **inputs):
+            build(staging, dest, version, **inputs)
             path = Path(dest, "package.json")
             payload = json.loads(path.read_bytes())
             path.write_text(json.dumps({**payload, "version": other}), encoding="utf-8")
@@ -746,7 +746,7 @@ class ChannelVersionTest(unittest.TestCase):
                 self.assertEqual(stderr.getvalue(), f"Release preparation failed: Channel version mismatch: {surface}\n")
                 self.assertFalse(Path(root, "distributions", channel, "PROVENANCE.json").exists())
         with self.assertRaisesRegex(ValueError, r"^Pi package version mismatch: package\.json$"):
-            build(self.id(), self.id(), other)
+            build(self.id(), self.id(), other, interviewer_contract="")
 
     def test_generated_doctor_uses_selected_base_and_preserves_diagnostic_priority(self):
         ctx = regen_all._context()

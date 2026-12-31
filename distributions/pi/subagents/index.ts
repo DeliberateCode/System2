@@ -13,11 +13,14 @@ import { discoverAgents } from "./upstream/agents.ts";
 import registerSubagent from "./upstream/index.ts";
 import {
   buildDiagnosticsReport,
+  detectInquiryShadowing,
   formatDiagnosticsSummary,
   inspectInstalledSystem2,
   inspectLegacyAndShadowingFiles,
+  type InquiryRuntimeInfo,
   type SubagentRuntimeInfo,
 } from "./diagnostics.ts";
+import { isInquiryPiVersionSupported, registerInquiry, VERIFIED_INQUIRY_PI_VERSION } from "./inquiry.ts";
 import {
   analyzeTaskGraph,
   applyUserInputAnswer,
@@ -277,6 +280,7 @@ export default function (pi: ExtensionAPI) {
   let sessionGeneration = 0;
   let isShutDown = false;
   let bundledSubagentRegistered = false;
+  let inquiry: ReturnType<typeof registerInquiry> | undefined;
   let pendingSystem2Activation: { generation: number; objective: string } | null = null;
   let runStartTaskFingerprint = "";
   let runHadActionToolSuccess = false;
@@ -331,18 +335,40 @@ export default function (pi: ExtensionAPI) {
     };
   }
 
+  function inspectInquiryRuntime(packageRoot: string): InquiryRuntimeInfo {
+    const commands =
+      typeof (pi as { getCommands?: () => unknown }).getCommands === "function"
+        ? ((
+            pi as {
+              getCommands: () => Array<{ name?: string; source?: string; path?: string; sourceInfo?: { path?: string } }>;
+            }
+          ).getCommands() ?? [])
+        : [];
+    return detectInquiryShadowing({
+      piVersionSupported: isInquiryPiVersionSupported(PI_VERSION),
+      verifiedPiVersion: VERIFIED_INQUIRY_PI_VERSION,
+      extensionFilePath,
+      packageRoot,
+      allTools: pi.getAllTools(),
+      activeTools: pi.getActiveTools(),
+      commands,
+    });
+  }
+
   async function collectRuntimeDiagnostics(ctx: ExtensionContext) {
     const [system2, subagent, legacyAndShadowing] = await Promise.all([
       system2InfoPromise,
       inspectSubagentRuntime(ctx),
       inspectLegacyAndShadowingFiles(ctx.cwd),
     ]);
+    const inquiryInfo = inspectInquiryRuntime(system2.packageRoot);
     const branch = getBranchEntries(ctx);
     const { state, lastSettlement } = reconstructWorkflowStateFromBranch(branch);
     return buildDiagnosticsReport({
       piVersion: PI_VERSION ?? "unknown",
       system2,
       subagent,
+      inquiry: inquiryInfo,
       state,
       isSpecialist: isSpecialistContext(ctx),
       legacyAndShadowing,
@@ -733,6 +759,12 @@ export default function (pi: ExtensionAPI) {
     } else {
       bundledSubagentRegistered = false;
     }
+    // Pi refuses to start when two extensions register the same tool while loading, and
+    // System2-Pi-Skills 0.1.0 also ships system2_inquiry. Use an existing copy instead.
+    if (!pi.getAllTools().some((tool) => tool.name === "system2_inquiry")) {
+      inquiry = registerInquiry(pi, { isSpecialist: isSpecialistContext });
+    }
+    await inquiry?.onSessionStart(ctx);
     await setup(ctx, false);
     if (!isShutDown && !isSpecialistContext(ctx)) {
       const { state } = reconstructWorkflowStateFromBranch(getBranchEntries(ctx));
@@ -757,6 +789,7 @@ export default function (pi: ExtensionAPI) {
     sessionGeneration++;
     isShutDown = true;
     pendingSystem2Activation = null;
+    await inquiry?.teardown();
     runStartTaskFingerprint = "";
     runHadActionToolSuccess = false;
     runHadDirectActionToolSuccess = false;

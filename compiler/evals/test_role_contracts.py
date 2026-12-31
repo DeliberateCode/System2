@@ -120,6 +120,7 @@ _ORCHESTRATOR_EXCERPTS = (
     "Do not reset the counter unless the user explicitly approves a scope change or the verification suite passes cleanly",
     "## Shared Quality Policy",
     "**Requirement authority**",
+    "**Ambiguity resolution**",
     "**Withdrawal of unnecessary commitments**",
     ".system2/quality.json",
     "stop discretionary verification when acceptance criteria have sufficient support",
@@ -530,6 +531,59 @@ class CanonicalRoleContractTest(unittest.TestCase):
                     req_text = role_surfaces[target]["requirements-engineer"]
                     self.assertNotIn("required in baseline mode", req_text)
                     self.assertNotIn("required in corrective mode", req_text)
+
+    def test_ambiguity_resolution_replaces_assumptions_first_across_all_four_harnesses(self):
+        """Proportionate ambiguity resolution and outcome-driven wording across all four targets."""
+        from system2_compiler.backends.antigravity import AntigravityBackend
+
+        with tempfile.TemporaryDirectory(prefix="role-contract-ambig-ag-") as ag_dir:
+            AntigravityBackend().emit(self.graph, ag_dir)
+            orch_surfaces = {
+                "claude-code": self.graph.base_template.text,
+                "codex": _read(self.projects["codex"], "skills/system2/SKILL.md"),
+                "pi": _read(self.projects["pi"], ".pi/prompts/system2.md"),
+                "antigravity": "\n".join([
+                    _read(ag_dir, "skills/system2/SKILL.md"),
+                    _read(ag_dir, "skills/system2/references/quality-and-spec-audit.md"),
+                ]),
+            }
+            executor_surfaces = {
+                "claude-code": next(r.contract_text for r in self.graph.roles if r.name == "executor"),
+                "codex": _read(self.projects["codex"], "skills/system2-role-executor/SKILL.md"),
+                "pi": _read(self.projects["pi"], ".pi/skills/system2-role-executor/SKILL.md"),
+                "antigravity": _read(ag_dir, "agents/executor.md"),
+            }
+            req_surfaces = {
+                "claude-code": next(r.contract_text for r in self.graph.roles if r.name == "requirements-engineer"),
+                "codex": _read(self.projects["codex"], "skills/system2-role-requirements-engineer/SKILL.md"),
+                "pi": _read(self.projects["pi"], ".pi/skills/system2-role-requirements-engineer/SKILL.md"),
+                "antigravity": _read(ag_dir, "agents/requirements-engineer.md"),
+            }
+
+            policy_excerpts = (
+                "**Ambiguity resolution**",
+                "distinguish uncertainty about the requested outcome from uncertainty about the means of achieving it",
+                "choose the simplest reasonable interpretation using available context and evidence",
+                "Do not convert tentative assumptions into binding requirements or defensive verification obligations.",
+                "Clarify with the user only when materially different outcomes, binding constraints, consequential risks, or authority decisions cannot responsibly be resolved otherwise.",
+                "Uncertainty should reduce commitment to an assumption, not increase the effort spent defending it.",
+            )
+            executor_excerpts = (
+                "Ambiguity resolution:",
+                "For ordinary reversible engineering decisions, choose the simplest reasonable interpretation using available context and evidence",
+                "do not convert tentative assumptions into binding requirements or defensive verification obligations",
+                "Return to the parent (for deliberate inquiry or user clarification) only when materially different outcomes, binding constraints, consequential risks, or authority decisions cannot responsibly be resolved within your assignment.",
+                "Uncertainty should reduce commitment to an assumption, not increase the effort spent defending it.",
+            )
+
+            for target in ("claude-code", "codex", "pi", "antigravity"):
+                with self.subTest(target=target):
+                    self.assertEqual([], _missing(orch_surfaces[target], policy_excerpts))
+                    self.assertNotIn("spec-driven", orch_surfaces[target].lower())
+                    self.assertEqual([], _missing(executor_surfaces[target], executor_excerpts))
+                    self.assertNotIn("Assumptions-first protocol", executor_surfaces[target])
+                    self.assertIn("outcome-driven development", req_surfaces[target])
+                    self.assertNotIn("spec-driven", req_surfaces[target].lower())
 
     def test_doctors_check_approval_and_verification_evidence_without_mutation(self):
         for target, prompt in (

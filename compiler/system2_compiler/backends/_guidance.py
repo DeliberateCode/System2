@@ -644,3 +644,36 @@ def render_inherited(
                                          "reason": "Unknown anchor in this installation."})
     return {"lead": "\n".join(lead).strip(), "roles": roles, "bodies": bodies,
             "applied": applied, "deferred": deferred}
+
+
+# The Claude-only passages of plugin/skills/deliberate-inquiry/SKILL.md. Everything else
+# in that file reaches the other channels as written.
+_INQUIRY_NATIVE = {
+    "command": r"/system2:deliberate-inquiry(?=`)",
+    "launch": r"launch \*\*one\*\* .*? across rounds\.",
+    "boundary": r"^In Claude Code, .*$",
+    "start": r"Call `Agent\(.*?\)` with",
+    "record": r"Record the returned `agentId`\.",
+    "reply": r"Reply to the exact same interviewer with `SendMessage\(.*?\)` carrying",
+    "same": r"Continue on the same `agentId`",
+    "resume": r"Keep the same `agentId` across owner turns[\s\S]*?disclose that limitation honestly",
+    "close": r"^(?=- If interviewing or resuming is )",
+}
+
+
+def render_deliberate_inquiry_body(
+    ir: System2Graph, native: Mapping[str, str], variants: Mapping[str, str] = {},
+) -> str:
+    """Adapt the canonical skill body: *native* fills every passage above, and
+    *variants* maps further patterns to one channel's established wording."""
+    body = ir.inquiry.skill_body
+    edits = [(name, pattern, native[name]) for name, pattern in _INQUIRY_NATIVE.items()]
+    edits.extend((pattern, pattern, text) for pattern, text in variants.items())
+    for name, pattern, text in edits:
+        body, count = re.subn(pattern, lambda _match: text, body, flags=re.MULTILINE)
+        if count != 1:
+            raise ValueError(
+                f"skills/deliberate-inquiry/SKILL.md: expected one match for {name!r}, found {count}. "
+                "Update the channel adaptation to match the canonical wording."
+            )
+    return body

@@ -29,7 +29,7 @@ def _historical_base(parent: str) -> str:
     source = Path(PLUGIN_ROOT)
     base = Path(parent, "historical-base")
     (base / "skills").mkdir(parents=True)
-    for name in ("agents", "allowlists", "schemas", "skills/run", "skills/init"):
+    for name in ("agents", "allowlists", "schemas", "skills/run", "skills/deliberate-inquiry", "skills/init"):
         if (source / name).is_dir():
             shutil.copytree(source / name, base / name, ignore=shutil.ignore_patterns(".task-lease.regex"))
     if (source.parent / "CLAUDE.md").is_file():

@@ -1,9 +1,10 @@
 {
-  "source_sha256": "2e584e2f7003050dbb89ee9c9fc62b7ed78803a7fd3c3bc8ce6c648a7007e0cc",
-  "artifact_sha256": "8453a03f88ab03aae59b6bbbe61185b66ee8ab9ce798e2088ecf7811e55d7c5b",
+  "source_sha256": "523d359d60a7af1fe5549c04696cadef54e798fcf45c85b71be1ad637358dc4d",
+  "artifact_sha256": "63479e55c9baf5f1b63b59a35d1366261e10186cceee7c00455f47958fb091de",
   "artifact_inventory": [
     "README.md",
     "agents/code-reviewer.md",
+    "agents/deliberate-interviewer.md",
     "agents/design-architect.md",
     "agents/docs-release.md",
     "agents/eval-engineer.md",
@@ -20,6 +21,7 @@
     "compiler/LICENSE",
     "compiler/base/.claude-plugin/plugin.json",
     "compiler/base/agents/code-reviewer.md",
+    "compiler/base/agents/deliberate-interviewer.md",
     "compiler/base/agents/design-architect.md",
     "compiler/base/agents/docs-release.md",
     "compiler/base/agents/eval-engineer.md",
@@ -46,6 +48,7 @@
     "compiler/base/allowlists/test-engineer.regex",
     "compiler/base/schemas/anchor-map.json",
     "compiler/base/schemas/overlay.schema.json",
+    "compiler/base/skills/deliberate-inquiry/SKILL.md",
     "compiler/base/skills/run/SKILL.md",
     "compiler/run.py",
     "compiler/system2_compiler/__init__.py",
@@ -105,6 +108,7 @@
     "compiler/system2_compiler/quality/structural.py",
     "compiler/system2_compiler/selection.py",
     "plugin.json",
+    "skills/deliberate-inquiry/SKILL.md",
     "skills/system2-compose/SKILL.md",
     "skills/system2-doctor/SKILL.md",
     "skills/system2-profile/SKILL.md",
@@ -114,9 +118,9 @@
     "skills/system2/references/quality-and-spec-audit.md",
     "system2.antigravity.lock.json"
   ],
-  "generated_from": "System2@d1e32b4",
+  "generated_from": "System2@6b154bc",
   "generator": "compiler/tools/regen_all.py",
-  "channel_version": "1.7.0",
+  "channel_version": "1.7.1",
   "compiler_version": "0.1.0",
-  "generated_at": "2026-12-31T17:43:21.260262+00:00"
+  "generated_at": "2026-12-31T22:09:06.493516+00:00"
 }

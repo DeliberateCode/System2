@@ -4,7 +4,7 @@
     {
       "name": "system2",
       "source": "./distributions/codex",
-      "description": "Deliberate, spec-driven engineering workflows for Codex, delivered as an orchestrator and role skills."
+      "description": "Deliberate, outcome-driven engineering workflows for Codex, delivered as an orchestrator and role skills."
     }
   ]
 }

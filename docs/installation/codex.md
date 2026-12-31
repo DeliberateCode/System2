@@ -1,6 +1,6 @@
 # Installation and Updating (Codex)
 
-System2 is available as a Codex plugin. It installs the workflow, overlay and profile commands, and 13 specialist role skills inside the `system2` plugin namespace. Overlay and profile commands need Python 3.11 or newer on your `PATH`.
+System2 is available as a Codex plugin. It installs the workflow, `$system2:deliberate-inquiry`, overlay and profile commands, and 13 specialist role skills inside the `system2` plugin namespace. Overlay and profile commands need Python 3.11 or newer on your `PATH`.
 
 ## Install
 
@@ -26,6 +26,7 @@ Open your project and invoke `$system2:system2 <your task>` explicitly. System2'
 - Installing or running System2 never creates or modifies your repository's `CLAUDE.md` or `AGENTS.md`.
 - For an existing System2 project, invoke `$system2:system2` and ask it to read the current `spec/` files and diff, then continue the next unfinished task.
 - Directly requesting a specialist role skill completes only that bounded assignment without starting the full workflow.
+- Use `$system2:deliberate-inquiry <request>` to test premises, assumptions, and alternatives across rounds with one fresh subagent thread (`spawn_agent` with `fork_turns: "none"`, continued via `followup_task` / `send_input` + `wait_agent`, verified on Codex `0.179.0`).
 - Use `$system2:system2-doctor` for a read-only summary of the current workflow state. `$system2:system2-compose` and `$system2:system2-profile` work with the bundled compiler and do not start an engineering workflow. See [examples for overlays and profiles](../overlays/codex-pi.md).
 - Completion (after Gate 5 approval or bounded completion), cancellation, or explicit user exit ends System2 workflow obligations while preserving `spec/` evidence; waiting at an approval gate (including Gate 5) is not completion. Ending a workflow does not erase instructions already present in chat history; start a fresh conversation for clean context separation.
 
@@ -47,6 +48,8 @@ After updating, check `$system2:system2-doctor --default`. If inherited guidance
 ## Runtime boundary
 
 The orchestrator delegates each pipeline step to a fresh Codex subagent thread with the corresponding System2 role skill. Inherited auxiliary assignments carry the verified contract as text. Use `/subagents` in Codex to inspect the threads. The parent handles approvals and waits for the required evidence. Separate threads are not separate permission sandboxes: System2 does not install hooks or modify Codex configuration.
+
+For `$system2:deliberate-inquiry`, interviewer isolation on Codex is **instructions-guided / advisory**, not host-locked: Codex `0.179.0` plugins cannot bundle custom agent TOMLs and Codex does not host-enforce full tool removal on subagents (non-questioning tools can remain declared even under read-only role configs). When caller limits require strict host-enforced tool isolation, do not spawn an unrestricted Codex interviewer; fall back to disclosed grounded self-critique instead. Continuity across reload/unavailable thread IDs is not guaranteed—disclose lost continuity honestly rather than replacing the interviewer silently.
 
 Pause any other agent before allowing Codex to edit the same checkout.
 

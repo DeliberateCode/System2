@@ -122,6 +122,12 @@ def _plugin_graph_inputs(ctx: _Context):
         ("base/run_workflow", os.path.join(
             ctx.plugin_root, "skills", "run", "SKILL.md"
         ), ctx.plugin_root),
+        ("base/deliberate_inquiry", os.path.join(
+            ctx.plugin_root, "skills", "deliberate-inquiry", "SKILL.md"
+        ), ctx.plugin_root),
+        ("base/deliberate_interviewer", os.path.join(
+            ctx.plugin_root, "agents", "deliberate-interviewer.md"
+        ), ctx.plugin_root),
         ("base/schema/overlay", schema_path, ctx.plugin_root),
         ("base/schema/anchor_map", anchor_map_path, ctx.plugin_root),
     ]
@@ -372,7 +378,10 @@ def _build_pi(dest_abs: str, ctx: _Context) -> None:
         surface = "system2.pi.lock.json"
         lock = _read_release_json(backend.lock_path(staging), trusted_root=staging, surface=surface)
         _require_channel_version(surface, lock.get(backend.version_key), ctx.release_version)
-        build_pi_package.build(staging, dest_abs, ctx.release_version)
+        build_pi_package.build(
+            staging, dest_abs, ctx.release_version,
+            interviewer_contract=graph.inquiry.interviewer_contract,
+        )
     surface = "package.json"
     package = _read_release_json(os.path.join(dest_abs, surface), trusted_root=dest_abs, surface=surface)
     _require_channel_version(surface, package.get("version"), ctx.release_version)

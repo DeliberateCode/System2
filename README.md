@@ -1,6 +1,6 @@
 # System2 — Deliberate Engineering Workflows
 
-System2 is a **spec-driven, verification-first** workflow for software engineering with AI assistance. It is available for **Claude Code**, **Codex**, **Pi**, and **Antigravity**; all four support the same gates, roles, and project artifacts.
+System2 is an **outcome-driven, verification-first** workflow for software engineering with AI assistance. It is available for **Claude Code**, **Codex**, **Pi**, and **Antigravity**; all four support the same gates, roles, and project artifacts.
 
 ## What is System2?
 
@@ -48,6 +48,17 @@ Work uses explicit approval checkpoints where they add real control:
 - **Gate 5 — Ship (default):** approve the final diff, verification evidence, and risk checklist after independent final review
 
 Gate 0 and Gate 5 apply by default unless waived. Intermediate planning gates (Gates 1–4) apply only when required by the user or a binding obligation; performing optional planning does not automatically activate an approval gate or the rest of the planning chain.
+
+### Deliberate inquiry
+
+When consequential ambiguity, risk, or a questionable premise remains after reasonable investigation, you (or the orchestrator) can run **deliberate inquiry** before committing:
+
+- **Claude Code:** `/system2:deliberate-inquiry <request>` — host-enforced zero-tool `system2:deliberate-interviewer` (verified on `2.1.358`; `SendMessage` resumption requires session persistence)
+- **Pi:** `/skill:deliberate-inquiry <request>` — host-enforced zero-tool `system2_inquiry` via direct model streaming, memory-first with opt-in `persist: true` (verified on Pi `1.10.0`; `/system2` remains compatible with Pi `1.6.0+`)
+- **Antigravity:** `/deliberate-inquiry <request>` — host-restricted `deliberate-interviewer` (`tools: [send_message]`, `inheritMcp: false`, verified on `1.6.4`) with idle re-engagement via `send_message`
+- **Codex:** `$system2:deliberate-inquiry <request>` — native subagent thread (`spawn_agent` with `fork_turns: "none"`, continued via `followup_task` / `send_input`, verified on `0.179.0`), **instructions-guided / advisory** (not host-locked; falls back to disclosed grounded self-critique when host-enforced tool isolation is required)
+
+Deliberate inquiry is not an extra gate, requires no minimum rounds, consensus, or mandatory brief artifact, and never authorizes implementation or replaces independent final review. Ordinary reversible choices proceed without inquiry.
 
 ### Project artifacts
 

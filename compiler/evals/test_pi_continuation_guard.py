@@ -1,6 +1,8 @@
 """Control-flow, continuation guard, and runtime diagnostics tests for Pi."""
 
+import json
 import os
+import re
 import shutil
 import subprocess
 import unittest
@@ -11,6 +13,7 @@ from evals import oracle
 _THIS_DIR = Path(__file__).resolve().parent
 _REPO_ROOT = Path(oracle.PLUGIN_REPO_ROOT)
 _UNIT_SCRIPT = _THIS_DIR / "pi_workflow_unit.mjs"
+_INQUIRY_UNIT_SCRIPT = _THIS_DIR / "pi_inquiry_unit.mjs"
 _PI_SUBAGENTS_TEMPLATE = _REPO_ROOT / "compiler" / "tools" / "templates" / "pi_subagents"
 _PI_SUBAGENTS_DIST = _REPO_ROOT / "distributions" / "pi" / "subagents"
 
@@ -51,13 +54,36 @@ class PiContinuationGuardTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertIn("all 26 behavioral scenarios", result.stdout)
 
+    def test_inquiry_unit_suite_passes(self):
+        cmd = _node_ts_command()
+        if cmd is None:
+            self.skipTest("Node.js 22.6+ with TypeScript stripping is required for pi_inquiry_unit.mjs")
+        result = subprocess.run(
+            [*cmd, "--test", str(_INQUIRY_UNIT_SCRIPT)],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        skipped = re.search(r"\bskipped ([1-9]\d*)", result.stdout)
+        if skipped:
+            reason = re.search(r"Pi 1\.10\.0 or newer is required; .*", result.stdout)
+            self.skipTest(f"{skipped[1]} Pi runtime tests skipped: {reason[0] if reason else 'see node output'}")
+
     def test_pi_subagent_distribution_contains_runtime_modules_and_preserves_upstream_pin(self):
-        for rel in ("index.ts", "workflow.ts", "diagnostics.ts", "upstream/index.ts", "upstream/agents.ts"):
+        for rel in ("index.ts", "inquiry.ts", "workflow.ts", "diagnostics.ts", "upstream/index.ts", "upstream/agents.ts"):
             template_file = _PI_SUBAGENTS_TEMPLATE / rel
             dist_file = _PI_SUBAGENTS_DIST / rel
             self.assertTrue(template_file.is_file(), f"Missing template file: {rel}")
             self.assertTrue(dist_file.is_file(), f"Missing dist file: {rel}")
-            self.assertEqual(template_file.read_bytes(), dist_file.read_bytes(), f"Drift in {rel}")
+            expected = template_file.read_text(encoding="utf-8")
+            if rel == "inquiry.ts":
+                agent = (_REPO_ROOT / "plugin" / "agents" / "deliberate-interviewer.md").read_text(encoding="utf-8")
+                contract = json.dumps(agent.split("\n---\n", 1)[1].strip(), ensure_ascii=False)
+                self.assertEqual(expected.count('"__INTERVIEWER_CONTRACT__"'), 1)
+                expected = expected.replace('"__INTERVIEWER_CONTRACT__"', contract)
+            self.assertEqual(expected, dist_file.read_text(encoding="utf-8"), f"Drift in {rel}")
 
         upstream_readme = (_PI_SUBAGENTS_DIST / "upstream" / "README.md").read_text(encoding="utf-8")
         self.assertIn("unchanged from [Pi v1.6.0]", upstream_readme)

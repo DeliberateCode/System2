@@ -11,6 +11,7 @@ from ._generated import GeneratedArtifactBackend
 from ._guidance import (
     overlay_commands,
     overlay_doctor_guidance,
+    render_deliberate_inquiry_body,
     render_orchestrator_guidance,
     render_role_guidance,
     role_contracts,
@@ -54,7 +55,7 @@ def _build_manifest(version: str) -> dict:
     return {
         "name": "system2",
         "version": version,
-        "description": "Deliberate, spec-driven engineering workflows for Codex.",
+        "description": "Deliberate, outcome-driven engineering workflows for Codex.",
         "publisher": {
             "name": "DeliberateCode",
             "url": "https://github.com/DeliberateCode/System2",
@@ -171,10 +172,65 @@ def _build_degradation_report(ir: System2Graph) -> dict:
         "FIDELITY": (
             _RUNTIME_BOUNDARY
             + " System2's role scopes, dangerous-command guidance, sensitive-path "
-            "guidance, formatting, type-checking, and budget reporting are advisory."
+            "guidance, formatting, type-checking, budget reporting, and deliberate-inquiry "
+            "interviewer restrictions are advisory (instructions-guided, not host-locked)."
         ),
         "capabilities": capabilities,
     }
+
+
+def _build_deliberate_inquiry_skill(ir: System2Graph) -> str:
+    lines = _frontmatter("deliberate-inquiry", ir.inquiry.skill_description)
+    lines.append(render_deliberate_inquiry_body(ir, {
+        "command": "$system2:deliberate-inquiry",
+        "launch": (
+            "start **one** separate Codex subagent thread via `spawn_agent` with "
+            "`fork_turns: \"none\"` (so it does not inherit parent conversation history) and keep using that "
+            "**exact same** interviewer across rounds. Pass the interviewer contract below alongside the actual "
+            "request, constraints, relevant evidence, and open questions."
+        ),
+        "boundary": (
+            "**Codex runtime boundary (instructions-guided, not host-locked):** Codex 0.179.0 plugins cannot bundle "
+            "custom agent TOMLs, and Codex does not host-enforce full tool removal on subagents—even under read-only "
+            "role configs, non-questioning tools (including web, image read, patch, MCP resource tools, and subagent "
+            "tools) can remain declared. Unlike Pi, Claude Code, and Antigravity, Codex interviewer restrictions are "
+            "**advisory / instructions-guided**, not host-enforced. Codex's own sandbox, approval policy, and tool "
+            "permissions remain authoritative.\n\n"
+            "- **Mandatory fallback when host-locked isolation is required:** If caller limits, confidentiality rules, "
+            "or risk boundaries require host-enforced zero-tool isolation (strict no-web, no-file-read, no-MCP, or "
+            "no-spawn guarantees), do **not** spawn an unrestricted Codex interviewer. Disclose this host limitation "
+            "plainly and, where permitted, provide a grounded countercase labeled **self-critique** instead.\n\n"
+            "**Interviewer contract (pass verbatim in the initial `spawn_agent` prompt):**\n\n"
+            f"> {ir.inquiry.interviewer_contract}"
+        ),
+        "start": "Call `spawn_agent` with `fork_turns: \"none\"`, passing the interviewer contract above plus",
+        "record": "Wait for its response with `wait_agent` and record the returned agent ID / path.",
+        "reply": "Re-engage that exact same interviewer across rounds with",
+        "same": "Continue on the same interviewer",
+        "resume": (
+            "Leave the interviewer thread open across owner turns and continue with `followup_task` (or "
+            "`send_input`) once the owner answers. If a session reload or unavailable thread ID breaks "
+            "continuity, disclose that honestly"
+        ),
+        "close": (
+            "- When stopping or cancelling an open interview, close the interviewer thread with `close_agent` if the "
+            "active Codex runtime exposes it; if no close verb is exposed (as observed on Codex 0.179.0's "
+            "`collaboration.*` surface), leave it idle and disclose honestly that it could not be explicitly closed.\n"
+        ),
+    }, {
+        r" It questions you privately, .*$": "",
+        "never forward unrelated parent history": "never fork parent history",
+        "After each interviewer response": "After each interviewer reply",
+        r"(?<=not a full recap)\. ": (
+            ":\n"
+            "   - On Codex's `collaboration.*` surface (verified on Codex 0.179.0), use `followup_task` + `wait_agent` "
+            "to wake an idle interviewer and run the next turn (do not rely on `send_message` alone to trigger a new turn).\n"
+            "   - On legacy multi-agent tool surfaces that expose `send_input` / `resume_agent`, use `send_input` + "
+            "`wait_agent` (and `resume_agent` if the thread was previously closed).\n"
+            "   - "
+        ),
+    }))
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def _planned_files(ir: System2Graph, workspace: bool, content=None) -> List[Tuple[str, str]]:
@@ -190,6 +246,11 @@ def _planned_files(ir: System2Graph, workspace: bool, content=None) -> List[Tupl
             (
                 "skills/system2-doctor/agents/openai.yaml",
                 _openai_yaml("System2 Doctor", "Read-only System2 workflow and overlay status check."),
+            ),
+            ("skills/deliberate-inquiry/SKILL.md", _build_deliberate_inquiry_skill(ir)),
+            (
+                "skills/deliberate-inquiry/agents/openai.yaml",
+                _openai_yaml("Deliberate Inquiry", ir.inquiry.skill_description),
             ),
         ])
         for name, display_name, description, profiles in (

@@ -1,6 +1,6 @@
 # Installation and Updating (Antigravity)
 
-System2 is available as a native Antigravity plugin. It extends Antigravity's base orchestrator through opt-in workflow, doctor, overlay, and profile skills, and registers all 13 specialist roles as native plugin subagents (`subagent: true`, `mainAgent: false`). Overlay and profile commands need Python 3.11 or newer on your `PATH`.
+System2 is available as a native Antigravity plugin. It extends Antigravity's base orchestrator through opt-in workflow, deliberate-inquiry, doctor, overlay, and profile skills, and registers all 13 pipeline specialist roles plus a dedicated host-restricted `deliberate-interviewer` as native plugin subagents (`subagent: true`, `mainAgent: false`). Overlay and profile commands need Python 3.11 or newer on your `PATH`.
 
 ## Install
 
@@ -37,6 +37,7 @@ Open your project and explicitly invoke `/system2 <your task>` (or ask Antigravi
 - Installing or running System2 never creates or modifies your repository's `CLAUDE.md` or `AGENTS.md`.
 - For an existing System2 project, invoke `/system2` and ask it to read the current `spec/` files and diff, then continue the next unfinished task.
 - Directly requesting a specialist subagent (for example `code-reviewer` in `spec-audit` mode, or `test-engineer`) completes only that bounded assignment without starting the full workflow.
+- Use `/deliberate-inquiry <request>` to test premises, assumptions, and alternatives with a dedicated `deliberate-interviewer` subagent across rounds (`invoke_subagent` -> idle re-engagement via `send_message` -> cleanup via `manage_subagents`).
 - Use `/system2-doctor` for a read-only summary of the current workflow state. `/system2-compose` and `/system2-profile` work with the bundled compiler and do not start an engineering workflow.
 - Completion (after Gate 5 approval or bounded completion), cancellation, or explicit user exit ends System2 workflow obligations while preserving `spec/` evidence; waiting at an approval gate (including Gate 5) is not completion. Ending a workflow does not erase instructions already present in chat history; start a fresh conversation for clean context separation.
 
@@ -57,7 +58,7 @@ After updating, check `/system2-doctor --default`. If inherited guidance changed
 
 ## Runtime boundary
 
-System2 extends Antigravity's base orchestrator via plugin skills (`skills/system2/SKILL.md`) and delegates each specialist step to a fresh native subagent (`agents/<role>.md`) via `invoke_subagent` and `send_message`. Read-only roles such as `code-reviewer` omit `edit_file` and `write_file` in their tool lists; doc/spec-only roles omit `run_command`. Inherited auxiliary assignments carry the verified contract as text to a compatible read-only subagent (`research`). The parent handles gates, user communication, and evidence collection. Separate subagents are not separate permission sandboxes: Antigravity's sandbox, approval policy, and tool permissions remain authoritative, and System2 does not install hooks or modify Antigravity configuration.
+System2 extends Antigravity's base orchestrator via plugin skills (`skills/system2/SKILL.md`, `skills/deliberate-inquiry/SKILL.md`) and delegates each specialist step to a fresh native subagent (`agents/<role>.md`) via `invoke_subagent` and `send_message`. For `/deliberate-inquiry`, `agents/deliberate-interviewer.md` sets `inheritMcp: false` and `tools: [send_message]` (verified on Antigravity `1.6.4` to expose only `send_message` and `manage_task`, with zero file-read, file-write, shell, web, spawn, or MCP tools). If a reload or server restart drops an active interviewer `conversationId`, the skill discloses that limitation rather than inventing continuity. Read-only pipeline roles such as `code-reviewer` omit `edit_file` and `write_file` in their tool lists; doc/spec-only roles omit `run_command`. Inherited auxiliary assignments carry the verified contract as text to a compatible read-only subagent (`research`). The parent handles gates, user communication, and evidence collection. Separate subagents are not separate permission sandboxes: Antigravity's sandbox, approval policy, and tool permissions remain authoritative, and System2 does not install hooks or modify Antigravity configuration.
 
 ## Update
 
