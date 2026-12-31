@@ -1493,4 +1493,85 @@ function evalBoundary(state, overrides = {}) {
   assert.equal(fallbackSettle.reason, "awaiting_user_decision");
 }
 
-console.log("pi_workflow_unit.mjs: all 25 behavioral scenarios + metadata + diagnostics checks passed.");
+// 26. Direct implementation assignment without spec/tasks.md: Gate 0 authorization -> execution ->
+// continuation -> verification -> Gate 5 -> completed using runtime bookkeeping directly.
+{
+  const directBranch = [
+    { id: "u1", type: "message", message: { role: "user", content: "/system2 build a small formatter plugin" } },
+    { id: "u2", type: "message", message: { role: "user", content: "Gate 0 approved: go ahead and implement it directly." } },
+  ];
+  const activated = createActivatedState("Build small formatter plugin", NOW, "obj-direct");
+  assert.equal(activated.status, "awaiting_approval");
+
+  // Record Gate 0 direct implementation authorization with a single outcome entry (no spec/tasks.md).
+  const executingRes = applyWorkflowPatch(
+    activated,
+    {
+      status: "executing",
+      authorization: {
+        source: "user_message",
+        reference: "u2",
+        summary: "Gate 0 approved direct implementation of small formatter plugin.",
+        authorizedTasks: ["impl-formatter-plugin"],
+      },
+      tasks: [
+        { id: "impl-formatter-plugin", title: "Implement and verify formatter plugin", status: "in_progress", authorized: true },
+      ],
+    },
+    directBranch,
+    NOW,
+  );
+  assert.equal(executingRes.ok, true, executingRes.ok ? "" : executingRes.error);
+
+  // Premature settle while direct outcome is still in_progress continues cleanly.
+  const midRun = evalBoundary(executingRes.state);
+  assert.equal(midRun.decision, "continue");
+  assert.equal(midRun.reason, "authorized_runnable_tasks_remaining");
+  assert.deepEqual(midRun.diagnostic.runnableTaskIds, ["impl-formatter-plugin"]);
+
+  // Implementation done but verification still pending -> continues for verification & final review.
+  const unverifiedRes = applyWorkflowPatch(
+    executingRes.state,
+    {
+      tasks: [
+        { id: "impl-formatter-plugin", status: "done", verificationStatus: "pending" },
+      ],
+    },
+    directBranch,
+    NOW,
+  );
+  assert.equal(unverifiedRes.ok, true);
+  const needsVerify = evalBoundary(unverifiedRes.state);
+  assert.equal(needsVerify.decision, "continue");
+  assert.equal(needsVerify.reason, "authorized_verification_pending");
+
+  // Verification & final review pass -> transitions cleanly to ready_for_gate5.
+  const verifiedRes = applyWorkflowPatch(
+    unverifiedRes.state,
+    {
+      tasks: [
+        { id: "impl-formatter-plugin", status: "done", verificationStatus: "passed", evidence: ["pytest passed", "final code-reviewer passed"] },
+      ],
+    },
+    directBranch,
+    NOW,
+  );
+  assert.equal(verifiedRes.ok, true);
+  const readyGate5 = evalBoundary(verifiedRes.state);
+  assert.equal(readyGate5.decision, "settle");
+  assert.equal(readyGate5.reason, "authorized_scope_complete");
+  assert.equal(readyGate5.nextState.status, "ready_for_gate5");
+
+  // After Gate 5 approval, workflow completes cleanly.
+  const completedRes = applyWorkflowPatch(
+    readyGate5.nextState,
+    { status: "completed" },
+    directBranch,
+    NOW,
+  );
+  assert.equal(completedRes.ok, true);
+  assert.equal(completedRes.state.status, "completed");
+  assert.equal(completedRes.state.active, false);
+}
+
+console.log("pi_workflow_unit.mjs: all 26 behavioral scenarios + metadata + diagnostics checks passed.");

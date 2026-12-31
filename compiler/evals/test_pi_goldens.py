@@ -66,25 +66,23 @@ class PiProjectionTest(unittest.TestCase):
         self.assertIn("`system2_compiler_path`", text)
         self.assertNotIn("system2_delegate", text)
 
-    def test_orchestrator_preserves_proportional_flow_and_authority(self):
+    def test_orchestrator_preserves_direct_path_and_authority(self):
         text = Path(self.root, ".pi", "prompts", "system2.md").read_text()
+        self.assertIn("Default implementation path", text)
+        self.assertIn("Conditional planning", text)
+        self.assertIn("Early working behavior", text)
         self.assertIn(
-            "first determine the requested deliverable and intended use, then select the "
-            "least-expensive adequate workflow depth",
+            "never infer implementation authorization from analysis or planning requests",
             text,
         )
         self.assertIn(
-            "Analysis, recommendations, plans, and specifications may complete once "
-            "accurate, feasible, useful at their intended detail",
+            "Optional: when `spec/context.md` is requested or warranted",
             text,
         )
         self.assertIn(
-            "When `spec/context.md` is due in the full planning flow or affected-scope "
-            "escalation",
+            "without requiring `spec/context.md`, `spec/requirements.md`, `spec/design.md`, "
+            "`spec/tasks.md`, or preimplementation `spec-audit`",
             text,
-        )
-        self.assertIn(
-            "for a compact bounded plan, the lead may author it directly", text
         )
         self.assertIn(
             "Treat a conditional specialist that is not triggered as a completed internal "
@@ -94,9 +92,6 @@ class PiProjectionTest(unittest.TestCase):
         self.assertLess(
             text.index("### Final Review Boundary"),
             text.index("### Gate 5 Summary Aggregation"),
-        )
-        self.assertIn(
-            "only after Gate 4 approval or an explicit user implementation override", text
         )
         self.assertIn("Do not proceed to merge or deploy without approval", text)
         self.assertIn("System2 adds no custom enforcement or permission layer", text)

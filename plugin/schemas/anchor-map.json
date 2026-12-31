@@ -40,7 +40,7 @@
           "purpose": "Domain-specific design policies"
         },
         "required_output_sections": {
-          "after_section": "spec/design.md must include these sections (headings exactly):",
+          "after_section": "spec/design.md sections (include only relevant sections; omit irrelevant sections unless an actual consumer requires them):",
           "purpose": "Additional required sections in design doc"
         }
       }
@@ -48,7 +48,7 @@
     "spec-coordinator": {
       "anchors": {
         "required_context_sections": {
-          "after_section": "spec/context.md must include these sections (headings exactly):",
+          "after_section": "spec/context.md sections (include only relevant sections; omit irrelevant sections unless an actual consumer requires them):",
           "purpose": "Additional required sections in context doc"
         },
         "style_requirements": {
@@ -64,7 +64,7 @@
           "purpose": "Additional requirements-drafting constraints"
         },
         "required_req_sections": {
-          "after_section": "spec/requirements.md must include these sections (headings exactly):",
+          "after_section": "spec/requirements.md sections (include only relevant sections; omit irrelevant sections unless an actual consumer requires them):",
           "purpose": "Additional required sections in requirements doc"
         }
       }
@@ -76,7 +76,7 @@
           "purpose": "Additional planning constraints"
         },
         "task_fields": {
-          "after_section": "spec/tasks.md must include these sections (headings exactly):",
+          "after_section": "spec/tasks.md sections (include only relevant sections; omit irrelevant sections unless an actual consumer requires them):",
           "purpose": "Additional per-task fields"
         }
       }
@@ -96,7 +96,7 @@
     "security-sentinel": {
       "anchors": {
         "threat_model_scope": {
-          "after_section": "spec/security.md must include these sections (headings exactly):",
+          "after_section": "spec/security.md sections (include only relevant sections; omit irrelevant sections unless an actual consumer requires them):",
           "purpose": "Additional threat model dimensions"
         }
       }

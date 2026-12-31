@@ -104,13 +104,13 @@ _REFERENCE_GROUPS = (
     (
         "quality-and-spec-audit.md",
         "Shared quality policy & specification audit",
-        "Read before running Gate 4 `spec-audit` or repository quality checks.",
+        "Read before running repository quality checks or an optional `spec-audit`.",
         ("## Shared Quality Policy", "## Specification Audit"),
     ),
     (
         "post-execution.md",
         "Task scope, post-execution workflow, and regression loop",
-        "Read before dispatching `executor` after Gate 4 or running post-execution verification.",
+        "Read before dispatching `executor` or running post-execution verification.",
         (
             "## Task scope and change budget",
             "## Post-Execution Workflow",

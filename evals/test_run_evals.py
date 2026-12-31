@@ -121,21 +121,26 @@ def test_claude_agents_preserve_requirements_to_verification_traceability():
     expected_excerpts = {
         "requirements-engineer.md": (
             "Each requirement gets an ID: REQ-001, REQ-002, ...",
-            "Traceability Matrix (Requirement -> Design Section -> Task IDs)",
+            "Traceability Matrix (Requirement -> Design Section -> Task IDs, when those artifacts exist)",
         ),
         "design-architect.md": (
-            "Verification Strategy (mapping to requirements and proportionate verification",
+            "Verification Strategy (mapping to acceptance criteria or requirements and proportionate verification",
         ),
         "task-planner.md": (
             "Task ID: TASK-001, TASK-002, ...",
-            "Traceability (REQ IDs -> TASK IDs)",
+            "Traceability (REQ IDs -> TASK IDs, when `spec/requirements.md` exists)",
         ),
         "executor.md": (
-            "the packet's requirement IDs serve as valid citation authority",
+            "Preserve the authorized outcome, explicit user decisions, binding contracts, and permission boundaries.",
+            "without requesting a corrective requirements packet",
         ),
-        "test-engineer.md": ("approved behavior change (cite the REQ ID, approved design section, or active corrective requirement packet ID)",),
+        "test-engineer.md": (
+            "approved behavior change (cite the authorized outcome, explicit user decision, or spec reference when present)",
+        ),
         "eval-engineer.md": ("Traceability (relevant REQ IDs or failure modes -> eval cases",),
-        "code-reviewer.md": ("Spec alignment: satisfaction of REQ IDs and gaps",),
+        "code-reviewer.md": (
+            "Outcome and constraint alignment: satisfaction of the original requested outcome, explicit user decisions, and binding constraints",
+        ),
     }
 
     agents_dir = run_evals.REPO_ROOT / "plugin" / "agents"

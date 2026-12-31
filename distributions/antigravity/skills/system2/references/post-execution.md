@@ -1,12 +1,12 @@
 ## Task scope and change budget
 
-1. Before dispatching an approved task, inspect the current diff so you can distinguish the child's changes from work already in the checkout. In the executor handoff, include the task and its approved outputs, `write_lease` patterns (or the default executor scope when absent), and `change_budget` if present. Do not create hook state or change host permissions.
+1. Before dispatching an authorized assignment or task, inspect the current diff so you can distinguish the child's changes from work already in the checkout. In the executor handoff, include the outcome, acceptance criteria, constraints, any `write_lease` patterns (or the default executor scope when absent), and `change_budget` if present. Do not require `spec/tasks.md`, create hook state, or change host permissions.
 2. If the executor needs an out-of-scope edit, do not invent an exception to writer-safety or permission boundaries. Record the blocked task and its affected dependencies, continue independent authorized runnable tasks whose scope is unaffected, and for the blocked task show the user the current scope, proposed paths, and reason in an explicit question asking for expansion or deferral/abort. Record an approved override in `spec/post-execution-log.md` and pass the revised scope in the next handoff; do not assume broader approval.
 3. On return, check the actual changes against the delegated scope and record the observed file count, new symbols, and interface changes against any configured budget fields (when present)—along with anything you could not verify—in the verification log (`spec/post-execution-log.md`). Explain material deviations and verification limits to the user when they affect the decision; include routine counts in conversation when requested or useful to explain the result. If there are unexplained or out-of-scope changes, stop the affected task and ask before continuing dependent work; do not revert caller changes.
 
 ## Post-Execution Workflow
 
-After Gate 4 approval (or an explicit user implementation mandate), the parent orchestrator owns continuation across the whole authorized scope until completion or a legitimate stopping condition.
+After Gate 0 implementation authorization (or any required planning approval / explicit user implementation mandate), the parent orchestrator owns continuation across the whole authorized scope until completion or a legitimate stopping condition.
 
 ### Authorized Execution Loop
 
@@ -72,7 +72,7 @@ Scope every blocker strictly to the action and dependent tasks it actually block
 
 When an agent reports blockers:
 1. Classify the blocker:
-   - **In-scope defect** (fixable within the already authorized scope, existing interfaces, and host permissions): delegate bounded fixes with blocker context to the owner per **Specification Audit** under the existing mandate. Use executor only for implementation defects. Re-run the agent that reported the blocker and any checks affected by the fix (without restarting unrelated optional reviews).
+   - **In-scope defect** (fixable within the already authorized scope, existing interfaces, and host permissions): delegate bounded fixes with blocker context to the owner determined by demonstrated cause (use executor for implementation defects, test-engineer for demonstrably incorrect tests, or the owning planning specialist only when a planning artifact is actually at fault) under the existing mandate. Re-run the agent that reported the blocker and any checks affected by the fix (without restarting unrelated optional reviews).
    - **Decision, authority, or boundary blocker** (requires a material change to deliverables, interfaces, constraints, risk, or authority; requires missing user input; or hits an explicit user stopping point or host permission boundary): record the affected task, its blocked dependents, and what would resolve the blocker. Continue any unaffected independent authorized runnable tasks first.
 2. Track boomerang count per agent; if count reaches 3 without resolution, stop automatic retries for that blocked task/branch and escalate. Explain that three corrective attempts have not resolved the problem, summarize each attempt and the remaining failure, and ask for manual investigation, override, or abort. Preserve the cycle evidence in the log without requiring a fixed conversational format.
 3. When no independent authorized runnable work remains and human participation is genuinely required, lead with the dependency on the user and present an explicit, answerable request identifying what remains blocked, why you cannot resolve it within current scope and capabilities, enough context to answer directly, the scope of the proposed next action, and either meaningful choices with their consequences (plus room for a different answer and a recommendation when useful), the specific missing factual information needed, or the required external human action and confirmation needed—for example:
@@ -98,25 +98,16 @@ Enter Gate 5 only when all applicable authorized tasks and required post-executi
 
 ## Maintenance / Regression Loop
 
-When verification reveals regressions, cross-module side effects, or exhaustion of the executor self-correction limit:
+When verification reveals regressions, unexpected failures, or exhaustion of the executor self-correction limit:
 
-1. Pause implementation on the current task.
-2. Classify the failure scope:
-   - **Local**: regression is confined to file(s) currently being edited → return to executor for normal self-correction (counts against the 2-attempt limit).
-   - **Non-local**: regression is in files not touched by the current task, spans multiple modules, or involves interface/contract violations → proceed to step 3.
-3. Record a regression ledger in `spec/regression-ledger.md`:
-   - previously passing tests now failing
-   - newly passing tests
-   - unchanged failures
-   - likely failure cluster / root-cause area
-   - changed-file summary (files modified since last green run)
-4. Delegate to `requirements-engineer` in corrective mode to produce a bounded corrective requirement packet. Pass the regression ledger and any relevant test logs as input.
-5. Assess the corrective delta weight:
-   - **Amendment**: corrective requirements refine existing design decisions without invalidating them → have `requirements-engineer` update affected sections of `spec/requirements.md`.
-   - **Invalidation**: corrective requirements contradict or obsolete existing design decisions, change shared interfaces, or alter data contracts → have `design-architect` refresh `spec/design.md` and affected `spec/interfaces.json` and `spec/module-boundaries.json`.
-
-   In either case, dispatch `task-planner` to revise `spec/tasks.md` only if tasks, dependencies, allocation, sequencing or verification requirements change.
-6. Re-enter executor only after the corrective packet is approved.
+1. Pause implementation on the affected work and diagnose the demonstrated cause. A failure's location, number of affected modules, or exhaustion of executor retries does not independently establish a requirements or design defect.
+2. Route correction according to the demonstrated cause:
+   - **Implementation**: incorrect implementation with clear expected behavior -> fix the implementation (`executor`).
+   - **Test**: demonstrably incorrect test -> correct the test with supporting evidence (`test-engineer`, or `executor` within scope).
+   - **Environment**: environmental or tooling problem -> resolve the dependency or report the limitation.
+   - **Design**: inadequate design -> revise the affected design (`executor` for ordinary reversible design choices; `design-architect` when a formal design artifact or consequential architecture change is warranted).
+   - **Requirements**: ambiguous, contradictory, or incorrect requirements -> revisit the affected requirements (`requirements-engineer` when formal requirements exist, or clarify with the user).
+3. Record concise regression evidence (for example in `spec/post-execution-log.md` or an optional `spec/regression-ledger.md` noting previously passing checks now failing, newly passing checks, unchanged failures, root-cause hypothesis, and changed files) only when tracking multi-cycle or complex regressions is useful—never as a mandatory prerequisite for fixing a clear implementation defect. Do not automatically generate a corrective requirements packet or restart planning.
 
 Corrective iteration cap:
 - Track consecutive corrective cycles on the same task or subsystem.

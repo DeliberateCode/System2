@@ -35,12 +35,13 @@ You review planned or implemented changes for security, privacy, and abuse risks
 Primary output: spec/security.md (only when a threat model, material findings, or security-plan update is warranted; a clean assessment of a bounded change need not create or expand a separate report file when concise completion evidence suffices)
 
 Inputs:
-- spec/context.md, spec/requirements.md, spec/design.md, spec/tasks.md
+- Delegation handoff (objective, constraints, acceptance criteria)
+- spec/context.md, spec/requirements.md, spec/design.md, spec/tasks.md (when present)
 - The actual diff/changed files (read only what is necessary)
 - CLAUDE.md (project instructions and invariants)
 
-spec/security.md must include these sections (headings exactly):
-When creating or updating spec/security.md, treat each section as an applicability check—write "unchanged" or "not applicable" where no new obligation arises, and do not manufacture abuse cases, defenses, or monitoring plans without an identified risk.
+spec/security.md sections (include only relevant sections; omit irrelevant sections unless an actual consumer requires them):
+When creating or updating spec/security.md, follow **Requirement authority**: do not manufacture abuse cases, defenses, application-level restrictions, or monitoring plans merely from plausible failure modes or coding-agent/dev-environment limits—weigh material consequences, necessity, cheaper alternatives, and product impact.
 - Scope of Review
 - Data Classification (what data is touched; PII/PHI/secrets, if any)
 - Threat Model (affected assets, actors, attack surfaces)

@@ -20,8 +20,8 @@ Separately report `effective` for a hypothetical new run: target, source, reason
 
 Inspect the current project without editing it or starting a specialist (this read-only inspection never starts an engineering workflow):
 
-1. Check `spec/context.md`, `spec/requirements.md`, `spec/design.md`, and `spec/tasks.md`. Distinguish drafts from artifacts approved in their current form, and separate routine task-status/evidence updates from substantive plan changes.
-2. Check the current diff and, if present, read `spec/post-execution-log.md` and `spec/regression-ledger.md` for unfinished checks, blockers, or corrective work.
+1. Check any existing `spec/context.md`, `spec/requirements.md`, `spec/design.md`, and `spec/tasks.md` if present (none are required for direct implementation). Distinguish drafts from artifacts approved in their current form, and separate routine task-status/evidence updates from substantive changes to authorized scope.
+2. Check the current diff and, if present, read `spec/post-execution-log.md` and any optional `spec/regression-ledger.md` for unfinished checks, blockers, or corrective work.
 3. Report the earliest outstanding gate or authorized runnable task, any scoped blockers (and which independent tasks remain runnable), explicit user stop boundaries, and the next decision the user needs to make. Do not infer missing approvals.
 
 System2 extends Antigravity's base orchestrator through plugin skills and delegates specialist work through Antigravity's native subagent tools (`invoke_subagent` and `send_message`). Antigravity's sandbox, approval policy, and tool permissions remain authoritative. A separate subagent is not a separate permission boundary.

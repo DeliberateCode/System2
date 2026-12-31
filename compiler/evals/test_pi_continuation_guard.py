@@ -49,7 +49,7 @@ class PiContinuationGuardTest(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertIn("all 25 behavioral scenarios", result.stdout)
+        self.assertIn("all 26 behavioral scenarios", result.stdout)
 
     def test_pi_subagent_distribution_contains_runtime_modules_and_preserves_upstream_pin(self):
         for rel in ("index.ts", "workflow.ts", "diagnostics.ts", "upstream/index.ts", "upstream/agents.ts"):
@@ -70,7 +70,8 @@ class PiContinuationGuardTest(unittest.TestCase):
         self.assertIn("scheduling safeguard rather than a permission boundary", orchestrator)
         self.assertIn("Authorized Execution Loop", orchestrator)
         self.assertIn("## Specification Audit", orchestrator)
-        self.assertIn("preimplementation `spec-audit` result is planning evidence only", orchestrator)
+        self.assertIn("optional preimplementation `spec-audit` is run, its result is planning evidence only", orchestrator)
+        self.assertIn("without requiring `spec/tasks.md`", orchestrator)
         self.assertNotIn("Wait for user approval or override", orchestrator)
 
         codex_orchestrator = (

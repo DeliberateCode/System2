@@ -454,13 +454,13 @@ def _derive_maintenance_loop(base_text: str) -> MaintenanceLoop:
     if cap_m:
         corrective_cap = int(cap_m.group(1))
     regression_ledger_fields = [
-        "previously passing tests now failing",
-        "newly passing tests",
+        "previously passing checks now failing",
+        "newly passing checks",
         "unchanged failures",
-        "likely failure cluster / root-cause area",
-        "changed-file summary (files modified since last green run)",
+        "root-cause hypothesis",
+        "changed files",
     ]
-    classification = ["Local", "Non-local"]
+    classification = ["Implementation", "Test", "Environment", "Design", "Requirements"]
     return MaintenanceLoop(
         regression_ledger_fields=regression_ledger_fields,
         corrective_cycle_cap=corrective_cap,

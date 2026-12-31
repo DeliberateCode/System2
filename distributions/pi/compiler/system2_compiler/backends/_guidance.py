@@ -156,25 +156,19 @@ def render_orchestrator_guidance(
 
     lines.extend([
         "", "## Gate graph (advance 0 -> 5)", "",
-        "Apply only the gates due for the requested deliverable; analysis or planning "
-        "does not authorize or require later implementation gates. For work that advances "
-        "through gates, start at the earliest gate that lacks approval for the current "
-        "scope or artifact. A draft, child completion, or successful "
-        "tool call is not approval. When resuming, use the current files and the "
-        "user's recorded approvals. Distinguish substantive plan changes (changes "
-        "to deliverables, interfaces, constraints, risk, or authority) from routine "
-        "task-status updates, completion markers, evidence-log additions, and test "
-        "results: routine progress and evidence updates do not invalidate approval "
-        "of unchanged scope, while material changes or unclear approval require a "
-        "new decision for the affected work (continue unaffected authorized work "
-        "where possible). Record the user's decision, its provenance (actual user "
-        "message or recorded decision), and the approved scope, explicit exclusions, "
-        "or stop boundaries with the project evidence so a new session can resume. "
-        "Keep user authorization, the lead's work plan/batching, and bounded child "
-        "assignments distinct; scheduling a subset never narrows user authorization. "
-        "A user override applies only to the gate or scope they explicitly named, "
-        "and a user request for status preserves the active objective unless the "
-        "user also requests a pause or changes the objective.", "",
+        "Apply only applicable gates: Gate 0 (scope) and Gate 5 (ship) by default, and "
+        "intermediate Gates 1–4 only when required by the user or a binding obligation. "
+        "Performing optional planning never activates an "
+        "intermediate gate or authorizes implementation. A draft, child completion, or "
+        "successful tool call is not approval. When resuming, use current files and "
+        "recorded approvals; routine status and evidence updates never invalidate "
+        "approval of unchanged scope, while material changes to explicit decisions, "
+        "authorized outcomes, or binding constraints require a new decision for affected "
+        "work (continue unaffected authorized work where possible). Record the decision, "
+        "provenance (actual user message or recorded decision), approved scope, "
+        "exclusions, and stop boundaries with project evidence. Keep user authorization, "
+        "work batching, and child assignments distinct; a user override applies only to "
+        "the gate or scope named, and a status request preserves the active objective.", "",
     ])
     responsibilities = {}
     for line in _template_section(ir, "Delegation map (preferred order)").splitlines():
@@ -194,36 +188,26 @@ def render_orchestrator_guidance(
         if artifact_match:
             artifact = artifact_match.group(1)
             role = spec_roles.get(artifact)
-            if role and gate.number < 4:
+            if role:
                 lines.append(
-                    f"  - When `{artifact}` is due in the full planning flow or affected-scope "
-                    f"escalation, delegate drafting or revision to {skill_ref(role)}; the parent "
-                    "reviews it before requesting approval."
-                )
-            elif role:
-                lines.append(
-                    f"  - For a full task plan, delegate drafting or revision of `{artifact}` to "
-                    f"{skill_ref(role)}; for a compact bounded plan, the lead may author it "
-                    "directly. The parent reviews either form before requesting approval."
+                    f"  - Optional: when `{artifact}` is requested or warranted, delegate "
+                    f"drafting or revision to {skill_ref(role)}; pause for approval only when "
+                    "required by the user or a binding obligation."
                 )
         lines.extend(_consultations(gate, content))
     if ir.gate_graph.approval_rule:
         lines.extend(["", f"- Approval rule: {ir.gate_graph.approval_rule}"])
     lines.extend([
-        "", "At Gate 0, determine the requested deliverable and intended use before "
-        "selecting the least-expensive adequate workflow depth. Apply only stages and "
-        "artifacts due for that outcome. Analysis, recommendations, plans, and specifications "
-        "may complete once accurate, feasible, useful at their intended detail, and supported "
-        "by applicable evidence and review; record responsibly deferred implementation "
-        "obligations without inferring authority to implement. In bounded work, reuse current "
-        "context and specifications and omit artifacts not due. When implementation is "
-        "explicitly authorized, a compact plan may be recorded directly in `spec/tasks.md`, while the "
-        "full flow retains its complete specification chain and independent preimplementation "
-        "audit before Gate 4. Dispatch "
-        f"{skill_ref('executor')} only after Gate 4 approval or an explicit user "
-        "implementation override for that scope. Gate 5 applies after authorized implementation "
-        "and uses recorded verification evidence plus the mandatory complete-candidate final "
-        "review, not just the executor's summary.",
+        "", "At Gate 0, confirm the requested deliverable, constraints, definition of done, "
+        "and whether direct implementation or specific optional planning is warranted; "
+        "never infer implementation authorization from analysis or planning requests. "
+        "Once implementation is authorized at Gate 0 (or after any required planning "
+        "approval), dispatch "
+        f"{skill_ref('executor')} directly with complete handoff scope, constraints, and "
+        "acceptance criteria—without requiring `spec/context.md`, `spec/requirements.md`, "
+        "`spec/design.md`, `spec/tasks.md`, or preimplementation `spec-audit` unless "
+        "requested or warranted. Gate 5 applies after authorized implementation using "
+        "recorded verification evidence plus the mandatory complete-candidate final review.",
     ])
 
     lines.extend([
@@ -248,11 +232,12 @@ def render_orchestrator_guidance(
         "from the specialist or available repository artifacts before asking the "
         "user; do not mark the task complete or advance the gate.",
         "", "## Task scope and change budget", "",
-        "1. Before dispatching an approved task, inspect the current diff so you can "
-        "distinguish the child's changes from work already in the checkout. In the "
-        "executor handoff, include the task and its approved outputs, `write_lease` "
-        "patterns (or the default executor scope when absent), and `change_budget` "
-        "if present. Do not create hook state or change host permissions.",
+        "1. Before dispatching an authorized assignment or task, inspect the current diff "
+        "so you can distinguish the child's changes from work already in the checkout. In "
+        "the executor handoff, include the outcome, acceptance criteria, constraints, any "
+        "`write_lease` patterns (or the default executor scope when absent), and "
+        "`change_budget` if present. Do not require `spec/tasks.md`, create hook state, "
+        "or change host permissions.",
         "2. If the executor needs an out-of-scope edit, do not invent an exception "
         "to writer-safety or permission boundaries. Record the blocked task and its "
         "affected dependencies, continue independent authorized runnable tasks whose "
@@ -530,11 +515,12 @@ def workflow_status() -> List[str]:
     return [
         "Inspect the current project without editing it or starting a specialist "
         "(this read-only inspection never starts an engineering workflow):", "",
-        "1. Check `spec/context.md`, `spec/requirements.md`, `spec/design.md`, and "
-        "`spec/tasks.md`. Distinguish drafts from artifacts approved in their current form, "
-        "and separate routine task-status/evidence updates from substantive plan changes.",
+        "1. Check any existing `spec/context.md`, `spec/requirements.md`, `spec/design.md`, and "
+        "`spec/tasks.md` if present (none are required for direct implementation). Distinguish "
+        "drafts from artifacts approved in their current form, and separate routine "
+        "task-status/evidence updates from substantive changes to authorized scope.",
         "2. Check the current diff and, if present, read `spec/post-execution-log.md` "
-        "and `spec/regression-ledger.md` for unfinished checks, blockers, or corrective work.",
+        "and any optional `spec/regression-ledger.md` for unfinished checks, blockers, or corrective work.",
         "3. Report the earliest outstanding gate or authorized runnable task, any "
         "scoped blockers (and which independent tasks remain runnable), explicit user "
         "stop boundaries, and the next decision the user needs to make. Do not infer "
