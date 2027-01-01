@@ -242,6 +242,8 @@ def _build_deliberate_inquiry_skill(ir: System2Graph) -> str:
             "read files, edit files, run commands, access MCP, research, implement, delegate, or contact the owner.\n\n"
             "- Each exchange uses tokens on the current in-scope model; replies require the same provider and model. "
             "Use authorized capacity only, with no new spend. Shorten `timeoutSeconds` to fit remaining time.\n"
+            "- In Pi RPC sessions, a single `--append-system-prompt` applies only to the parent. Honor its "
+            "constraints; do not dispatch if the interviewer must inherit them.\n"
             "- Direct registry calls bypass parent provider hooks (`before_provider_request`, `after_provider_response`). "
             "The tool does not retry, though the provider may reconnect or switch to SSE. Do not dispatch if those "
             "hooks are required or limits preclude that behavior.\n"
