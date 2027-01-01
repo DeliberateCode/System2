@@ -261,6 +261,8 @@ class Activation(TestCase):
                          f'{command} -- --monitor pi task', f'{command} test --monitor pi',
                          f'{command} "--monitor" pi literal']:
                 self.assertIsNone(options(worker, text))
+            defaults = options(worker, command + ' --monitor pi task')
+            self.assertEqual((defaults['interval'], defaults['timeout']), (900, 45))
             prompt = command + ' --no-default --monitor pi --monitor-model test/id --interval 8 --monitor-timeout 3'
             self.assertEqual(options(worker, prompt + ' -- foo\n --interval 4'), {
                 'host': 'pi', 'model': 'test/id', 'interval': 8, 'timeout': 3, 'assignment': 'foo\n --interval 4'})

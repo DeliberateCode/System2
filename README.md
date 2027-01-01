@@ -62,7 +62,7 @@ Deliberate inquiry is not an extra gate, requires no minimum rounds, consensus, 
 
 ### Optional monitoring
 
-Use `/system2 --monitor claude --interval 120 Review the parser` in Pi or Antigravity, or the same options after `/system2:run` in Claude Code or `$system2:system2` in Codex. A separate CLI periodically reviews new tool evidence and offers advice to the working agent. No overlay, launcher or new approval gate. Omit `--monitor` to run normally.
+Use `/system2 --monitor claude Review the parser` in Pi or Antigravity, or the same options after `/system2:run` in Claude Code or `$system2:system2` in Codex. By default, a separate CLI reviews new tool evidence every 15 minutes and offers advice to the working agent. No overlay, launcher or new approval gate. Omit `--monitor` to run normally.
 
 [Monitoring setup and limits](docs/monitoring.md) explains hook trust, delivery timing and **what gets sent to the selected provider**.
 

@@ -27,7 +27,7 @@ def options(host, prompt):
     monitor = next(words, None)
     if not monitor or monitor[0] not in COMMAND:
         raise ValueError('Expected --monitor claude|pi|codex|agy.')
-    config = {'host': monitor[0], 'model': None, 'interval': 60, 'timeout': 45}
+    config = {'host': monitor[0], 'model': None, 'interval': 900, 'timeout': 45}
     seen = {'--monitor'}
     for token in words:
         name = token[0]

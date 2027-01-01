@@ -3,10 +3,10 @@
 Start a monitored assignment from the **worker's normal UI**. For example, in Pi:
 
 ```text
-/system2 --monitor claude --interval 120 Check why the parser drops the last record. No edits.
+/system2 --monitor claude Check why the parser drops the last record. No edits.
 ```
 
-Pi does the work. Every two minutes, if there is new tool evidence, Core asks a fresh Claude Code process whether the approach still serves the assignment. An active specialist can receive advice directly. Omit `--monitor` to run normally: no review process or extra model calls. No overlay, separate launcher or change to approval gates is involved.
+Pi does the work. Every 15 minutes, if there is new tool evidence, Core asks a fresh Claude Code process whether the approach still serves the assignment. An active specialist can receive advice directly. Omit `--monitor` to run normally: no review process or extra model calls. No overlay, separate launcher or change to approval gates is involved.
 
 ## Before enabling
 
@@ -23,7 +23,7 @@ The three plugin hosts run small synchronous hook handlers to detect activation 
 
 ## Options and lifecycle
 
-- Use one of `claude`, `pi`, `codex`, `agy` after `--monitor`. Optionally add `--monitor-model ID` (exact `provider/id` for Pi), `--interval SECONDS` (default 60) and `--monitor-timeout SECONDS` (default 45). Times must be positive and finite. Omit the model for the CLI default outside the project. No fallback to another harness.
+- Use one of `claude`, `pi`, `codex`, `agy` after `--monitor`. Optionally add `--monitor-model ID` (exact `provider/id` for Pi), `--interval SECONDS` (default 900, or 15 minutes) and `--monitor-timeout SECONDS` (default 45). Times must be positive and finite. Omit the model for the CLI default outside the project. No fallback to another harness.
 - Put `--no-default` first if needed. It controls overlay inheritance, not monitoring. Use `--` to end options: `/system2 -- --monitor pi` is a literal task. Flags later in task text don't activate monitoring. Plain chat and starting a specialist are not activation commands.
 - Check for the `System2 monitoring active` notice. Missing hook trust, disabled extensions or an incompatible CLI can prevent monitoring. Don't assume it is active just because a prompt mentions it. Reviews are inspection-only and advisory; errors and timeouts do not stop authorized work. A notice can arrive at the next hook. No intervention, no remaining delivery boundary and failure are not approvals.
 - One review per worker at a time. The interval is the delay between checks, not an interrupt deadline. Core uses up to eight recent observations and three prior recommendations. It skips new checks during observed input/approval waits (Antigravity conservatively pauses throughout tools). Delivery may miss a short task. Pending advice expires after the configured timeout. Workers must check whether suggestions still apply.
