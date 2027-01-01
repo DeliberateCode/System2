@@ -20,7 +20,7 @@ async function discover() {
       if (timeout <= 0) return;
       const prefix = name === "py.exe" ? ["-3"] : [];
       const executable = await new Promise(done => {
-        execFile(file, [...prefix, "-ISB", "-c", probe], { timeout, windowsHide: true }, (err, out) => {
+        execFile(file, [...prefix, "-ISB", "-c", probe], { timeout, killSignal: "SIGKILL", windowsHide: true }, (err, out) => {
           if (!err) {
             try {
               const path = JSON.parse(out);
@@ -43,7 +43,7 @@ async function request(host, input, parent = process.ppid) {
   if (!python) return { notice: "System2 monitor unavailable: Python 3.11+ not found on PATH." };
   return new Promise(done => {
     const child = execFile(python, ["-ISB", join(__dirname, "hook.py"), host, String(parent)],
-      { timeout: 3000, windowsHide: true }, (err, out) => {
+      { timeout: 3000, killSignal: "SIGKILL", windowsHide: true }, (err, out) => {
         if (err) {
           python = undefined;
           return done({ notice: err.killed ? "System2 monitor hook timed out." : "System2 monitor hook startup failed." });

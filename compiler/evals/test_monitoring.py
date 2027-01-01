@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import time
@@ -475,6 +476,27 @@ class Runtime(IsolatedAsyncioTestCase):
 
 
 class Activation(TestCase):
+    @skipUnless(os.name == 'posix', 'POSIX signal handling')
+    def test_launcher_kills_stalled_probe_and_uses_next_python(self):
+        launcher = ROOT / 'compiler/system2_compiler/monitoring/launcher.cjs'
+        with tempfile.TemporaryDirectory() as tmp:
+            first, second = Path(tmp, 'first'), Path(tmp, 'second')
+            first.mkdir()
+            second.mkdir()
+            shim = first / 'python3'
+            # Outlast the discovery budget, but self-terminate even on regression.
+            shim.write_text("#!/bin/sh\ntrap '' TERM\necho $$ > probe.pid\nexec /bin/sleep 4\n")
+            shim.chmod(0o700)
+            (second / 'python3').symlink_to(sys.executable)
+            event = dict(session_id=uuid.uuid4().hex, hook_event_name='UserPromptSubmit',
+                         prompt='/system2:run --monitor invalid task')
+            result = subprocess.run([shutil.which('node'), launcher, 'claude'], cwd=tmp,
+                                    env=dict(os.environ, PATH=f'{first}{os.pathsep}{second}'),
+                                    input=json.dumps(event), text=True, capture_output=True, check=True, timeout=8)
+            self.assertIn('Expected --monitor', json.loads(result.stdout)['systemMessage'])
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(Path(tmp, 'probe.pid').read_text()), 0)
+
     def test_unmonitored_hooks_stay_quiet_if_private_directory_is_unusable(self):
         event = dict(session_id='lead', hook_event_name='UserPromptSubmit')
         with mock.patch('system2_compiler.monitoring.hook.endpoint', side_effect=PermissionError):

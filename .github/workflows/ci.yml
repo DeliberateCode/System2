@@ -100,7 +100,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Test native Windows overlays
+      - name: Test native Windows overlays and monitoring
         working-directory: compiler
         env:
           # Let the drive test consider runner scratch alongside Windows TEMP and TMP.
@@ -110,6 +110,8 @@ jobs:
           evals.test_default_profiles.DefaultSelectionTest.test_windows_fresh_reviewed_removal
           evals.test_default_profiles.DefaultSelectionTest.test_windows_workspace_junction_preview_matches_write
           evals.test_default_profiles.DefaultSelectionTest.test_windows_distinct_drive_reviewed_removal
+          evals.test_windows_monitor
+          evals.test_monitoring
 
   channel-smoke:
     runs-on: ubuntu-latest
