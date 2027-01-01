@@ -39,7 +39,7 @@ class CodexHonestyTest(unittest.TestCase):
         path = os.path.join(self.root, "skills", "system2", "SKILL.md")
         text = Path(path).read_text(encoding="utf-8")
         self.assertIn(codex._RUNTIME_BOUNDARY, text)
-        self.assertIn("does not install hooks or modify Codex configuration", text)
+        self.assertIn("bundles opt-in monitoring hooks without modifying Codex configuration", text)
         self.assertIn("native `spawn_agent` tool to start a fresh subagent thread", text)
         self.assertIn("Do not fork the parent conversation", text)
         self.assertIn("resolved role `SKILL.md` path", text)

@@ -60,6 +60,12 @@ When consequential ambiguity, risk, or a questionable premise remains after reas
 
 Deliberate inquiry is not an extra gate, requires no minimum rounds, consensus, or mandatory brief artifact, and never authorizes implementation or replaces independent final review. Ordinary reversible choices proceed without inquiry.
 
+### Optional monitoring
+
+Use `/system2 --monitor claude --interval 120 Review the parser` in Pi or Antigravity, or the same options after `/system2:run` in Claude Code or `$system2:system2` in Codex. A separate CLI periodically reviews new tool evidence and offers advice to the working agent. No overlay, launcher or new approval gate. Omit `--monitor` to run normally.
+
+[Monitoring setup and limits](docs/monitoring.md) explains hook trust, delivery timing and **what gets sent to the selected provider**.
+
 ### Project artifacts
 
 Optional planning and verification artifacts live under `spec/` when warranted:
@@ -106,7 +112,7 @@ codex plugin marketplace add DeliberateCode/System2
 codex plugin add system2@system2-marketplace
 ```
 
-Restart Codex, then invoke `$system2:system2` with your task. No separate System2 setup is required. The plugin includes the compiler for overlays and profiles. See [Codex installation](docs/installation/codex.md).
+Restart Codex, then invoke `$system2:system2` with your task. Ordinary workflows need no separate setup. For monitoring, review Core’s bundled hooks in `/hooks`. The plugin includes the compiler for overlays and profiles. See [Codex installation](docs/installation/codex.md).
 
 ### Pi
 

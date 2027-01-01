@@ -4,6 +4,8 @@ System2 is available as a Claude Code plugin. It installs the explicit orchestra
 
 ## Install
 
+For optional [first-party monitoring](../monitoring.md), the plugin bundles session and tool hooks. Use `/system2:run --monitor pi Check the parser` after setup.
+
 Have `python3` available for System2's hooks and overlay commands. In Claude Code, run:
 
 ```text

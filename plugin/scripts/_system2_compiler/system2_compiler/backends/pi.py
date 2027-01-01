@@ -60,7 +60,7 @@ def _frontmatter(fields: dict) -> List[str]:
 def _build_orchestrator_prompt(ir: System2Graph, workspace: bool, content=None) -> str:
     lines = _frontmatter({
         "description": "Start the System2 engineering workflow.",
-        "argument-hint": "<task>" if workspace else "[--no-default] [--] <task>",
+        "argument-hint": "<task>" if workspace else "[--no-default] [--monitor <harness>] [--] <task>",
     })
     lines.extend(["# System2 orchestrator (Pi)", ""])
     if not workspace:

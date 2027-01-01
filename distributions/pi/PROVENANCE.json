@@ -1,6 +1,6 @@
 {
-  "source_sha256": "61ffa254e4200615f84b47f6f7dcf01fcd7be403fa7d5c2030089612460b0c40",
-  "artifact_sha256": "46a2e7870e3398da908a9204e5cb45ae1d264a81fd553b8de94d7c41f51980b1",
+  "source_sha256": "283ef3a717536e553a3120f157dacc95d7c7c51a7d4788a219f1cce492b2b6f4",
+  "artifact_sha256": "edbebbad1c97dffadd8d987d0d14eee8784842c8f3d097bf4902c51b81a43d0c",
   "artifact_inventory": [
     "LICENSE",
     "README.md",
@@ -66,6 +66,13 @@
     "compiler/system2_compiler/ir/graph.py",
     "compiler/system2_compiler/ir/manifest.py",
     "compiler/system2_compiler/ir/profiles.py",
+    "compiler/system2_compiler/monitoring/__init__.py",
+    "compiler/system2_compiler/monitoring/hook.py",
+    "compiler/system2_compiler/monitoring/monitors.py",
+    "compiler/system2_compiler/monitoring/review.js",
+    "compiler/system2_compiler/monitoring/runtime.py",
+    "compiler/system2_compiler/monitoring/session.py",
+    "compiler/system2_compiler/monitoring/workers.py",
     "compiler/system2_compiler/plugin_adapter.py",
     "compiler/system2_compiler/quality/__init__.py",
     "compiler/system2_compiler/quality/adapters/__init__.py",
@@ -116,15 +123,16 @@
     "subagents/diagnostics.ts",
     "subagents/index.ts",
     "subagents/inquiry.ts",
+    "subagents/monitor.ts",
     "subagents/upstream/LICENSE",
     "subagents/upstream/README.md",
     "subagents/upstream/agents.ts",
     "subagents/upstream/index.ts",
     "subagents/workflow.ts"
   ],
-  "generated_from": "System2@6b154bc",
+  "generated_from": "System2@e2c0e7a",
   "generator": "compiler/tools/regen_all.py",
-  "channel_version": "1.7.1",
+  "channel_version": "1.8.0",
   "compiler_version": "0.1.0",
-  "generated_at": "2026-12-31T22:09:06.635416+00:00"
+  "generated_at": "2027-01-01T01:37:05.098159+00:00"
 }

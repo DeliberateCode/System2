@@ -93,7 +93,7 @@ def _build_orchestrator_skill(ir: System2Graph, workspace: bool, content=None) -
         "## Runtime boundary",
         "",
         _RUNTIME_BOUNDARY,
-        "System2 does not install hooks or modify Codex configuration.",
+        "System2 bundles opt-in monitoring hooks without modifying Codex configuration.",
         "",
     ])
     if workspace:

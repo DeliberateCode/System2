@@ -47,7 +47,7 @@ After updating, check `$system2:system2-doctor --default`. If inherited guidance
 
 ## Runtime boundary
 
-The orchestrator delegates each pipeline step to a fresh Codex subagent thread with the corresponding System2 role skill. Inherited auxiliary assignments carry the verified contract as text. Use `/subagents` in Codex to inspect the threads. The parent handles approvals and waits for the required evidence. Separate threads are not separate permission sandboxes: System2 does not install hooks or modify Codex configuration.
+The orchestrator delegates each pipeline step to a fresh Codex subagent thread with the corresponding System2 role skill. Inherited auxiliary assignments carry the verified contract as text. Use `/subagents` in Codex to inspect the threads. The parent handles approvals and waits for the required evidence. Separate threads are not separate permission sandboxes: System2 bundles opt-in monitoring hooks without modifying Codex configuration. To use [monitoring](../monitoring.md), review the bundled commands in `/hooks`, then invoke `$system2:system2 --monitor pi <task>`.
 
 For `$system2:deliberate-inquiry`, interviewer isolation on Codex is **instructions-guided / advisory**, not host-locked: Codex `0.179.0` plugins cannot bundle custom agent TOMLs and Codex does not host-enforce full tool removal on subagents (non-questioning tools can remain declared even under read-only role configs). When caller limits require strict host-enforced tool isolation, do not spawn an unrestricted Codex interviewer; fall back to disclosed grounded self-critique instead. Continuity across reload/unavailable thread IDs is not guaranteed—disclose lost continuity honestly rather than replacing the interviewer silently.
 

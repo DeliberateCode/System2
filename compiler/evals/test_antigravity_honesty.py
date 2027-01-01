@@ -41,7 +41,7 @@ class AntigravityHonestyTest(unittest.TestCase):
         path = os.path.join(self.root, "skills", "system2", "SKILL.md")
         text = Path(path).read_text(encoding="utf-8")
         self.assertIn(antigravity._RUNTIME_BOUNDARY, text)
-        self.assertIn("does not install hooks or modify Antigravity configuration", text)
+        self.assertIn("bundles opt-in monitoring hooks without modifying Antigravity configuration", text)
         self.assertIn("native `invoke_subagent` tool", text)
         self.assertIn("Do not fork the parent conversation", text)
         self.assertIn("Wait for the subagent's completion message", text)

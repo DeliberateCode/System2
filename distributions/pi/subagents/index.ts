@@ -11,6 +11,7 @@ import {
 import { Type } from "typebox";
 import { discoverAgents } from "./upstream/agents.ts";
 import registerSubagent from "./upstream/index.ts";
+import { registerMonitor } from "./monitor.ts";
 import {
   buildDiagnosticsReport,
   detectInquiryShadowing,
@@ -281,7 +282,8 @@ export default function (pi: ExtensionAPI) {
   let isShutDown = false;
   let bundledSubagentRegistered = false;
   let inquiry: ReturnType<typeof registerInquiry> | undefined;
-  let pendingSystem2Activation: { generation: number; objective: string } | null = null;
+  const monitor = registerMonitor(pi, isSpecialistContext);
+  let pendingSystem2Activation: { generation: number; objective: string; request?: string } | null = null;
   let runStartTaskFingerprint = "";
   let runHadActionToolSuccess = false;
   let runHadDirectActionToolSuccess = false;
@@ -456,6 +458,7 @@ export default function (pi: ExtensionAPI) {
 
       pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, applied.state);
       syncWorkflowStatusUI(ctx, applied.state);
+      if (!applied.state.active || applied.state.status === "completed") await monitor.stop(ctx);
       const analysis = analyzeTaskGraph(applied.state);
       const payload = {
         updated: true,
@@ -807,10 +810,12 @@ export default function (pi: ExtensionAPI) {
     const classified = classifyUserInput(event.text);
 
     if (classified.activatesSystem2 && event.source !== "extension") {
+      await monitor.stop(ctx);
       const rawObjective =
         event.text.trim().replace(/^\/system2(?:\s+|$)/, "").trim().split("\n")[0].trim().slice(0, 160) ||
         "System2 workflow";
-      pendingSystem2Activation = { generation: sessionGeneration, objective: rawObjective };
+      const request = /^\s*\/system2\s+(?:--no-default\s+)?--monitor(?:\s|$)/.test(event.text) ? event.text : undefined;
+      pendingSystem2Activation = { generation: sessionGeneration, objective: rawObjective, request };
       return;
     }
 
@@ -820,6 +825,7 @@ export default function (pi: ExtensionAPI) {
     if (nextState) {
       pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, nextState);
       syncWorkflowStatusUI(ctx, nextState);
+      if (!nextState.active || nextState.status === "paused") await monitor.stop(ctx);
     }
     // Status requests and ambiguous messages preserve the active workflow untouched.
   });
@@ -840,9 +846,13 @@ export default function (pi: ExtensionAPI) {
       const extracted = extractObjectiveFromSystem2Prompt(event.prompt);
       const objective =
         extracted !== "System2 workflow" ? extracted : activation.objective || "System2 workflow";
-      const initial: WorkflowState = createActivatedState(objective, nowIso);
+      const monitoring = activation.request ? await monitor.start(ctx, activation.request) : undefined;
+      const initial: WorkflowState = createActivatedState(monitoring?.assignment?.slice(0, 160) || objective, nowIso);
       pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, initial);
       syncWorkflowStatusUI(ctx, initial);
+      if (monitoring?.notice) {
+        return { message: { customType: "system2-monitor", content: monitoring.notice, display: false } };
+      }
       return;
     }
 
