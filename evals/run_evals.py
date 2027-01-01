@@ -369,11 +369,14 @@ def check_monitor_hooks():
     expected = {"UserPromptSubmit", "SubagentStart", "SubagentStop", "PreToolUse", "PostToolUse",
                 "PostToolUseFailure", "PostToolBatch", "PermissionRequest", "Elicitation",
                 "Stop", "StopFailure", "Interrupt", "SessionEnd"}
-    script = "scripts/_system2_compiler/system2_compiler/monitoring/hook.py"
-    command = f'python3 -ISB "${{CLAUDE_PLUGIN_ROOT}}/{script}" claude'
-    handler = [{"hooks": [{"type": "command", "command": command, "timeout": 5}]}]
+    folder = "scripts/_system2_compiler/system2_compiler/monitoring"
+    command = (f'case "$OS" in Windows_NT) exec node "${{CLAUDE_PLUGIN_ROOT}}/{folder}/launcher.cjs" claude;; '
+               f'*) exec python3 -ISB "${{CLAUDE_PLUGIN_ROOT}}/{folder}/hook.py" claude;; esac')
+    handler = [{"hooks": [{"type": "command", "command": command, "timeout": 5,
+                           "shell": "bash", "onFailure": "continue"}]}]
     record("First-party monitor hook inventory", "Only fixed advisory handlers shipped",
-           hooks == dict.fromkeys(expected, handler) and file_exists(f"{PLUGIN_DIR}/{script}"),
+           hooks == dict.fromkeys(expected, handler) and all(
+               file_exists(f"{PLUGIN_DIR}/{folder}/{file}") for file in ("hook.py", "launcher.cjs")),
            "Missing or unexpected global hook")
 
 

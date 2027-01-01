@@ -1,6 +1,6 @@
 {
   "backend": "codex",
-  "codex_plugin_version": "1.8.0",
+  "codex_plugin_version": "1.8.1",
   "enforcement": "host-managed",
   "subagent_isolation": "separate-thread-context",
   "delegation_mode": "native-subagents",
@@ -56,7 +56,7 @@
       },
       {
         "path": ".codex-plugin/plugin.json",
-        "sha256": "6e10021b187b07092204ea34428d52b2db6aedd4c51e281e74a96e49183dfd64"
+        "sha256": "1c5b6cb94c7c3dd15eeb0fe71c5bf95ddde358fa0fbd29f7377d804bc80973d7"
       },
       {
         "path": "skills/system2-doctor/SKILL.md",

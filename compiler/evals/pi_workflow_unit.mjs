@@ -1584,17 +1584,20 @@ function evalBoundary(state, overrides = {}) {
   let release;
   const tick = () => new Promise(resolve => setImmediate(resolve));
   try {
-    cp.execFile = (_exe, _args, _opts, done) => ({
-      stdin: {
-        on() { return this; },
-        end(input) {
-          const { name, session } = JSON.parse(input);
-          sent.push([session, name]);
-          if (name === "wait") release = () => done(null, "{}");
-          else done(null, JSON.stringify(name === "start" ? { assignment: "test" } : {}));
+    cp.execFile = (_exe, _args, _opts, done) => {
+      if (_args.includes("-c")) return done(null, JSON.stringify(process.execPath));
+      return {
+        stdin: {
+          on() { return this; },
+          end(input) {
+            const { name, session } = JSON.parse(input);
+            sent.push([session, name]);
+            if (name === "wait") release = () => done(null, "{}");
+            else done(null, JSON.stringify(name === "start" ? { assignment: "test" } : {}));
+          },
         },
-      },
-    });
+      };
+    };
     syncBuiltinESMExports();
     const { registerMonitor } = await import("../../distributions/pi/subagents/monitor.ts");
     const handlers = {};

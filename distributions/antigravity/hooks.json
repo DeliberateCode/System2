@@ -3,15 +3,15 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "python3 -ISB ./compiler/system2_compiler/monitoring/hook.py agy",
-        "timeout": 5
+        "timeout": 5,
+        "command": "node ./compiler/system2_compiler/monitoring/launcher.cjs agy \"$PPID\" || python3 -ISB ./compiler/system2_compiler/monitoring/hook.py agy \"$PPID\""
       }
     ],
     "Stop": [
       {
         "type": "command",
-        "command": "python3 -ISB ./compiler/system2_compiler/monitoring/hook.py agy",
-        "timeout": 5
+        "timeout": 5,
+        "command": "node ./compiler/system2_compiler/monitoring/launcher.cjs agy \"$PPID\" || python3 -ISB ./compiler/system2_compiler/monitoring/hook.py agy \"$PPID\""
       }
     ],
     "PreToolUse": [
@@ -20,8 +20,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -ISB ./compiler/system2_compiler/monitoring/hook.py agy",
-            "timeout": 5
+            "timeout": 5,
+            "command": "node ./compiler/system2_compiler/monitoring/launcher.cjs agy \"$PPID\" || python3 -ISB ./compiler/system2_compiler/monitoring/hook.py agy \"$PPID\""
           }
         ]
       }
@@ -32,8 +32,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -ISB ./compiler/system2_compiler/monitoring/hook.py agy",
-            "timeout": 5
+            "timeout": 5,
+            "command": "node ./compiler/system2_compiler/monitoring/launcher.cjs agy \"$PPID\" || python3 -ISB ./compiler/system2_compiler/monitoring/hook.py agy \"$PPID\""
           }
         ]
       }

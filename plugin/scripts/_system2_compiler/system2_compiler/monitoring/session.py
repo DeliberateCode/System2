@@ -14,7 +14,7 @@ if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     __package__ = 'monitoring'
 
-from .hook import identify, options
+from .hook import endpoint, identify, options
 from .monitors import review
 from .runtime import Run
 from .workers import Workers
@@ -33,21 +33,25 @@ def owner_alive(pid):
 async def serve(listener, host, root, owner):
     loop = asyncio.get_running_loop()
     done = asyncio.Event()
-    path = Path(listener.getsockname())
-    identity = path.stat()
+    if os.name == 'nt':
+        from . import windows
+        windows.contain()
+        path = endpoint(host, str(owner) if host == 'pi' else root)
+        os.set_handle_inheritable(listener, False)
+    else:
+        path = Path(listener.getsockname())
+        identity = path.stat()
     run = workers = last = None
 
     def idle():
         # Quiet approval prompts and long tools are not session exits.
         nonlocal expiry
-        if owner_alive(owner):
+        if (os.name == 'nt' and host == 'pi') or (os.name != 'nt' and owner_alive(owner)):
             expiry = loop.call_later(1800, idle)
         else:
             done.set()
 
     expiry = loop.call_later(10, done.set)
-    for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(sig, done.set)
 
     def disable():
         # Keep suppressing repeated agy activation prompts until Stop, but
@@ -58,7 +62,10 @@ async def serve(listener, host, root, owner):
             run.disabled = True
             run.clear()
 
-    loop.add_signal_handler(signal.SIGUSR1, disable)
+    if os.name != 'nt':
+        for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+            loop.add_signal_handler(sig, done.set)
+        loop.add_signal_handler(signal.SIGUSR1, disable)
 
     async def process(event):
         nonlocal run, workers, last, expiry
@@ -82,7 +89,11 @@ async def serve(listener, host, root, owner):
                 return {}
             monitor, model = config.pop('host'), config.pop('model')
             run = Run(**config, review=partial(review, monitor, model))
-            run.notice = f'System2 monitoring active: {monitor}. Disable with kill -USR1 {os.getpid()}.'
+            run.notice = f'System2 monitoring active: {monitor}.'
+            if os.name == 'nt':
+                run.notice += f' Stop this bridge with taskkill /F /PID {os.getpid()}.'
+            else:
+                run.notice += f' Disable with kill -USR1 {os.getpid()}.'
             if host == 'codex':
                 run.notice += (
                     ' For each monitored spawn_agent, state the bounded objective and restrictions '
@@ -110,6 +121,8 @@ async def serve(listener, host, root, owner):
                 delay = 1800 if workers.handoffs else min(1800, run.timeout)
                 expiry = loop.call_later(delay, done.set)
         result = {'advice': advice} if advice else {}
+        if host == 'pi' and event.get('child') and event['name'] == 'start':
+            result['attached'] = identifier in run.workers
         if host == 'pi' and prompt is not None:
             result['assignment'] = run.assignment
         if run.notice and (host != 'agy' or event['hookEventName'] == 'PreInvocation'):
@@ -121,11 +134,19 @@ async def serve(listener, host, root, owner):
 
     lock = asyncio.Lock()
 
+    async def dispatch(event):
+        async with lock:
+            try:
+                return await process(event)
+            except (ValueError, KeyError, TypeError, AttributeError, OSError):
+                if run:
+                    run.notice = 'System2 monitor missed an event.'
+                return {}
+
     async def receive(reader, writer):
         try:
             event = json.loads(await asyncio.wait_for(reader.readline(), 2))
-            async with lock:
-                result = await process(event)
+            result = await dispatch(event)
             writer.write(json.dumps(result).encode())
             await writer.drain()
         except (ValueError, KeyError, TypeError, OSError, TimeoutError):
@@ -135,16 +156,21 @@ async def serve(listener, host, root, owner):
             writer.close()
 
     try:
-        async with await asyncio.start_unix_server(receive, sock=listener, limit=16 << 20):
-            await done.wait()
+        if os.name == 'nt':
+            await windows.serve(listener, path, dispatch, done, owner if host == 'pi' else None)
+        else:
+            async with await asyncio.start_unix_server(receive, sock=listener, limit=16 << 20):
+                await done.wait()
     finally:
         expiry.cancel()
         # Python 3.13+ may have already removed it. Never unlink a replacement.
-        if path.exists() and os.path.samestat(identity, path.stat()):
+        if os.name != 'nt' and path.exists() and os.path.samestat(identity, path.stat()):
             path.unlink(missing_ok=True)
         if run:
             await run.close()
 
 
 if __name__ == '__main__':
-    asyncio.run(serve(socket.socket(fileno=int(sys.argv[1])), sys.argv[2], sys.argv[3], int(sys.argv[4])))
+    fd = int(sys.argv[1])
+    asyncio.run(serve(fd if os.name == 'nt' else socket.socket(fileno=fd),
+                      sys.argv[2], sys.argv[3], int(sys.argv[4])))

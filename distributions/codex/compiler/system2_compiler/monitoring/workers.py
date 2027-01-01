@@ -12,10 +12,14 @@ def codex_path(event):
     if not isinstance(path, str) or not os.path.isabs(path):
         return None
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        if os.name == 'nt':
+            from .windows import metadata
+            fd = metadata(path)
+        else:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
         with os.fdopen(fd, 'rb') as stream:
             info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            if not stat.S_ISREG(info.st_mode) or (os.name != 'nt' and info.st_uid != os.getuid()):
                 return None
             header = json.loads(stream.readline(256 * 1024))
         meta = header['payload']

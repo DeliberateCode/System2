@@ -1,6 +1,6 @@
 {
-  "source_sha256": "bc92b1198b1b3b44317c0f2fd4f99d91395ba6ebc8f196e308c7bbc1cf9538ce",
-  "artifact_sha256": "0d5cc1b3b3e34c1f01a4bce0f628a0b67db95b5c14a2c14aeb17ef8c1fc79ba1",
+  "source_sha256": "a3752f07dca6fb110fec72578d9cf1b669f11f8f9e6b92f72cfba9d42650546d",
+  "artifact_sha256": "2ad4fdef444e9689cc19f660935f2a39af5033f2fd403ce6098e888c4416ce88",
   "artifact_inventory": [
     "LICENSE",
     "README.md",
@@ -68,10 +68,12 @@
     "compiler/system2_compiler/ir/profiles.py",
     "compiler/system2_compiler/monitoring/__init__.py",
     "compiler/system2_compiler/monitoring/hook.py",
+    "compiler/system2_compiler/monitoring/launcher.cjs",
     "compiler/system2_compiler/monitoring/monitors.py",
     "compiler/system2_compiler/monitoring/review.js",
     "compiler/system2_compiler/monitoring/runtime.py",
     "compiler/system2_compiler/monitoring/session.py",
+    "compiler/system2_compiler/monitoring/windows.py",
     "compiler/system2_compiler/monitoring/workers.py",
     "compiler/system2_compiler/plugin_adapter.py",
     "compiler/system2_compiler/quality/__init__.py",
@@ -130,9 +132,9 @@
     "subagents/upstream/index.ts",
     "subagents/workflow.ts"
   ],
-  "generated_from": "System2@d5cf0fa",
+  "generated_from": "System2@07fbae8",
   "generator": "compiler/tools/regen_all.py",
-  "channel_version": "1.8.0",
+  "channel_version": "1.8.1",
   "compiler_version": "0.1.0",
-  "generated_at": "2027-01-01T05:01:08.922696+00:00"
+  "generated_at": "2027-01-01T06:22:49.876778+00:00"
 }

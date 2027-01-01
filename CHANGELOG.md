@@ -7,6 +7,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-31
+
+### Fixed
+
+- Native Windows monitoring for leads and specialists: discover Python 3.11+, restrict local pipes to the current user and stop review process trees with Windows jobs. Distinguish startup, communication, harness and review failures without displaying task data.
+
 ## [1.8.0] - 2026-12-31
 
 ### Added

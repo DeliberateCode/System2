@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import sys
 from tempfile import TemporaryDirectory
 
 
@@ -21,17 +22,41 @@ Review only the supplied observations. Reply with exactly one JSON object and no
 Use only "worker" or "orchestrator" for recipient. Keep each field within 240 characters. Do not quote secrets.\n'''
 
 
+def windows_command(argv):
+    # CreateProcess otherwise searches the caller's working directory before PATH.
+    # Never execute .cmd/.bat wrappers or pass arguments through cmd.exe.
+    name, *args = argv
+    if os.path.isabs(name):
+        return argv
+    entries = [Path(d) for d in os.get_exec_path() if os.path.isabs(d) and Path(d) != Path.cwd()]
+    for directory in entries:
+        exe = directory / (name + '.exe')
+        if exe.is_file():
+            return [str(exe), *args]
+        if name == 'pi' and (directory / 'pi.cmd').is_file():
+            script = directory / 'node_modules/@earendil-works/pi-coding-agent/dist/cli.js'
+            if script.is_file():
+                return windows_command(['node', str(script), *args])
+    raise FileNotFoundError
+
+
 async def execute(argv, cwd, data=b'', model=None):
     env = dict(os.environ, S2_META_REVIEW='1', S2_META_MODEL=model or '')
+    windows = os.name == 'nt'
+    if windows:
+        argv = [sys.executable, '-ISB', str(ROOT / 'windows.py'), *windows_command(argv)]
     proc = await asyncio.create_subprocess_exec(
-        *argv, cwd=cwd, env=env, start_new_session=True, stdin=asyncio.subprocess.PIPE,
+        *argv, cwd=cwd, env=env, start_new_session=not windows, stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
     try:
         output, _ = await proc.communicate(data)
     finally:
         # A CLI can leave a descendant holding a pipe even after the leader exits.
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
+            if windows:
+                proc.kill()  # Closing the supervisor's job kills every descendant.
+            else:
+                os.killpg(proc.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
         await proc.wait()
@@ -67,7 +92,7 @@ excludeDefaultComponents: true
 tools: []
 ---
 Review supplied observations only. No actions, tools or delegation.
-''')
+''', encoding='utf-8')
     deny = [f'{action}(*)' for action in ('read_file', 'write_file', 'command', 'mcp', 'read_url', 'execute_url')]
     settings = dict(toolPermission='strict', permissions={'deny': deny})
     return ['agy', '--no-server', '--agent', 's2-monitor', '--disable-slash-commands',
@@ -88,7 +113,9 @@ def parse(text):
 
 async def review(host, model, request):
     data = (PROMPT + json.dumps(request)).encode()
-    with TemporaryDirectory() as cwd:
+    # Windows can briefly retain a descendant's cwd after job termination.
+    # A cleanup error must not replace the cancellation/timeout exception.
+    with TemporaryDirectory(ignore_cleanup_errors=os.name == 'nt') as cwd:
         if host == 'claude':
             args = ['claude', '-p', '--safe-mode', '--tools', '', '--strict-mcp-config',
                     '--no-session-persistence', '--output-format', 'text']
