@@ -1,0 +1,667 @@
+import asyncio
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import uuid
+import tempfile
+from unittest import IsolatedAsyncioTestCase, TestCase, mock, skipUnless
+
+from system2_compiler.monitoring.hook import COMMAND, endpoint, handle, options
+from system2_compiler.monitoring.monitors import execute, parse, review
+from system2_compiler.monitoring.runtime import Run
+from system2_compiler.monitoring.session import owner_alive
+from system2_compiler.monitoring.workers import Workers
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+NUDGE = dict(recipient='worker', evidence='exit 1', problem='untested', action='read log')
+
+
+class Runtime(IsolatedAsyncioTestCase):
+    async def test_overlapping_pi_delegations_keep_child_registration_open(self):
+        run = Run('investigate', 60, 1, mock.AsyncMock())
+        self.addAsyncCleanup(run.close)
+        bridge = Workers(run, 'pi', 'lead')
+        bridge.pi(dict(name='start', session='lead', prompt='investigate'))
+        for call in ('first', 'second'):
+            bridge.pi(dict(name='wait', session='lead', reason='subagent:' + call))
+        bridge.pi(dict(name='resume', session='lead', reason='subagent:first'))
+        bridge.pi(dict(name='start', session='child', prompt='Task: check'))
+        self.assertEqual(run.workers['child'].task, 'Task: check')
+        self.assertTrue(run.workers['lead'].waits)
+        bridge.pi(dict(name='resume', session='lead', reason='subagent:second'))
+        self.assertFalse(run.workers['lead'].waits)
+        self.assertIsNone(run.notice)
+
+    async def test_codex_approval_and_scoped_interrupt(self):
+        run = Run('audit', 60, 1, mock.AsyncMock())
+        self.addAsyncCleanup(run.close)
+        bridge = Workers(run, 'codex', 'lead')
+
+        def event(name, key=None, turn='now', **fields):
+            return bridge.handle(dict(hook_event_name=name, agent_id=key, session_id='lead',
+                                      turn_id=turn, **fields))
+
+        event('UserPromptSubmit')
+        event('SubagentStart', 'child')
+        event('UserPromptSubmit', 'child', prompt='Review only')
+        event('PermissionRequest', 'child', tool_name='Bash')
+        event('PostToolUse', 'child', tool_name='Bash', tool_use_id='other')
+        self.assertTrue(run.workers['child'].waits)
+        event('PreModelRequest', 'child')
+        self.assertFalse(run.workers['child'].waits)
+        event('Interrupt', 'child', 'old')
+        self.assertIn('child', run.workers)
+        event('Interrupt', 'child')
+        self.assertEqual(list(run.workers), ['lead'])
+
+    @skipUnless(os.name == 'posix', 'Native hook requires POSIX file descriptors')
+    async def test_codex_concurrent_handoffs_require_verified_child_scope(self):
+        requests = {}
+        ready = asyncio.Event()
+
+        async def review(request):
+            requests[request['worker']] = request['task']
+            if len(requests) == 2:
+                ready.set()
+
+        run = Run('implement and review', .01, 1, review)
+        self.addAsyncCleanup(run.close)
+        bridge = Workers(run, 'codex', 'lead')
+
+        def event(name, child=None, **kw):
+            return bridge.handle(dict(session_id='lead', hook_event_name=name, turn_id='now',
+                                      agent_id=child, agent_type='default', **kw))
+
+        def spawn(label, message, tool='collaborationspawn_agent'):
+            event('PostToolUse', tool_name=tool, tool_input=dict(task_name=label, message=message),
+                  tool_response=json.dumps(dict(task_name='/root/' + label)))
+
+        event('UserPromptSubmit')
+        with tempfile.TemporaryDirectory() as directory:
+            def start(child, label, identity=None):
+                path = Path(directory, child)
+                header = dict(type='session_meta', payload=dict(id=identity or child, session_id='lead',
+                                                                agent_path='/root/' + label))
+                path.write_text(json.dumps(header) + '\nnot transcript evidence')
+                for name in ('SubagentStart', 'PreModelRequest'):
+                    event(name, child, transcript_path=str(path))
+                event('PostToolUse', child, tool_name='Bash', tool_response='observed')
+
+            editor = 's2_edit_parser__no_release'
+            spawn(editor, 'opaque payload')
+            start('audit', 'review')
+            start('wrong', editor, identity='edit')
+            start('edit', editor)
+            start('unknown', 'other')
+            spawn('other', 'opaque payload')
+            await asyncio.sleep(.03)
+            self.assertEqual(requests, {'edit': 'edit parser; no release'})
+            spawn('review', 'System2 scope: Review diff; no edits\nPrivate instructions', 'spawn_agent')
+            await asyncio.wait_for(ready.wait(), 1)
+            self.assertEqual(requests, {'edit': 'edit parser; no release', 'audit': 'Review diff; no edits'})
+            event('UserPromptSubmit', 'audit', prompt='Check tests only')
+            spawn('review', 'System2 scope: old scope')
+            self.assertEqual(run.workers['audit'].task, 'Check tests only')
+            for tool in ('collaborationsend_message', 'collaborationfollowup_task', 'wait_agent'):
+                event('PostToolUse', tool_name=tool, tool_input=dict(message='opaque'))
+            self.assertFalse(run.workers['lead'].history)
+
+    async def test_orchestration_advice_at_native_lead_boundary(self):
+        for host in COMMAND:
+            with self.subTest(host=host):
+                ready = asyncio.Event()
+
+                async def review(request):
+                    ready.set()
+                    return dict(NUDGE, recipient='orchestrator', action='Withdraw registry prerequisite')
+
+                run = Run('warn on all four hosts', .005, 1, review)
+                self.addAsyncCleanup(run.close)
+                bridge = Workers(run, host, 'lead')
+                task = 'build registry; no edits'
+
+                def hook(name, agent=None, **fields):
+                    return bridge.handle(dict(session_id='lead', agent_id=agent, hook_event_name=name, **fields))
+
+                if host == 'pi':
+                    bridge.pi(dict(session='lead', name='start', prompt=run.assignment))
+                    bridge.pi(dict(session='lead', name='wait', reason='subagent:job'))
+                    bridge.pi(dict(session='child', name='start', prompt='Task: ' + task))
+                elif host == 'agy':
+                    bridge.agy(dict(conversationId='lead', hookEventName='PreInvocation'))
+                    bridge.agy(dict(conversationId='child', hookEventName='PreInvocation', lastUserInput=task))
+                    bridge.agy(dict(conversationId='lead', hookEventName='Stop', fullyIdle=False))
+                else:
+                    hook('UserPromptSubmit')
+                    if host == 'claude':
+                        hook('PreToolUse', tool_name='Agent', tool_input=dict(prompt=task, subagent_type='executor'))
+                        hook('SubagentStart', 'child', agent_type='executor')
+                    else:
+                        hook('UserPromptSubmit', 'child', prompt=task)
+                        hook('PreToolUse', tool_name='collaborationwait_agent')
+                child = run.workers['child']
+                child.observe('check', 'registry', 'exit 1')
+                await asyncio.wait_for(ready.wait(), 1)
+                self.assertIsNone(child.take())
+                if host == 'pi':
+                    bridge.pi(dict(session='child', name='stop'))
+                    self.assertIsNone(bridge.pi(dict(session='lead', name='context')))
+                    bridge.pi(dict(session='lead', name='resume', reason='subagent:job'))
+                    message = bridge.pi(dict(session='lead', name='context'))
+                elif host == 'agy':
+                    bridge.agy(dict(conversationId='child', hookEventName='Stop'))
+                    message = bridge.agy(dict(conversationId='lead', hookEventName='PreInvocation'))
+                else:
+                    hook('SubagentStop', 'child')
+                    if host == 'claude':
+                        self.assertIsNone(hook('PostToolUse', tool_name='Agent'))
+                        message = hook('PostToolBatch')
+                    else:
+                        message = hook('PostToolUse', tool_name='collaborationwait_agent')
+                for value in ('child', task, 'exit 1', 'Withdraw registry prerequisite'):
+                    self.assertIn(value, message)
+                self.assertIsNone(run.workers['lead'].take())
+                await run.close()
+
+    async def test_lead_activity_during_specialist_review(self):
+        for recipient in ('orchestrator', 'worker'):
+            for activity in ('read', 'changed', 'unrelated'):
+                with self.subTest(recipient=recipient, activity=activity):
+                    started, release, returned = asyncio.Event(), asyncio.Event(), asyncio.Event()
+                    action = 'Read requirements.md before adding the registry'
+
+                    async def review(request):
+                        if request['worker'] == 'lead':
+                            return None
+                        started.set()
+                        await release.wait()
+                        returned.set()
+                        return dict(NUDGE, recipient=recipient, action=action)
+
+                    run = Run('audit', .005, 1, review)
+                    self.addAsyncCleanup(run.close)
+                    run.lead = 'lead'
+                    lead = run.start('lead', 'audit')
+                    child = run.start('child', 'check registry')
+                    child.observe('check', 'registry', 'missing')
+                    await asyncio.wait_for(started.wait(), 1)
+                    if activity == 'read':
+                        lead.observe('Read', {'file_path': 'requirements.md'}, 'ok')
+                    elif activity == 'changed':
+                        lead.observe('check', 'registry', 'present')
+                    else:
+                        lead.observe('check', 'registry', 'missing')
+                        lead.observe('Read', {'file_path': 'other.md'}, 'ok')
+                    # The relevant observation must survive history rollover.
+                    for i in range(8):
+                        lead.observe('check', str(i), 'ok')
+                    release.set()
+                    await asyncio.wait_for(returned.wait(), 1)
+                    self.assertEqual(bool(child.take()), recipient == 'worker')
+                    self.assertEqual(bool(lead.take()), recipient == 'orchestrator' and activity == 'unrelated')
+                    await run.close()
+
+    async def test_routed_advice_lifetime_and_deduplication(self):
+        for case in ('retry', 'lead-read', 'replace-child', 'replace-run', 'cancel', 'complete',
+                     'expired', 'duplicate', 'self'):
+            with self.subTest(case=case):
+                ready = asyncio.Event()
+
+                async def review(request):
+                    ready.set()
+                    return dict(NUDGE, recipient='orchestrator')
+
+                run = Run('audit', .005, 1, review)
+                self.addAsyncCleanup(run.close)
+                bridge = Workers(run, 'claude', 'lead')
+                lead = run.start('lead', 'audit')
+                source = lead if case == 'self' else run.start('child', 'check')
+                source.observe('check', 'A', 1)
+                await asyncio.wait_for(ready.wait(), 1)
+                self.assertIsNone(bridge.handle(dict(session_id='other', hook_event_name='PreToolUse')))
+                if case == 'retry':
+                    source.observe('check', 'A', 0)
+                elif case == 'lead-read':
+                    run.stop('child')
+                    lead.observe('Read', {'file_path': 'log'}, 'ok')
+                elif case == 'replace-child':
+                    run.start('child', 'different')
+                elif case == 'replace-run':
+                    lead = run.start('lead', 'other')
+                elif case == 'cancel':
+                    bridge.handle(dict(session_id='lead', hook_event_name='Interrupt', agent_id='child'))
+                elif case == 'complete':
+                    await run.close()
+                elif case == 'expired':
+                    source.pending = (time.monotonic() - 2, source.pending[1])
+                elif case == 'duplicate':
+                    ready.clear()
+                    run.start('second', 'another check').observe('check', 'B', 1)
+                    await asyncio.wait_for(ready.wait(), 1)
+                lead.wait('approval')
+                self.assertIsNone(lead.take())
+                lead.wait('approval', False)
+                result = lead.take()
+                if case in ('self', 'duplicate'):
+                    self.assertEqual(result.count('read log'), 1)
+                else:
+                    self.assertIsNone(result)
+                self.assertIsNone(lead.take())
+                await run.close()
+
+    async def test_interval_no_overlap_no_repeat_and_dedupe(self):
+        started, release = asyncio.Event(), asyncio.Event()
+        calls = []
+
+        async def check(request):
+            calls.append(request)
+            started.set()
+            await release.wait()
+            return NUDGE
+
+        run = Run('audit', .01, 1, check)
+        self.addAsyncCleanup(run.close)
+        w = run.start('one', 'A')
+        w.observe('check', 'A', 1)
+        self.assertFalse(calls)
+        await asyncio.wait_for(started.wait(), 1)
+        w.observe('read', 'file', 'log')
+        await asyncio.sleep(.04)
+        self.assertEqual(len(calls), 1)
+        release.set()
+        await asyncio.sleep(.005)
+        self.assertIn('read log', w.take())
+        await asyncio.sleep(.05)
+        self.assertEqual(len(calls), 2)
+        self.assertIsNone(w.take())
+        self.assertEqual(calls[1]['prior'], [NUDGE])
+
+    async def test_isolation_pause_replacement_and_stop(self):
+        check = mock.AsyncMock(return_value=NUDGE)
+        run = Run('audit', .005, 1, check)
+        self.addAsyncCleanup(run.close)
+        hook = Workers(run, 'claude', 'mine')
+
+        def event(name, session='mine', **fields):
+            return hook.handle(dict(session_id=session, hook_event_name=name, **fields))
+
+        event('UserPromptSubmit', prompt='A')
+        event('PreToolUse', tool_name='Agent', tool_input={'subagent_type': 'system2:executor', 'prompt': 'fix A'})
+        event('SubagentStart', agent_id='child', agent_type='system2:executor')
+        event('PostToolUse', agent_id='child', tool_name='Bash', tool_response='failed')
+        event('PermissionRequest', agent_id='child', tool_name='Edit')
+        await asyncio.sleep(.03)
+        check.assert_not_called()
+        # A denial produces no PostToolUseFailure. A parallel completion isn't a resolution.
+        event('PostToolUse', agent_id='child', tool_name='Edit', tool_use_id='other', tool_response='ok')
+        await asyncio.sleep(.03)
+        check.assert_not_called()
+        event('PostToolBatch', agent_id='child', tool_calls=[
+            dict(tool_name='Edit', tool_use_id='denied'), dict(tool_name='Edit', tool_use_id='other')])
+        await asyncio.sleep(.03)
+        self.assertEqual(check.call_args.args[0]['task'], 'fix A')
+        self.assertFalse(event('PreToolUse', session='other', agent_id='child', tool_name='Read'))
+        self.assertFalse(event('PreToolUse', tool_name='Read'))
+        self.assertIsNotNone(run.workers['child'].pending)
+        event('SubagentStop', agent_id='child')
+        event('SubagentStart', agent_id='child', agent_type='other')
+        self.assertFalse(event('PreToolUse', agent_id='child', tool_name='Read'))
+        event('Interrupt')
+        self.assertFalse(run.workers)
+
+    async def test_claude_elicitation_pauses_until_batch_resolves(self):
+        self.assertTrue({'Elicitation', 'PostToolBatch'} <= json.loads((ROOT / "plugin/hooks/hooks.json").read_text())['hooks'].keys())
+        check = mock.AsyncMock(return_value=NUDGE)
+        run = Run('audit', .005, 1, check)
+        self.addAsyncCleanup(run.close)
+        hook = Workers(run, 'claude', 'mine')
+
+        def event(name, **fields):
+            return hook.handle(dict(session_id='mine', hook_event_name=name, **fields))
+
+        event('UserPromptSubmit', prompt='audit')
+        self.assertFalse(event('Elicitation', mcp_server_name='example', message='input?'))
+        event('PostToolUse', tool_name='Read', tool_response='ok')
+        await asyncio.sleep(.03)
+        check.assert_not_called()
+        event('PostToolBatch', tool_calls=[])
+        await asyncio.sleep(.03)
+        check.assert_awaited_once()
+
+    async def test_pi_read_during_review_supersedes_only_matching_advice(self):
+        for path, action, queued, deliver in (
+                ('/tmp/receipt.txt', 'Read `receipt.txt` next.', False, False),
+                ('/tmp/receipt.txt', 'Read `receipt.txt` next.', True, False),
+                ('/tmp/other-receipt.txt', 'Read `receipt.txt` next.', False, True),
+                ('/tmp/receipt.txt', 'Read actual.txt and compare with receipt.txt.', False, True),
+                ('/tmp/receipt.txt', 'Read actual.txt and compare with receipt.txt.', True, True)):
+            with self.subTest(path=path, action=action, queued=queued):
+                ready = asyncio.Event()
+
+                def event(name, **fields):
+                    return hook.handle(dict(session='mine', name=name, **fields))
+
+                def reads():
+                    for target in [path] + [f'unrelated-{i}' for i in range(8)]:
+                        event('tool', tool='read', args={'path': target}, result={'error': False, 'text': ['ok']})
+
+                async def check(request):
+                    if not queued:
+                        reads()
+                    ready.set()
+                    return dict(NUDGE, action=action)
+
+                run = Run('audit', .005, 1, check)
+                self.addAsyncCleanup(run.close)
+                hook = Workers(run, 'pi', 'mine')
+                event('start', prompt='audit')
+                event('tool', tool='read', args={'path': 'trial.txt'}, result={'error': True})
+                await asyncio.wait_for(ready.wait(), 1)
+                if queued:
+                    reads()
+                self.assertEqual(len(run.workers['mine'].history), 8)
+                advice = event('context')
+                await run.close()
+                self.assertEqual(bool(advice), deliver)
+
+    async def test_same_status_changed_content_supersedes_advice(self):
+        for queued in (False, True):
+            for tool, failed, before, after, deliver in (
+                    ('read', False, 'enabled=false', 'enabled=true', False),
+                    ('read', False, 'enabled=false', 'enabled=false', True),
+                    ('read', False, 'x' * 700 + 'off' + 'x' * 700, 'x' * 700 + 'on' + 'x' * 700, False),
+                    ('bash', True, 'missing file', 'permission denied', False)):
+                with self.subTest(queued=queued, tool=tool, after=after):
+                    ready = asyncio.Event()
+
+                    async def review(request):
+                        if not queued:
+                            observe(after)
+                        ready.set()
+                        return dict(NUDGE, action='Set enabled=true')
+
+                    run = Run('configure', .005, 1, review)
+                    self.addAsyncCleanup(run.close)
+                    bridge = Workers(run, 'pi', 'lead')
+                    bridge.pi(dict(session='lead', name='start', prompt='configure'))
+
+                    def observe(text):
+                        bridge.pi(dict(session='lead', name='tool', tool=tool, args={'path': 'config.json'},
+                                       result=dict(error=failed, text=[text])))
+
+                    observe(before)
+                    await asyncio.wait_for(ready.wait(), 1)
+                    if queued:
+                        observe(after)
+                    self.assertEqual(bool(bridge.pi(dict(session='lead', name='context'))), deliver)
+                    await run.close()
+
+    async def test_pi_retry_and_history_rollover(self):
+        for retry, reads, deliver in ((True, 0, True), (None, 10, True), (False, 10, False)):
+            with self.subTest(retry=retry, reads=reads):
+                ready = asyncio.Event()
+
+                async def review(request):
+                    ready.set()
+                    return NUDGE
+
+                run = Run('test', .005, 1, review)
+                self.addAsyncCleanup(run.close)
+                hook = Workers(run, 'pi', 'mine')
+                hook.handle(dict(session='mine', name='start', prompt='test'))
+                check = dict(session='mine', name='tool', tool='bash', args={'command': 'make test'})
+                hook.handle(dict(check, result=dict(error=True, text=['FAILED in 0.12s'])))
+                await asyncio.wait_for(ready.wait(), 1)
+                if retry is not None:
+                    output = 'FAILED in 0.13s' if retry else 'PASS'
+                    hook.handle(dict(check, result=dict(error=retry, text=[output])))
+                for i in range(reads):
+                    hook.handle(dict(session='mine', name='tool', tool='read', args={'path': str(i)},
+                                           result=dict(error=False, text=['ok'])))
+                self.assertEqual(bool(hook.handle(dict(session='mine', name='context'))), deliver)
+                await run.close()
+
+    async def test_obsolete_outcome_disable_and_cancellation(self):
+        check = mock.AsyncMock(return_value=NUDGE)
+        run = Run('test', .005, 1, check)
+        w = run.start('child', 'A')
+        w.observe('check', 'A', 1)
+        await asyncio.sleep(.02)
+        w.observe('check', 'A', 0)
+        self.assertIsNone(w.take())
+        await run.close()
+        self.assertIsNone(run.start('new', 'B'))
+        await run.close()
+        self.assertTrue(w.loop.cancelled())
+
+    @skipUnless(os.name == 'posix', 'POSIX process groups')
+    async def test_timeout_kills_process_group(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / 'child'
+            async def hang(request):
+                script = ('import os,time,pathlib; pathlib.Path("child").write_text(str(os.getpid())); '
+                          'time.sleep(10)')
+                await execute([sys.executable, '-ISB', '-c', script], directory)
+            run = Run('test', .01, .3, hang)
+            w = run.start('worker', 'job')
+            w.observe('check', 'job', 1)
+            await asyncio.sleep(.5)
+            self.assertIn('timed out', run.notice)
+            self.assertIsNone(w.take())
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(marker.read_text()), 0)
+            await run.close()
+
+    async def test_contract_default_model_and_recursion(self):
+        self.assertIsNone(parse('{"status":"no_intervention"}'))
+        for recipient in ('worker', 'orchestrator'):
+            advice = dict(NUDGE, recipient=recipient)
+            self.assertEqual(parse(json.dumps(dict(advice, status='advice'))), advice)
+        for invalid in ('failed', '{}', '{"status":"advice","action":"edit"}',
+                        '{"status":"advice","evidence":"x","problem":"y","action":"z"}',
+                        json.dumps(dict(NUDGE, status='advice', recipient='some-session'))):
+            with self.assertRaises(ValueError):
+                parse(invalid)
+        with mock.patch('system2_compiler.monitoring.monitors.execute', return_value='{"status":"no_intervention"}') as cli:
+            await review('pi', None, {})
+            self.assertNotIn('--model', cli.call_args.args[0])
+        with mock.patch.dict(os.environ, S2_META_REVIEW='1'):
+            self.assertEqual(handle('pi', {}), {})
+
+
+class Activation(TestCase):
+    def test_unmonitored_hooks_stay_quiet_if_private_directory_is_unusable(self):
+        event = dict(session_id='lead', hook_event_name='UserPromptSubmit')
+        with mock.patch('system2_compiler.monitoring.hook.endpoint', side_effect=PermissionError):
+            self.assertEqual(handle('claude', dict(event, prompt='/system2:run task')), {})
+            reply = handle('claude', dict(event, prompt='/system2:run --monitor pi task'))
+            self.assertIn('unavailable', reply['systemMessage'])
+
+    @skipUnless(os.name == 'posix', 'POSIX host liveness')
+    def test_idle_owner_detection(self):
+        self.assertTrue(owner_alive(os.getpid()))
+        with mock.patch('os.kill', side_effect=ProcessLookupError):
+            self.assertFalse(owner_alive(os.getpid()))
+
+    def test_only_explicit_initial_monitor_options(self):
+        for worker, command in COMMAND.items():
+            for text in ['ordinary chat', f'please {command} --monitor pi task',
+                         f'{command} -- --monitor pi task', f'{command} test --monitor pi',
+                         f'{command} "--monitor" pi literal']:
+                self.assertIsNone(options(worker, text))
+            defaults = options(worker, command + ' --monitor pi task')
+            self.assertEqual((defaults['interval'], defaults['timeout']), (900, 45))
+            prompt = command + ' --no-default --monitor pi --monitor-model test/id --interval 8 --monitor-timeout 3'
+            self.assertEqual(options(worker, prompt + ' -- foo\n --interval 4'), {
+                'host': 'pi', 'model': 'test/id', 'interval': 8, 'timeout': 3, 'assignment': 'foo\n --interval 4'})
+            for suffix in ['bad task', 'pi', 'pi --monitor-model x x', 'pi --interval nan x',
+                           'pi --interval -1 x', 'pi --monitor-timeout inf x',
+                           'pi --monitor codex x', 'pi --interval 2 --interval 3 x', 'pi --']:
+                with self.assertRaises(ValueError):
+                    options(worker, command + ' --monitor ' + suffix)
+
+
+FAKE = """#!/usr/bin/env python3
+import json, sys, os
+from pathlib import Path
+
+name = Path(sys.argv[0]).name
+if 'mcp' in sys.argv:
+    print('[]')
+    sys.exit()
+assert os.environ['S2_META_REVIEW'] == '1'
+assert '--model' not in sys.argv
+assert {'claude':'--safe-mode','pi':'--no-tools','codex':'--no-subagents','agy':'--agent'}[name] in sys.argv
+text = sys.stdin.read()
+if name == 'agy':
+    text = json.loads(text)['message']['content']
+payload = json.loads(text.splitlines()[-1])
+Path(os.environ['CAPTURE']).write_text(json.dumps([name, payload]))
+reply = json.dumps(dict(status='advice', recipient='worker', evidence='failed', problem='not checked', action='inspect counts'))
+if name == 'agy':
+    reply = json.dumps(dict(result=dict(status='SUCCESS',response=reply)))
+print(reply)
+"""
+
+
+@skipUnless(os.name == 'posix', 'Native monitor requires Unix sockets')
+class PackagedRoutes(TestCase):
+    def test_all_routes(self):
+        # Execute the packaged worker bridge, real IPC and scheduling, with native event
+        # fixtures. Only the four external review CLIs are replaced.
+        with tempfile.TemporaryDirectory() as directory:
+            for host in COMMAND:
+                tool = Path(directory, host)
+                tool.write_text(FAKE)
+                tool.chmod(0o700)
+            for worker in COMMAND:
+                for monitor in COMMAND:
+                    with self.subTest(worker=worker, monitor=monitor):
+                        self.route(worker, monitor, directory)
+
+    def test_agy_lead_stops_before_child_registers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tool = Path(directory, 'pi')
+            tool.write_text(FAKE)
+            tool.chmod(0o700)
+            self.route('agy', 'pi', directory, stop_first=True)
+
+    def test_agy_terminal_stop_discards_pending_handoff(self):
+        for idle, reason in [(True, 'NO_TOOL_CALL'), (False, 'USER_CANCELED'), (False, 'ERROR')]:
+            with self.subTest(idle=idle, reason=reason):
+                root = uuid.uuid4().hex
+                handle('agy', dict(conversationId=root, hookEventName='PreInvocation',
+                                   lastUserInput='/system2 --monitor pi audit'))
+                path = Path(endpoint('agy', root))
+                self.assertTrue(path.exists())
+                handle('agy', dict(conversationId=root, hookEventName='PostToolUse',
+                                   toolCall=dict(name='invoke_subagent', args=dict(Prompt='verify counts')),
+                                   result='{"conversationId": "child"}'))
+                handle('agy', dict(conversationId=root, hookEventName='Stop',
+                                   fullyIdle=idle, terminationReason=reason))
+                self.assert_closed(path)
+
+    def route(self, worker, monitor, directory, *, stop_first=False):
+        root = str(os.getpid()) if worker == 'pi' else uuid.uuid4().hex
+        capture = Path(directory, root)
+        env = dict(os.environ, CAPTURE=str(capture), PATH=directory + os.pathsep + os.environ['PATH'])
+        env.pop('S2_META_REVIEW', None)
+        folder = ROOT / 'distributions' / ('antigravity' if worker == 'agy' else worker) / 'compiler'
+        if worker == 'claude':
+            folder = ROOT / 'plugin/scripts/_system2_compiler'
+        script = folder / 'system2_compiler/monitoring/hook.py'
+
+        def emit(**fields):
+            result = subprocess.run([sys.executable, '-ISB', str(script), worker],
+                                    input=json.dumps(fields), text=True, capture_output=True, check=True,
+                                    cwd=directory, timeout=6, env=env)
+            self.assertFalse(result.stderr)
+            return json.loads(result.stdout)
+
+        def start(prompt):
+            if worker == 'pi':
+                return emit(leadPid=root, session=root, name='start', prompt=prompt)
+            if worker == 'agy':
+                return emit(conversationId=root, hookEventName='PreInvocation', lastUserInput=prompt)
+            return emit(session_id=root, hook_event_name='UserPromptSubmit', prompt=prompt)
+
+        def child(name, **kwargs):
+            if worker == 'pi':
+                return emit(leadPid=root, session='child', child=True, name=name, **kwargs)
+            if worker == 'agy':
+                return emit(conversationId='child', rootConversationId=root, hookEventName=name, **kwargs)
+            return emit(session_id=root, agent_id='child', hook_event_name=name, turn_id='active', **kwargs)
+
+        self.assertFalse(start(COMMAND[worker] + ' ordinary task'))
+        prompt = COMMAND[worker] + f' --monitor {monitor} --interval 0.03 audit; no edits'
+        self.assertIn('monitoring active', str(start(prompt)))
+        try:
+            if worker == 'pi':
+                emit(leadPid=root, session=root, name='wait', reason='subagent:job')
+                child('start', prompt='Task: verify counts')
+                child('tool', tool='bash', args={'command': 'check'}, result={'error': True, 'text': ['failed']})
+            elif worker == 'agy':
+                emit(conversationId=root, hookEventName='PostToolUse',
+                     toolCall=dict(name='invoke_subagent', args=dict(Prompt='verify counts')),
+                     result='Created the following subagent:\n{"conversationId": "child"}\nWait for result.')
+                if not stop_first:
+                    child('PreInvocation', lastUserInput='')
+                emit(conversationId=root, hookEventName='Stop', fullyIdle=False, terminationReason='NO_TOOL_CALL')
+                if stop_first:
+                    child('PreInvocation', lastUserInput='')
+                child('PostToolUse', toolCall={'name': 'run_command', 'args': 'check'}, result='failed')
+                child('PreInvocation', lastUserInput='')
+            elif worker == 'codex':
+                label = 's2_verify_counts__no_edits'
+                meta = Path(directory, root + '.jsonl')
+                meta.write_text(json.dumps(dict(type='session_meta', payload=dict(
+                    session_id=root, id='child', agent_path='/root/' + label))))
+                child('SubagentStart', agent_type='default', transcript_path=str(meta))
+                emit(session_id=root, hook_event_name='PostToolUse', tool_name='collaborationspawn_agent',
+                     tool_input=dict(task_name=label, message='opaque'),
+                     tool_response=json.dumps(dict(task_name='/root/' + label)))
+                child('PostToolUse', tool_name='Bash', tool_input={'command': 'check'},
+                      tool_response={'exit_code': 1, 'stdout': 'failed'})
+            else:
+                child('SubagentStart', agent_type='test-engineer')
+                child('PostToolUse', tool_name='Bash', tool_input={'command': 'check'}, tool_response='failed')
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline:
+                if worker == 'pi':
+                    result = child('context')
+                elif worker == 'agy':
+                    result = child('PreInvocation', lastUserInput='')
+                else:
+                    result = child('PreToolUse', tool_name='Read')
+                if result:
+                    break
+                time.sleep(.02)
+            self.assertIn('inspect counts', str(result))
+            name, request = json.loads(capture.read_text())
+            self.assertEqual((monitor, 'child', 'audit; no edits'), (name, request['worker'], request['assignment']))
+            self.assertIn('failed', str(request['evidence']))
+            if worker == 'agy':
+                self.assertEqual(request['task'], 'verify counts')
+            if worker == 'codex':
+                self.assertEqual(request['task'], 'verify counts; no edits')
+                self.assertNotIn('opaque', str(request))
+        finally:
+            if worker == 'pi':
+                emit(leadPid=root, session=root, name='stop')
+            elif worker == 'agy':
+                child('Stop', fullyIdle=True, terminationReason='NO_TOOL_CALL')
+            else:
+                child('SubagentStop')
+                emit(session_id=root, hook_event_name='Stop')
+        self.assert_closed(Path(endpoint(worker, root)))
+
+    def assert_closed(self, path):
+        end = time.monotonic() + 2
+        while path.exists() and time.monotonic() < end:
+            time.sleep(.02)
+        self.assertFalse(path.exists())

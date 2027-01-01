@@ -10,7 +10,7 @@
   "plugins": [
     {
       "name": "system2",
-      "version": "1.7.1",
+      "version": "1.8.0",
       "source": "./plugin",
       "description": "Multi-agent engineering workflows with outcome-driven quality gates, safety hooks, and structured verification.",
       "author": {

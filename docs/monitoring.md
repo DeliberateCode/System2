@@ -1,0 +1,66 @@
+# Optional monitoring in System2 1.8
+
+Start a monitored assignment from the **worker's normal UI**. For example, in Pi:
+
+```text
+/system2 --monitor claude Check why the parser drops the last record. No edits.
+```
+
+Pi does the work. Every 15 minutes, if there is new tool evidence, Core asks a fresh Claude Code process whether the approach still serves the assignment. An active specialist can receive advice directly. Omit `--monitor` to run normally: no review process or extra model calls. No overlay, separate launcher or change to approval gates is involved.
+
+## What the monitor checks
+
+The reviewer compares recent tool evidence with the original assignment and binding constraints, not just the current handoff. Even an approach that could succeed may add unnecessary work. The monitor looks for invented requirements, speculative frameworks or dependencies, excessive planning, delegation, documentation or retesting, and a plan that delays useful behavior when a simpler adequate approach is visible.
+
+Complexity alone is not a problem. An agent can withdraw its own unnecessary commitments, not drop requested features, repository obligations, safeguards or required checks. If the user asked for four harnesses, a one-harness pilot isn't a substitute. A useful finding names the observed work, explains the problem and proposes one concrete correction. Insufficient evidence calls for `no_intervention`. The reviewer sees one worker's bounded observations, not a global account of other specialists' work or every reason for a decision.
+
+## Who receives advice
+
+- **Worker:** the reviewed agent can make the correction within its assignment and authority.
+- **Orchestrator:** the lead needs to change the overall approach, handoff, duplicate assignments, sequencing or a commitment the specialist cannot withdraw. Core sends the lead the specialist ID, a task excerpt and the finding. It does not ask the specialist to relay it. A lead's own finding goes to the lead once.
+
+Delivery waits for a supported boundary, not an interruption. After delegation this can be Claude Code's `PostToolBatch`, Pi's next `context`, Codex's `PostToolUse` on a wait tool, or Antigravity's next lead `PreInvocation`. Observed input and approval waits still block delivery. Codex's `PreModelRequest` alone cannot inject advice.
+
+A run holds up to eight specialist findings for its lead, one per specialist, dropping the oldest on overflow. A queued finding can outlive normal specialist completion, not a replaced assignment or closed run. Changed results, completed recommended reads and the existing timeout can invalidate it before delivery. If the host never resumes the lead or resumes too late, the lead may never see it. No advice authorizes work or changes a gate.
+
+## Before enabling
+
+Use Core 1.8 on a POSIX host with `python3` 3.11+ on the worker's `PATH` and a configured, authenticated monitor CLI on that same path. The monitor can be the same CLI as the worker. Check which executable and account will run. **Reviews use the monitor's provider and quota.** Only enable them when that provider may receive the assignment, available specialist task, tool inputs and output excerpts (which may include code, errors, file contents or secrets). There is no secret filter. Core doesn't request private reasoning or send a transcript as evidence.
+
+| Worker | Native start | Setup and delivery |
+|---|---|---|
+| [Claude Code](installation/claude-code.md) | `/system2:run --monitor pi TASK` | Enable the System2 plugin. Tool hooks return additional context to the calling session or subagent. |
+| [Pi](installation/pi.md) | `/system2 --monitor codex TASK` | Use the installed Core extension in both processes. The bundled subagent launches Pi directly; a lead-only `-e` doesn't install Core in children. Advice enters the next model request through `context`. |
+| [Codex](installation/codex.md) | `$system2:system2 --monitor agy TASK` | Review and trust the exact bundled hooks in `/hooks` before use. Both lead and child use native tool-hook context, not app-server steering. |
+| [Antigravity CLI](installation/antigravity.md) | `/system2 --monitor claude TASK` | Verify the enabled plugin's `system2-monitor` entry in `/hooks`. `PreInvocation` supplies a system reminder in the active conversation. |
+
+The three plugin hosts run small synchronous hook handlers to detect activation and route events. They don't install global or workspace settings. Review host trust prompts yourself. If you used the separate prototype, remove its project overlay and any corresponding `pi.js` or `hook.py` registrations after review; don't run both. Core does not import the prototype.
+
+### Codex specialist scope
+
+Codex can deliver a specialist's initial message without a child prompt hook. On monitored runs Core asks the lead to start each handoff with a shareable line such as `System2 scope: Review the parser diff; do not edit files.` and give the task a unique, descriptive name such as `s2_review_parser_diff__no_edits`. The name declares the same objective and limits when the message is opaque. Do not put secrets in either field. These summaries do not replace the actual handoff or change what the specialist may do.
+
+For native V2 spawns Core matches the returned canonical task path to the child's own session metadata, checking both session and thread IDs. It reads only the first metadata record at the hook-provided path, not conversation messages. Only the scope line or the explicitly formatted task name goes to the reviewer, never the spawn body. A direct child prompt takes precedence. Without a reliable match (for example, missing session metadata in an ephemeral run), specialist reviews stay paused rather than using the lead's objective. The specialist itself continues.
+
+## Options and lifecycle
+
+- Use one of `claude`, `pi`, `codex`, `agy` after `--monitor`. Optionally add `--monitor-model ID` (exact `provider/id` for Pi), `--interval SECONDS` (default 900, or 15 minutes) and `--monitor-timeout SECONDS` (default 45). Times must be positive and finite. Omit the model for the CLI default outside the project. No fallback to another harness.
+- Put `--no-default` first if needed. It controls overlay inheritance, not monitoring. Use `--` to end options: `/system2 -- --monitor pi` is a literal task. Flags later in task text don't activate monitoring. Plain chat and starting a specialist are not activation commands.
+- Check for the `System2 monitoring active` notice. Missing hook trust, disabled extensions or an incompatible CLI can prevent monitoring. Don't assume it is active just because a prompt mentions it. Reviews are inspection-only and advisory; errors and timeouts do not stop authorized work. A notice can arrive at the next hook. No intervention, no remaining delivery boundary and failure are not approvals.
+- One review per worker at a time. The interval is the delay between checks, not an interrupt deadline. Core uses up to eight recent observations and three prior recommendations. It skips new checks during observed input/approval waits (Antigravity conservatively pauses throughout tools). Delivery may miss a short task. Pending advice expires after the configured timeout. Workers must check whether suggestions still apply.
+- The opt-in is for this invocation, not future conversation turns. A worker's stop or settlement ends its reviews. Start a fresh monitored command to resume after a turn has ended. To disable during work, use the current activation notice's `kill -USR1 PID` from another terminal while the run is active. This cancels reviews, not the worker. For crash recovery, the bridge checks for its launching process after 30 minutes without events. A short-lived hook launcher may make a long idle session appear closed. No scheduler is installed persistently.
+- If an Antigravity lead stops before a known child starts, Core checks [`Stop.fullyIdle`](https://antigravity.google/docs/hooks/#stop). When `fullyIdle` is false, the bridge waits up to 30 minutes for a pending child if no workers remain. A fully idle lead stop, cancellation or error ends that wait. Disabling an active Antigravity run retains a dormant listener until stop so a repeated prompt cannot reactivate it.
+
+## Verification boundary
+
+A native Pi 1.10.0 → Pi 1.10.0 routing smoke used the bundled extension, a 0.2-second interval and scripted local providers for both CLIs. The tool-free monitor reviewed a specialist's read while the lead waited on `subagent`. The first lead request after the child finished contained the tool result and the advice with that child's ID and task. Neither child request contained the advice. The bridge exited and its socket was removed. Routing on the other three workers was checked with adapter events, not new live runs.
+
+Separately, three Antigravity 1.6.7 default-provider reviews used synthetic evidence for a missing-file warning on four hosts. With an existing four-host warning function and evidence of a new registry and signoffs solely for hypothetical hosts, it advised the orchestrator to remove those prerequisites, reuse the function and test all four routes. It returned `no_intervention` both for the required four-route work and for a lone registry class excerpt. These are individual observations, not a quality benchmark.
+
+The packaged adapter suite uses native event fixtures and simulated monitor CLIs for all 16 pairs. In development, Claude Code 2.1.358 → Claude Code and Pi 1.10.0 → Pi ran the actual native commands, delegated specialists and tool-free monitor CLIs with local scripted providers. The next specialist requests contained the advice. These tests check delivery, not model judgment.
+
+Antigravity 1.6.7 → Codex 0.179.0 used disposable project hooks calling the packaged bridge, with slash expansion off, not an installed Core upgrade. A native research child quoted and applied scripted Codex advice before stopping. A separate run with the normal Codex provider returned no intervention. Antigravity's monitor CLI also produced a recommendation from synthetic observations.
+
+Codex 0.179.0 → Antigravity 1.6.7 passed on commit `4cf9a944f51f99d89d0433656765e17efedac97c`. A disposable Codex home used the packaged commands with the plugin path resolved and all ten hooks personally reviewed and trusted. The native Codex CLI used a scripted local provider; the `agy` CLI used its normal provider. The explicit `$system2:system2 --monitor agy --interval 2 --monitor-timeout 35` invocation started monitoring and Codex spawned a V2 specialist. Its thread metadata matched the declared task path. After two failed reads, the child model request at 14.15 seconds contained advice naming `actual.txt` and `expected.txt`, specified only in the child scope. The scripted child then read both files and a receipt, confirming 14 vs 41 before finishing. The bridge, reviewer and socket were gone after exit.
+
+This checks routing and action on advice, not independent Codex model judgment, plugin installation, every live pairing or other CLI versions.

@@ -44,6 +44,10 @@ Open your project and start the workflow explicitly with:
 - If `System2-Pi-Skills <= 0.1.0` is also installed, it already provides `system2_inquiry`, so Core uses that tool instead of registering its own. Pi loads whichever `deliberate-inquiry` skill comes first; both work with that tool. `/system2-doctor` / `system2_runtime_diagnostics` reports which copy is in use. To use Core's copy, update `System2-Pi-Skills` to `0.2.0`, which retires its inquiry copy (`consult` and `stateless-loop` remain untouched), and run `/reload`. Update Core to `1.7.1` first: with Core `1.7.0` or older, `System2-Pi-Skills` `0.2.0` leaves you without inquiry.
 - Use `/system2-doctor` for a read-only summary of the current workflow state and runtime diagnostics (installed System2 revision/source, active `subagent` implementation, `inquiry` status and collision checks, workflow and continuation guard status, legacy or shadowing `.pi/` files, and the most recent settlement metadata). `/system2-compose` and `/system2-profile` work with the bundled compiler. None of these commands start an engineering workflow. See [examples for overlays and profiles](../overlays/codex-pi.md).
 
+### Optional monitoring
+
+Use `/system2 --monitor claude Check the parser` to start [advisory monitoring](../monitoring.md). Use the normal installed Core extension in both lead and child processes; no additional extension or overlay is needed.
+
 ### Optional shared default
 
 With an existing profile named `design`, run these in Pi:

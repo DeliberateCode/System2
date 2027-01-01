@@ -1,6 +1,6 @@
 {
   "backend": "antigravity",
-  "antigravity_plugin_version": "1.7.1",
+  "antigravity_plugin_version": "1.8.0",
   "enforcement": "host-managed",
   "subagent_isolation": "native-plugin-subagents",
   "delegation_mode": "native-subagents",
@@ -48,7 +48,7 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "6c003a3c93cf4910f6107e628aa75803f6e17c0c89f5fce7b5c38bac0c24f397"
+        "sha256": "852b07e1ac9477345ab7f13994dd065ad9afc5570730e1f8a84dd42611db878a"
       },
       {
         "path": "skills/system2/references/human-communication.md",
@@ -64,11 +64,11 @@
       },
       {
         "path": "plugin.json",
-        "sha256": "4594c8fff8391bf4f37f2ee8d857c5442e2990989440b5c993b3222fe5425a7f"
+        "sha256": "40155db863d7618ee8fd0d177b3b3c5a3b265f9052cb30438ff0fe2e4f0939e0"
       },
       {
         "path": "README.md",
-        "sha256": "9d788e7b7751d3e2d63ddb13efdcd22dfa7e8091bb19ab7ae2d385de86bfb2de"
+        "sha256": "41d509e8d3f989612423757ed69a410ccf834ad4f54c23b5a32931788c867d31"
       },
       {
         "path": "assets/logo.svg",
@@ -116,7 +116,7 @@
       },
       {
         "path": "agents/executor.md",
-        "sha256": "714cf29da8d481ec7684c571857ecdfd90a2a39798d556fa163918181e0407be"
+        "sha256": "38975ac79f9fa14735e8b6bd558ed17e33cb9c69fb82d736dd96c0ff7322be86"
       },
       {
         "path": "agents/test-engineer.md",

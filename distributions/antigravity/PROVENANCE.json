@@ -1,6 +1,6 @@
 {
-  "source_sha256": "523d359d60a7af1fe5549c04696cadef54e798fcf45c85b71be1ad637358dc4d",
-  "artifact_sha256": "63479e55c9baf5f1b63b59a35d1366261e10186cceee7c00455f47958fb091de",
+  "source_sha256": "d52666f8e6bd066acf8903f3d47415bd46ab8a8d618ea0a2a3f134c7863d3dd3",
+  "artifact_sha256": "e93439d8f5dc97a6ae55b65741454bcc309795671cfc71396035e3208359c794",
   "artifact_inventory": [
     "README.md",
     "agents/code-reviewer.md",
@@ -79,6 +79,13 @@
     "compiler/system2_compiler/ir/graph.py",
     "compiler/system2_compiler/ir/manifest.py",
     "compiler/system2_compiler/ir/profiles.py",
+    "compiler/system2_compiler/monitoring/__init__.py",
+    "compiler/system2_compiler/monitoring/hook.py",
+    "compiler/system2_compiler/monitoring/monitors.py",
+    "compiler/system2_compiler/monitoring/review.js",
+    "compiler/system2_compiler/monitoring/runtime.py",
+    "compiler/system2_compiler/monitoring/session.py",
+    "compiler/system2_compiler/monitoring/workers.py",
     "compiler/system2_compiler/plugin_adapter.py",
     "compiler/system2_compiler/quality/__init__.py",
     "compiler/system2_compiler/quality/adapters/__init__.py",
@@ -107,6 +114,7 @@
     "compiler/system2_compiler/quality/schemas/quality-policy.schema.json",
     "compiler/system2_compiler/quality/structural.py",
     "compiler/system2_compiler/selection.py",
+    "hooks.json",
     "plugin.json",
     "skills/deliberate-inquiry/SKILL.md",
     "skills/system2-compose/SKILL.md",
@@ -118,9 +126,9 @@
     "skills/system2/references/quality-and-spec-audit.md",
     "system2.antigravity.lock.json"
   ],
-  "generated_from": "System2@6b154bc",
+  "generated_from": "System2@d5cf0fa",
   "generator": "compiler/tools/regen_all.py",
-  "channel_version": "1.7.1",
+  "channel_version": "1.8.0",
   "compiler_version": "0.1.0",
-  "generated_at": "2026-12-31T22:09:06.493516+00:00"
+  "generated_at": "2027-01-01T05:01:08.780595+00:00"
 }

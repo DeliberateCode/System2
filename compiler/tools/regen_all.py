@@ -217,10 +217,32 @@ def _channel_compiler_template(ctx: _Context) -> str:
     return os.path.join(ctx.compiler_root, "tools", "templates", "channel_compiler.py.template")
 
 
+def _monitor_hooks(channel: str) -> dict:
+    script = "compiler/system2_compiler/monitoring/hook.py"
+    agy = channel == "antigravity"
+    command = (f"python3 -ISB ./{script} agy" if agy else
+               f'python3 -ISB "${{PLUGIN_ROOT}}/{script}" codex')
+    handler = {"type": "command", "command": command, "timeout": 5}
+    if agy:
+        return {"system2-monitor": {
+            "PreInvocation": [handler], "Stop": [handler],
+            "PreToolUse": [{"matcher": "*", "hooks": [handler]}],
+            "PostToolUse": [{"matcher": "*", "hooks": [handler]}],
+        }}
+    return {"hooks": {name: [{"hooks": [handler]}] for name in (
+        "UserPromptSubmit", "SubagentStart", "SubagentStop", "PreToolUse", "PostToolUse",
+        "PermissionRequest", "PreModelRequest", "Stop", "Interrupt", "SessionEnd")}}
+
+
 def _bundle_channel_compiler(dest: str, channel: str, ctx: _Context) -> None:
     """Ship the same compiler and base inputs the source CLI already uses."""
     root = os.path.join(dest, "compiler")
     build_bundle._copy_subtree(ctx.compiler_root, root)
+    if channel in ("codex", "antigravity"):
+        # Package-owned hooks only. Workspace composition never emits executable hooks.
+        target = Path(dest, "hooks", "hooks.json") if channel == "codex" else Path(dest, "hooks.json")
+        target.parent.mkdir(exist_ok=True)
+        target.write_text(json.dumps(_monitor_hooks(channel), indent=2) + "\n", encoding="utf-8")
     for _label, source, _trusted_root in _plugin_graph_inputs(ctx):
         _require_file(source, "bundled workflow input", trusted_root=ctx.plugin_root)
         path = os.path.join(root, "base", os.path.relpath(source, ctx.plugin_root))

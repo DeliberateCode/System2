@@ -1574,4 +1574,56 @@ function evalBoundary(state, overrides = {}) {
   assert.equal(completedRes.state.active, false);
 }
 
-console.log("pi_workflow_unit.mjs: all 26 behavioral scenarios + metadata + diagnostics checks passed.");
+// Pi emits UI lifecycle events independently; the second must not overtake
+// the first transport. Hold callbacks explicitly rather than racing timers.
+{
+  const { default: cp } = await import("node:child_process");
+  const { syncBuiltinESMExports } = await import("node:module");
+  const original = cp.execFile;
+  const sent = [];
+  let release;
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  try {
+    cp.execFile = (_exe, _args, _opts, done) => ({
+      stdin: {
+        on() { return this; },
+        end(input) {
+          const { name, session } = JSON.parse(input);
+          sent.push([session, name]);
+          if (name === "wait") release = () => done(null, "{}");
+          else done(null, JSON.stringify(name === "start" ? { assignment: "test" } : {}));
+        },
+      },
+    });
+    syncBuiltinESMExports();
+    const { registerMonitor } = await import("../../distributions/pi/subagents/monitor.ts");
+    const handlers = {};
+    const monitor = registerMonitor({ on: (name, fn) => { handlers[name] = fn; } }, () => false);
+    const ctx = { sessionManager: { getSessionId: () => "old" } };
+    await monitor.start(ctx, "test");
+    const wait = handlers.ui_prompt_start({}, ctx);
+    const resume = handlers.ui_prompt_end({}, ctx);
+    const context = handlers.context({ messages: [] }, ctx);
+    await tick();
+    assert.deepEqual(sent, [["old", "start"], ["old", "wait"]]);
+    release();
+    await Promise.all([wait, resume, context]);
+    assert.deepEqual(sent.slice(-2), [["old", "resume"], ["old", "context"]]);
+
+    const cancelled = handlers.ui_prompt_start({}, ctx);
+    await tick();
+    const end = handlers.ui_prompt_end({}, ctx);
+    const stop = handlers.session_shutdown({}, ctx);
+    const next = { sessionManager: { getSessionId: () => "new" } };
+    const start = monitor.start(next, "new task");
+    release();
+    await Promise.all([cancelled, end, stop, start]);
+    await handlers.context({ messages: [] }, next);
+    assert.deepEqual(sent.slice(4), [["old", "wait"], ["old", "stop"], ["new", "start"], ["new", "context"]]);
+  } finally {
+    cp.execFile = original;
+    syncBuiltinESMExports();
+  }
+}
+
+console.log("pi_workflow_unit.mjs: all 26 behavioral scenarios + metadata + diagnostics + monitor ordering checks passed.");

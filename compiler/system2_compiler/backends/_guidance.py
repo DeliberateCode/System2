@@ -376,10 +376,11 @@ def use_workspace_overlay(target: str, lock: str, workflow: str, compose_ref: st
     )
     return [
         "## Select guidance before acting", "",
-        f"Only a new explicit `{command} [--no-default] [--] <task>` selects guidance, "
+        f"Only a new explicit `{command} [--no-default] [--monitor <harness> ...] [--] <task>` selects guidance, "
         "not chat, quoted invocations, utilities, direct roles or continuation. A bare "
         "invocation authorizes no work. Only a standalone leading `--no-default` requests "
-        "bypass. A leading `--` alone or after that option ends parsing. Remove these "
+        "bypass. After optional `--no-default`, consume only the leading monitoring block described below. "
+        "A leading `--` alone or after options ends parsing. Remove these "
         f"prefixes only; later options are literal. {request}", "",
         "Use only the installed resolver. Check locks only in trusted projects. "
         "Selection is read-only; guidance never grants work approval or changes gates or leases. "

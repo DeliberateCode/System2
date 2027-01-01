@@ -363,15 +363,18 @@ def check_allowlist_file_count_in_allowlists():
     )
 
 
-def check_hooks_hooks_json_does_not_exist():
-    """hooks/hooks.json does NOT exist"""
-    exists = file_exists(f"{PLUGIN_DIR}/hooks/hooks.json")
-    record(
-        'File Inventory: hooks/hooks.json does NOT exist',
-        "plugin/hooks/hooks.json does NOT exist",
-        not exists,
-        "plugin/hooks/hooks.json exists but should not" if exists else "",
-    )
+def check_monitor_hooks():
+    """Only the fixed first-party monitor may register plugin-wide handlers."""
+    hooks = json.loads(read_file("plugin/hooks/hooks.json"))["hooks"]
+    expected = {"UserPromptSubmit", "SubagentStart", "SubagentStop", "PreToolUse", "PostToolUse",
+                "PostToolUseFailure", "PostToolBatch", "PermissionRequest", "Elicitation",
+                "Stop", "StopFailure", "Interrupt", "SessionEnd"}
+    script = "scripts/_system2_compiler/system2_compiler/monitoring/hook.py"
+    command = f'python3 -ISB "${{CLAUDE_PLUGIN_ROOT}}/{script}" claude'
+    handler = [{"hooks": [{"type": "command", "command": command, "timeout": 5}]}]
+    record("First-party monitor hook inventory", "Only fixed advisory handlers shipped",
+           hooks == dict.fromkeys(expected, handler) and file_exists(f"{PLUGIN_DIR}/{script}"),
+           "Missing or unexpected global hook")
 
 
 def check_plugin_json_valid_json_with_correct_fields():
@@ -2599,7 +2602,7 @@ ALL_EVALS = [
     check_md_files_in_claude_agents,
     check_hook_file_counts_in_hooks,
     check_allowlist_file_count_in_allowlists,
-    check_hooks_hooks_json_does_not_exist,
+    check_monitor_hooks,
     # Manifests
     check_plugin_json_valid_json_with_correct_fields,
     check_marketplace_json_valid_json_with_correct_fields,

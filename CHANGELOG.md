@@ -7,6 +7,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-31
+
+### Added
+
+- Optional first-party metacognitive monitoring on native System2 starts. Choose Claude Code, Pi, Codex or Antigravity independently with `--monitor`, and optionally set `--monitor-model`, `--interval` and `--monitor-timeout`. Reviews are advisory, never approvals. See [setup, data sharing and host limits](docs/monitoring.md). No overlay or separate launcher is required.
+
 ## [1.7.1] - 2026-12-31
 
 ### Added

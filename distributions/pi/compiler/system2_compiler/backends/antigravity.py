@@ -237,7 +237,7 @@ def _build_orchestrator_files(
         "## Runtime boundary",
         "",
         _RUNTIME_BOUNDARY,
-        "System2 does not install hooks or modify Antigravity configuration.",
+        "System2 bundles opt-in monitoring hooks without modifying Antigravity configuration.",
         "",
     ])
     extra_files: List[Tuple[str, str]] = []

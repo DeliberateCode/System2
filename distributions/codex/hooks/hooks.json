@@ -1,0 +1,114 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreModelRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
