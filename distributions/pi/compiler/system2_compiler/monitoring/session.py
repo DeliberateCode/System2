@@ -50,13 +50,13 @@ async def serve(listener, host, root, owner):
         loop.add_signal_handler(sig, done.set)
 
     def disable():
+        # Keep suppressing repeated agy activation prompts until Stop, but
+        # a pending-only bridge has already seen its lead stop.
+        if host != 'agy' or not run or not run.workers:
+            done.set()
         if run:
             run.disabled = True
             run.clear()
-        # agy repeats the activation prompt every invocation. Stay dormant until
-        # Stop so it cannot immediately start another monitor after disablement.
-        if host != 'agy':
-            done.set()
 
     loop.add_signal_handler(signal.SIGUSR1, disable)
 
@@ -97,15 +97,20 @@ async def serve(listener, host, root, owner):
             if event.get('hookEventName') == 'Stop' and event.get('conversationId') == root:
                 done.set()
             return {}
-        expiry.cancel()
-        expiry = loop.call_later(1800, idle)
+        was_active = bool(run.workers)
         advice = workers.handle(event)
+        # Pending handoffs get one idle window, never renewed by the owner's
+        # liveness or repeated Stop events. Registration restores normal expiry.
+        if was_active or run.workers:
+            expiry.cancel()
+            expiry = loop.call_later(1800, idle if run.workers else done.set)
         result = {'advice': advice} if advice else {}
         if host == 'pi' and prompt is not None:
             result['assignment'] = run.assignment
         if run.notice and (host != 'agy' or event['hookEventName'] == 'PreInvocation'):
             result['notice'], run.notice = run.notice, None
-        if not run.workers or (host == 'pi' and root not in run.workers):
+        pending = host == 'agy' and workers.handoffs
+        if (not run.workers and not pending) or (host == 'pi' and root not in run.workers):
             done.set()
         return result
 

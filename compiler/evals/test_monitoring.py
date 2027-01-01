@@ -396,7 +396,29 @@ class PackagedRoutes(TestCase):
                     with self.subTest(worker=worker, monitor=monitor):
                         self.route(worker, monitor, directory)
 
-    def route(self, worker, monitor, directory):
+    def test_agy_lead_stops_before_child_registers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tool = Path(directory, 'pi')
+            tool.write_text(FAKE)
+            tool.chmod(0o700)
+            self.route('agy', 'pi', directory, stop_first=True)
+
+    def test_agy_terminal_stop_discards_pending_handoff(self):
+        for idle, reason in [(True, 'NO_TOOL_CALL'), (False, 'USER_CANCELED'), (False, 'ERROR')]:
+            with self.subTest(idle=idle, reason=reason):
+                root = uuid.uuid4().hex
+                handle('agy', dict(conversationId=root, hookEventName='PreInvocation',
+                                   lastUserInput='/system2 --monitor pi audit'))
+                path = Path(endpoint('agy', root))
+                self.assertTrue(path.exists())
+                handle('agy', dict(conversationId=root, hookEventName='PostToolUse',
+                                   toolCall=dict(name='invoke_subagent', args=dict(Prompt='verify counts')),
+                                   result='{"conversationId": "child"}'))
+                handle('agy', dict(conversationId=root, hookEventName='Stop',
+                                   fullyIdle=idle, terminationReason=reason))
+                self.assert_closed(path)
+
+    def route(self, worker, monitor, directory, *, stop_first=False):
         root = str(os.getpid()) if worker == 'pi' else uuid.uuid4().hex
         capture = Path(directory, root)
         env = dict(os.environ, CAPTURE=str(capture), PATH=directory + os.pathsep + os.environ['PATH'])
@@ -439,8 +461,11 @@ class PackagedRoutes(TestCase):
                 emit(conversationId=root, hookEventName='PostToolUse',
                      toolCall=dict(name='invoke_subagent', args=dict(Prompt='verify counts')),
                      result='Created the following subagent:\n{"conversationId": "child"}\nWait for result.')
-                child('PreInvocation', lastUserInput='')
-                emit(conversationId=root, hookEventName='Stop')
+                if not stop_first:
+                    child('PreInvocation', lastUserInput='')
+                emit(conversationId=root, hookEventName='Stop', fullyIdle=False, terminationReason='NO_TOOL_CALL')
+                if stop_first:
+                    child('PreInvocation', lastUserInput='')
                 child('PostToolUse', toolCall={'name': 'run_command', 'args': 'check'}, result='failed')
                 child('PreInvocation', lastUserInput='')
             elif worker == 'codex':
@@ -481,12 +506,13 @@ class PackagedRoutes(TestCase):
             if worker == 'pi':
                 emit(leadPid=root, session=root, name='stop')
             elif worker == 'agy':
-                child('Stop')
-                emit(conversationId=root, hookEventName='Stop')
+                child('Stop', fullyIdle=True, terminationReason='NO_TOOL_CALL')
             else:
                 child('SubagentStop')
                 emit(session_id=root, hook_event_name='Stop')
-        path = Path(endpoint(worker, root))
+        self.assert_closed(Path(endpoint(worker, root)))
+
+    def assert_closed(self, path):
         end = time.monotonic() + 2
         while path.exists() and time.monotonic() < end:
             time.sleep(.02)

@@ -171,11 +171,19 @@ class Workers:
         key, name = event['conversationId'], event['hookEventName']
         worker = self.run.workers.get(key)
         if name == 'Stop':
+            # A lead may stop its own loop before a spawned child first runs.
+            if key == self.root:
+                terminal = event.get('terminationReason') in ('USER_CANCELED', 'ERROR')
+                if terminal or event.get('fullyIdle') is not False:
+                    self.handoffs.clear()
+                if terminal or event.get('fullyIdle') is True:
+                    self.run.clear()
+                    return
             self.run.stop(key)
             self.handoffs.pop(key, None)
         elif name == 'PreInvocation':
-            prompt = self.run.assignment if key == self.root else (
-                event.get('lastUserInput') or self.handoffs.pop(key, None))
+            handoff = self.handoffs.pop(key, None)
+            prompt = self.run.assignment if key == self.root else (event.get('lastUserInput') or handoff)
             if not worker or (prompt and prompt != worker.task):
                 worker = self.run.start(key, prompt or 'Scope unavailable')
                 if not prompt:
