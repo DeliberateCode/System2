@@ -8,7 +8,7 @@ type Reply = { notice?: string; advice?: string; assignment?: string; attached?:
 // The bundled subagent runs a fresh Pi process. Its parent PID identifies the
 // local bridge; no process-wide environment mutation or change to upstream Pi.
 export function registerMonitor(pi: ExtensionAPI, specialist: (ctx: ExtensionContext) => boolean) {
-  let active: { session: string; child: boolean } | undefined;
+  let active: { session: string; child: boolean; stopping?: Promise<Reply> } | undefined;
   const calls = new Map<string, unknown>();
   let queue = Promise.resolve();
 
@@ -16,7 +16,7 @@ export function registerMonitor(pi: ExtensionAPI, specialist: (ctx: ExtensionCon
   // dispatch, not socket arrival, including context requests and teardown.
   async function send(ctx: ExtensionContext, name: string, data = {}): Promise<Reply> {
     const run = active;
-    if (!run) return {};
+    if (!run || run.stopping) return {};
     const leadPid = run.child ? process.ppid : process.pid;
     const input = JSON.stringify({ name, ...run, leadPid, ...data });
     const pending = queue.then<Reply>(() => {
@@ -31,25 +31,33 @@ export function registerMonitor(pi: ExtensionAPI, specialist: (ctx: ExtensionCon
       calls.clear();
     }
     if (reply.notice && !(run.child && name === "start" && !reply.attached)) {
-      if (ctx.hasUI) ctx.ui.notify(reply.notice, reply.assignment ? "info" : "warning");
+      const info = reply.assignment || reply.notice.startsWith("System2 monitor reviews:");
+      if (ctx.hasUI) ctx.ui.notify(reply.notice, info ? "info" : "warning");
       else console.error(reply.notice);
     }
-    return reply;
+    return run.stopping ? {} : reply;
   }
 
   async function stop(ctx: ExtensionContext) {
-    const stopped = send(ctx, "stop");
-    active = undefined;
+    const run = active;
+    if (!run) return;
+    // Drain already-dispatched events and final notices, but accept no more work or advice.
+    run.stopping ??= send(ctx, "stop");
     calls.clear();
-    await stopped;
+    try {
+      await run.stopping;
+    } finally {
+      if (active === run) active = undefined;
+    }
   }
 
   async function start(ctx: ExtensionContext, prompt: string, isChild = false) {
     if (process.env.S2_META_REVIEW) return;
     const run = { session: ctx.sessionManager.getSessionId(), child: isChild };
+    calls.clear();
     active = run;
     const result = await send(ctx, "start", { prompt });
-    if (active !== run) return;
+    if (active !== run || active.stopping) return;
     if (isChild ? !result.attached : !result.assignment) active = undefined;
     return result;
   }
@@ -71,20 +79,22 @@ export function registerMonitor(pi: ExtensionAPI, specialist: (ctx: ExtensionCon
   pi.on("ui_prompt_start", async (_, ctx) => { await send(ctx, "wait", { reason: "ui" }); });
   pi.on("ui_prompt_end", async (_, ctx) => { await send(ctx, "resume", { reason: "ui" }); });
   pi.on("tool_execution_start", async (event, ctx) => {
-    if (!active) return;
+    if (!active || active.stopping) return;
     calls.set(event.toolCallId, event.args);
     if (event.toolName === "subagent") await send(ctx, "wait", { reason: `subagent:${event.toolCallId}` });
   });
   pi.on("tool_execution_end", async (event, ctx) => {
-    if (!active) return;
+    if (!active || active.stopping || !calls.has(event.toolCallId)) return;
     const args = calls.get(event.toolCallId);
     calls.delete(event.toolCallId);
+    // Only the model-facing result, never details.results[].messages.
+    const text = event.result?.content?.flatMap((p: { type: string; text?: string }) => p.type === "text" ? [p.text] : []);
+    const result = { error: event.isError, text };
     if (event.toolName === "subagent") {
-      await send(ctx, "resume", { reason: `subagent:${event.toolCallId}` });
+      await send(ctx, "resume", { reason: `subagent:${event.toolCallId}`, args, result });
       return;
     }
-    const text = event.result?.content?.flatMap((p: { type: string; text?: string }) => p.type === "text" ? [p.text] : []);
-    await send(ctx, "tool", { tool: event.toolName, args: args ?? {}, result: { error: event.isError, text } });
+    await send(ctx, "tool", { tool: event.toolName, args: args ?? {}, result });
   });
   pi.on("context", async (event, ctx) => {
     const { advice } = await send(ctx, "context");

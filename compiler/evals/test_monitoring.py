@@ -12,7 +12,7 @@ from unittest import IsolatedAsyncioTestCase, TestCase, mock, skipUnless
 
 from system2_compiler.monitoring.hook import COMMAND, endpoint, handle, options
 from system2_compiler.monitoring.monitors import execute, parse, review
-from system2_compiler.monitoring.runtime import Run
+from system2_compiler.monitoring.runtime import Review, Run
 from system2_compiler.monitoring.session import owner_alive
 from system2_compiler.monitoring.workers import Workers
 
@@ -23,6 +23,137 @@ NUDGE = dict(recipient='worker', evidence='exit 1', problem='untested', action='
 
 
 class Runtime(IsolatedAsyncioTestCase):
+    async def test_only_lead_trajectory_excerpts_specialist_task(self):
+        run = Run('audit', 60, 1, mock.AsyncMock())
+        self.addAsyncCleanup(run.close)
+        run.lead = 'lead'
+        lead = run.start(run.lead, run.assignment)
+        task = 'context ' * 100 + 'Do not edit files. ' + 'details ' * 100
+        child = run.start('child', task)
+        self.assertEqual(Review(child).request()['task'], task)
+        summary = Review(lead).request()['trajectory']['specialists'][0]['task']
+        self.assertNotIn('Do not edit files.', summary)
+
+    async def test_hour_of_short_pi_delegations(self):
+        loop = asyncio.get_running_loop()
+        now = loop.time()
+        reviews = []
+
+        async def review(request):
+            reviews.append((elapsed, request))
+            return NUDGE
+
+        run = Run('repair parser; do not publish', 900, 45, review)
+        self.addAsyncCleanup(run.close)
+        bridge = Workers(run, 'pi', 'lead')
+
+        def event(name, session='lead', **fields):
+            return bridge.handle(dict(name=name, session=session, **fields))
+
+        with mock.patch.object(loop, 'time', lambda: now + elapsed), mock.patch.object(loop, 'slow_callback_duration', 120):
+            elapsed = 0
+            event('start', prompt=run.assignment)
+            for n in range(10):
+                child, task = f'child{n}', f'check stage {n}; no release'
+                event('wait', reason='subagent:job')
+                event('start', child, prompt='Task: ' + task)
+                event('tool', child, tool='bash', args={'command': 'check parser'},
+                      result=dict(error=True, text=['missing fixture']))
+                await asyncio.sleep(0)
+                for _ in range(6):
+                    elapsed += 60
+                    # Run due timers and their continuations before the next native event.
+                    for _ in range(3):
+                        await asyncio.sleep(0)
+                self.assertIsNone(event('context'))
+                event('stop', child)
+                event('resume', reason='subagent:job', args=dict(task=task),
+                      result=dict(error=False, text=[f'finished stage {n}']))
+                message = event('context')
+                if n == 2:  # 180 seconds after the first review, beyond the inference timeout.
+                    self.assertIn('read log', message)
+                else:
+                    self.assertIsNone(message)
+                self.assertIsNone(event('context'))
+            self.assertEqual([t for t, _ in reviews], [900, 1800, 2700, 3600])
+            for _, request in reviews:
+                self.assertEqual(request['worker'], 'lead')
+                self.assertEqual(request['assignment'], run.assignment)
+                self.assertIn('missing fixture', str(request['trajectory']))
+            first, last = reviews[0][1]['trajectory'], reviews[-1][1]['trajectory']
+            self.assertIn('finished stage 1', str(reviews[0][1]['evidence']))
+            for evidence in ('check stage 0', 'check stage 2'):
+                self.assertIn(evidence, str(first))
+            self.assertEqual(last['started'], 10)
+            self.assertEqual(last['completed'], 9)
+            self.assertEqual(last['repeated'], 9)
+            self.assertEqual(last['observations'], 10)
+            self.assertEqual(last['failures'], 10)
+            self.assertLessEqual(len(last['specialists']), 8)
+            self.assertNotIn('check stage 0', str(last))
+            self.assertIn('delivered=1', run.activity())
+
+    async def test_assignment_advice_during_delegation(self):
+        for change in ('unrelated', 'retry', 'read', 'replace', 'cancel'):
+            with self.subTest(change=change):
+                reviewed = asyncio.Event()
+
+                async def review(request):
+                    if request['worker'] == 'lead':
+                        reviewed.set()
+                        return NUDGE if not request['prior'] else None
+
+                run = Run('audit', .005, 45, review)
+                self.addAsyncCleanup(run.close)
+                bridge = Workers(run, 'pi', 'lead')
+                lead = run.start('lead', 'audit')
+                lead.wait('subagent:batch')
+                child = run.start('child', 'check')
+                child.observe('check', 'parser', 'broken')
+                bridge.pi(dict(session='lead', name='wait', reason='ui'))
+                await asyncio.sleep(.02)
+                self.assertFalse(reviewed.is_set())
+                bridge.pi(dict(session='lead', name='resume', reason='ui'))
+                await asyncio.wait_for(reviewed.wait(), 1)
+                first = lead.pending
+                self.assertIsNotNone(first)
+                reviewed.clear()
+                child.observe('check', 'other', 'ok')
+                await asyncio.wait_for(reviewed.wait(), 1)
+                self.assertIs(lead.pending, first)
+                if change == 'retry':
+                    child.observe('check', 'parser', 'fixed')
+                elif change == 'read':
+                    child.observe('read', {'path': 'log'}, 'ok')
+                elif change == 'replace':
+                    run.start('child', 'new')
+                run.stop('child', cancel=change == 'cancel')
+                self.assertIsNone(lead.take())
+                lead.wait('subagent:batch', False)
+                self.assertEqual(bool(lead.take()), change == 'unrelated')
+                self.assertIsNone(lead.take())
+                await run.close()
+
+    async def test_activity_is_coalesced_and_content_free(self):
+        check = mock.AsyncMock(side_effect=[None, ValueError('sensitive'), NUDGE])
+        run = Run('sensitive', .005, 1, check)
+        self.addAsyncCleanup(run.close)
+        run.lead = 'sensitive'
+        worker = run.start(run.lead, run.assignment)
+        for n in range(3):
+            worker.observe('sensitive', 'sensitive', n)
+            async with asyncio.timeout(1):
+                while check.await_count <= n:
+                    await asyncio.sleep(.001)
+        worker.observe('sensitive', 'sensitive', 'changed')
+        self.assertIsNone(worker.take())
+        status = run.activity()
+        for counter in ('lead=3', 'no_intervention=1', 'failed=1', 'queued=1', 'discarded=1'):
+            self.assertIn(counter, status)
+        self.assertNotIn('sensitive', run.notice + status)
+        self.assertNotIn(NUDGE['action'], status)
+        self.assertIsNone(run.activity())
+
     async def test_overlapping_pi_delegations_keep_child_registration_open(self):
         run = Run('investigate', 60, 1, mock.AsyncMock())
         self.addAsyncCleanup(run.close)
@@ -62,9 +193,13 @@ class Runtime(IsolatedAsyncioTestCase):
 
     async def test_codex_concurrent_handoffs_require_verified_child_scope(self):
         requests = {}
+        lead_reviews = []
         ready = asyncio.Event()
 
         async def review(request):
+            if request['worker'] == 'lead':
+                lead_reviews.append(request)
+                return
             requests[request['worker']] = request['task']
             ready.set()
 
@@ -94,7 +229,7 @@ class Runtime(IsolatedAsyncioTestCase):
                                    check=True, capture_output=True)
                 for name in ('SubagentStart', 'PreModelRequest'):
                     event(name, child, transcript_path=str(path))
-                event('PostToolUse', child, tool_name='Bash', tool_response='observed')
+                event('PostToolUse', child, tool_name='Bash', tool_response=f'observed {child}')
 
             editor = 's2_edit_parser__no_release'
             spawn(editor, 'opaque payload')
@@ -115,13 +250,98 @@ class Runtime(IsolatedAsyncioTestCase):
             for tool in ('collaborationsend_message', 'collaborationfollowup_task', 'wait_agent'):
                 event('PostToolUse', tool_name=tool, tool_input=dict(message='opaque'))
             self.assertFalse(run.workers['lead'].history)
+            await asyncio.sleep(.03)
+            self.assertIn('Review diff; no edits', str(lead_reviews))
+            for private in ('Private instructions', 'opaque', 'not transcript evidence', 'observed wrong', 'observed unknown'):
+                self.assertNotIn(private, str(lead_reviews))
+
+    async def test_agy_foreground_delegation(self):
+        reviews = asyncio.Queue()
+
+        async def review(request):
+            if request['worker'] == 'lead':
+                reviews.put_nowait(request)
+                if 'trajectory' in request:
+                    return NUDGE
+
+        run = Run('audit', .005, 1, review)
+        self.addAsyncCleanup(run.close)
+        bridge = Workers(run, 'agy', 'lead')
+
+        def event(name, key='lead', **fields):
+            return bridge.handle(dict(conversationId=key, rootConversationId='lead', hookEventName=name, **fields))
+
+        event('PreInvocation')
+        lead = run.workers['lead']
+        task = 'verify counts ' + 'context ' * 200 + 'no edits'
+        call = dict(name='invoke_subagent', args=dict(Prompt=task, other='private args'))
+        event('PreToolUse', toolCall=call)
+        self.assertTrue(lead.paused())
+        event('PostToolUse', toolCall=call, result='Created the following subagent:\n'
+              '{"conversationId":"child","transcript":"private history"}\nWait for result.')
+        self.assertFalse(lead.paused())
+        request = await asyncio.wait_for(reviews.get(), 1)
+        self.assertIn('verify counts', str(request['evidence']))
+        self.assertNotIn(task, str(request))
+        self.assertNotIn('private', str(request))
+
+        event('PreInvocation', 'child', lastUserInput='')
+        self.assertEqual(run.workers['child'].task, task)
+        check = dict(name='run_command', args=dict(CommandLine='check'))
+        event('PreToolUse', 'child', toolCall=check)
+        self.assertTrue(lead.paused())
+        event('PostToolUse', 'child', toolCall=check, result='missing fixture')
+        self.assertIsNone(event('PreInvocation', 'child', lastUserInput=''))
+        request = await asyncio.wait_for(reviews.get(), 1)
+        self.assertIn('missing fixture', str(request['trajectory']))
+        self.assertIsNotNone(lead.pending)
+        self.assertIsNone(lead.take())
+        self.assertIsNone(event('PreInvocation', 'child', lastUserInput=''))
+        event('Stop', 'child', fullyIdle=False)
+        self.assertIn('read log', event('PreInvocation'))
+        self.assertIsNone(event('PreInvocation'))
+
+    async def test_agy_delegation_does_not_clear_other_waits(self):
+        run = Run('audit', 60, 1, mock.AsyncMock())
+        self.addAsyncCleanup(run.close)
+        bridge = Workers(run, 'agy', 'lead')
+
+        def event(name, **fields):
+            return bridge.handle(dict(conversationId='lead', hookEventName=name, **fields))
+
+        event('PreInvocation')
+        lead = run.workers['lead']
+        spawn = dict(name='invoke_subagent', args=dict(Prompt='verify counts'))
+        pending = dict(name='invoke_subagent', args=dict(Prompt='unconfirmed'))
+        for other in (dict(name='run_command', args=dict(CommandLine='check')), pending):
+            event('PreToolUse', toolCall=other)
+            event('PreToolUse', toolCall=spawn)
+            self.assertTrue(lead.paused())
+            event('PostToolUse', toolCall=spawn, result='{"conversationId":"child"}')
+            self.assertTrue(lead.paused())
+            event('PreInvocation')
+            self.assertFalse(lead.paused())
+        for response in (dict(result='unrecognized response'), dict(error='denied', result='{"conversationId":"x"}')):
+            event('PreToolUse', toolCall=pending)
+            event('PostToolUse', toolCall=pending, **response)
+            self.assertTrue(lead.paused())
+            self.assertNotIn('unconfirmed', str(Review(lead).request()))
+            self.assertNotIn('x', bridge.handoffs)
+            event('PreInvocation')
 
     async def test_orchestration_advice_at_native_lead_boundary(self):
         for host in COMMAND:
             with self.subTest(host=host):
                 ready = asyncio.Event()
 
+                assignment = asyncio.Event()
+                requests = []
+
                 async def review(request):
+                    if request['worker'] == 'lead':
+                        requests.append(request)
+                        assignment.set()
+                        return None
                     ready.set()
                     return dict(NUDGE, recipient='orchestrator', action='Withdraw registry prerequisite')
 
@@ -152,6 +372,10 @@ class Runtime(IsolatedAsyncioTestCase):
                 child = run.workers['child']
                 child.observe('check', 'registry', 'exit 1')
                 await asyncio.wait_for(ready.wait(), 1)
+                await asyncio.wait_for(assignment.wait(), 1)
+                self.assertEqual(requests[0]['assignment'], 'warn on all four hosts')
+                self.assertIn(task, str(requests[0]['trajectory']))
+                self.assertIn('registry', str(requests[0]['trajectory']))
                 self.assertIsNone(child.take())
                 if host == 'pi':
                     bridge.pi(dict(session='child', name='stop'))
@@ -164,7 +388,12 @@ class Runtime(IsolatedAsyncioTestCase):
                 else:
                     hook('SubagentStop', 'child')
                     if host == 'claude':
-                        self.assertIsNone(hook('PostToolUse', tool_name='Agent'))
+                        response = dict(content=[dict(type='text', text='check failed'),
+                                                 dict(type='other', value='not evidence')], transcript='private')
+                        self.assertIsNone(hook('PostToolUse', tool_name='Agent', tool_input=dict(prompt=task),
+                                               tool_response=response))
+                        result = run.workers['lead'].history[-1][0]
+                        self.assertEqual((result['input'], json.loads(result['outcome'])), (task, ['check failed']))
                         message = hook('PostToolBatch')
                     else:
                         message = hook('PostToolUse', tool_name='collaborationwait_agent')
@@ -211,13 +440,54 @@ class Runtime(IsolatedAsyncioTestCase):
                     self.assertEqual(bool(lead.take()), recipient == 'orchestrator' and activity == 'unrelated')
                     await run.close()
 
+    async def test_sibling_activity_only_supersedes_matching_routed_advice(self):
+        for queued in (False, True):
+            for activity in ('retry', 'read', 'unrelated', 'unscoped', 'worker'):
+                with self.subTest(queued=queued, activity=activity):
+                    ready = asyncio.Event()
+
+                    def observe():
+                        sibling = run.start('B', None if activity == 'unscoped' else 'verify')
+                        if activity == 'read':
+                            sibling.observe('read_file', {'path': 'log'}, 'ok', failed=False)
+                        else:
+                            command = 'other' if activity == 'unrelated' else 'check'
+                            sibling.observe('exec_command', {'cmd': command}, 'ok', failed=False)
+                        run.stop('B')
+
+                    async def review(request):
+                        if request['worker'] != 'A':
+                            return None
+                        if not queued:
+                            observe()
+                        ready.set()
+                        return NUDGE if activity == 'worker' else dict(NUDGE, recipient='orchestrator')
+
+                    run = Run('audit', .005, 1, review)
+                    self.addAsyncCleanup(run.close)
+                    run.lead = 'lead'
+                    lead = run.start('lead', 'audit')
+                    child = run.start('A', 'check')
+                    child.observe('exec_command', {'cmd': 'check'}, 'exit 1', failed=True)
+                    await asyncio.wait_for(ready.wait(), 1)
+                    if queued:
+                        if activity != 'worker':
+                            run.stop('A')
+                        observe()
+                    self.assertEqual(bool(child.take()), activity == 'worker')
+                    self.assertEqual(bool(lead.take()), activity in ('unrelated', 'unscoped'))
+                    self.assertEqual(run.counts['discarded'], int(activity in ('retry', 'read')))
+                    await run.close()
+
     async def test_routed_advice_lifetime_and_deduplication(self):
         for case in ('retry', 'lead-read', 'replace-child', 'replace-run', 'cancel', 'complete',
-                     'expired', 'duplicate', 'self'):
+                     'delayed', 'duplicate', 'self'):
             with self.subTest(case=case):
                 ready = asyncio.Event()
 
                 async def review(request):
+                    if request['worker'] == 'lead' and case != 'self':
+                        return None
                     ready.set()
                     return dict(NUDGE, recipient='orchestrator')
 
@@ -242,8 +512,10 @@ class Runtime(IsolatedAsyncioTestCase):
                     bridge.handle(dict(session_id='lead', hook_event_name='Interrupt', agent_id='child'))
                 elif case == 'complete':
                     await run.close()
-                elif case == 'expired':
-                    source.pending = (time.monotonic() - 2, source.pending[1])
+                elif case == 'delayed':
+                    run.stop('child')
+                    with mock.patch('time.monotonic', return_value=time.monotonic() + 600):
+                        self.assertIn('read log', lead.take())
                 elif case == 'duplicate':
                     ready.clear()
                     run.start('second', 'another check').observe('check', 'B', 1)
@@ -309,7 +581,7 @@ class Runtime(IsolatedAsyncioTestCase):
         event('PostToolBatch', agent_id='child', tool_calls=[
             dict(tool_name='Edit', tool_use_id='denied'), dict(tool_name='Edit', tool_use_id='other')])
         await asyncio.sleep(.03)
-        self.assertEqual(check.call_args.args[0]['task'], 'fix A')
+        self.assertIn('fix A', [call.args[0]['task'] for call in check.call_args_list])
         self.assertFalse(event('PreToolUse', session='other', agent_id='child', tool_name='Read'))
         self.assertFalse(event('PreToolUse', tool_name='Read'))
         self.assertIsNotNone(run.workers['child'].pending)
@@ -550,8 +822,11 @@ text = sys.stdin.read()
 if name == 'agy':
     text = json.loads(text)['message']['content']
 payload = json.loads(text.splitlines()[-1])
-Path(os.environ['CAPTURE']).write_text(json.dumps([name, payload]))
-reply = json.dumps(dict(status='advice', recipient='worker', evidence='failed', problem='not checked', action='inspect counts'))
+if payload['worker'] == 'child':
+    Path(os.environ['CAPTURE']).write_text(json.dumps([name, payload]))
+    reply = json.dumps(dict(status='advice', recipient='worker', evidence='failed', problem='not checked', action='inspect counts'))
+else:
+    reply = json.dumps(dict(status='no_intervention'))
 if name == 'agy':
     reply = json.dumps(dict(result=dict(status='SUCCESS',response=reply)))
 print(reply)

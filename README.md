@@ -62,9 +62,9 @@ Deliberate inquiry is not an extra gate, requires no minimum rounds, consensus, 
 
 ### Optional monitoring
 
-Use `/system2 --monitor claude Review the parser` in Pi or Antigravity, or the same options after `/system2:run` in Claude Code or `$system2:system2` in Codex. By default, a separate CLI reviews new tool evidence every 15 minutes and offers advice to the working agent. No overlay, launcher or new approval gate. Omit `--monitor` to run normally.
+Use `/system2 --monitor claude Review the parser` in Pi or Antigravity, or the same options after `/system2:run` in Claude Code or `$system2:system2` in Codex. A separate CLI reviews new evidence every 15 minutes by default. It can advise the lead across short handoffs and still review longer-running specialists individually. No overlay, launcher or new approval gate. Omit `--monitor` to run normally.
 
-[Monitoring setup and limits](docs/monitoring.md) explains hook trust, delivery timing and **what gets sent to the selected provider**.
+Lead reviews can now include specialist activity and delegation results, increasing provider usage. Check [what gets shared, review counts and delivery limits](docs/monitoring.md) before enabling monitoring.
 
 ### Project artifacts
 

@@ -20,6 +20,7 @@ For substantive inquiry, use **one** authorized interviewer via the model-only `
 In Pi, `system2_inquiry` enforces zero tools at the host boundary by calling the authorized model directly without tool declarations and rejecting any unexpected tool call. The interviewer cannot read files, edit files, run commands, access MCP, research, implement, delegate, or contact the owner.
 
 - Each exchange uses tokens on the current in-scope model; replies require the same provider and model. Use authorized capacity only, with no new spend. Shorten `timeoutSeconds` to fit remaining time.
+- In Pi RPC sessions, a single `--append-system-prompt` applies only to the parent. Honor its constraints; do not dispatch if the interviewer must inherit them.
 - Direct registry calls bypass parent provider hooks (`before_provider_request`, `after_provider_response`). The tool does not retry, though the provider may reconnect or switch to SSE. Do not dispatch if those hooks are required or limits preclude that behavior.
 - Only `start` accepts `persist`. Default is in-memory (`memory`). Request `persist: true` only when native interviewer storage is authorized: with a file-backed parent, `true` writes a private `0700` session file (`disk`) or fails; on a fileless parent it stays in `memory`. `reply` and `end` inherit the mode, not permission—omit `persist` on both (even `false` is invalid).
 - Ending is not erasure. Pi may retain parent tool records and session files, and provider retention applies. Do not call if those records would violate limits.

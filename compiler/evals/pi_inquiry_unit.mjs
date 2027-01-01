@@ -337,6 +337,36 @@ piTest("validates arguments, specialist block, and exact model policy before pro
   }
 });
 
+piTest("RPC launch instructions stay with the parent and do not relax other launch checks", async () => {
+  const flags = ["--mode", "rpc", "--append-system-prompt", "PRIVATE host instructions"];
+  const rpc = { flags, ctx: { mode: "rpc" }, prompt: "PRIVATE parent context" };
+  const f = await interview(undefined, rpc);
+  const start = await f.turn({ action: "start", message: "Review the plan" });
+  assert.equal(start.outcome, "completed", start.reason);
+  const { id } = start.receipt;
+  assert.equal((await f.turn(replyTo(id))).outcome, "completed");
+  assert.equal((await f.turn({ action: "end", id })).outcome, "completed");
+  assert.equal(f.requests.length, 2);
+  for (const { context } of f.requests) {
+    assert.equal(context.tools, undefined);
+    assert.doesNotMatch(JSON.stringify(context.messages), /PRIVATE/);
+  }
+
+  for (const override of [
+    { ctx: { mode: "tui" } },
+    { flags: flags.slice(2) },
+    { flags: [...flags, "--system-prompt", "PRIVATE override"] },
+    { flags: [...flags, "--append-system-prompt", "PRIVATE second"] },
+    { flags: [...flags, "--api-key", "PRIVATE key"] },
+    { flags: [...flags, "--unknown"] },
+    { prompt: "Read the role SKILL.md identified in the handoff before acting." },
+  ]) {
+    const blocked = await interview(undefined, { ...rpc, ...override });
+    assert.equal((await blocked.turn({ action: "start", message: "Check" })).outcome, "failed");
+    assert.equal(blocked.requests.length, 0);
+  }
+});
+
 piTest("same-interviewer recall works in memory, strips tools, rejects toolcall events, and closes cleanly", async () => {
   const f = await interview();
   const first = await f.turn({ action: "start", message: "Cutoff is 07:45 on Tuesday." });

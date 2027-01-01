@@ -7,6 +7,14 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.8.2] - 2027-01-01
+
+### Fixed
+
+- Pi: `/skill:deliberate-inquiry` now works when an RPC client appends a system prompt. The interviewer still receives no parent prompt or tools.
+- Fixed missed assignment reviews when the lead waits for a series of short specialist handoffs. Lead reviews can send specialist summaries and delegation results to the selected provider and use more quota. Flags, specialist reviews and approval rules are unchanged.
+- Relevant advice can wait for the lead to resume. `--monitor-timeout` limits the review call, not the lifetime of queued advice. New [review counters](docs/monitoring.md#review-counters) distinguish attempts, outcomes and delivery.
+
 ## [1.8.1] - 2026-12-31
 
 ### Fixed

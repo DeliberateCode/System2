@@ -108,25 +108,27 @@ async def serve(listener, host, root, owner):
             if event.get('hookEventName') == 'Stop' and event.get('conversationId') == root:
                 done.set()
             return {}
-        was_active = bool(run.workers)
+        was_active = len(run.workers) > int(workers.background)
         advice = workers.handle(event)
         # Pending handoffs get one idle window, never renewed by the owner's
         # liveness or repeated Stop events. Registration restores normal expiry.
-        if was_active or run.workers:
+        active = len(run.workers) > int(workers.background)
+        if was_active or active:
             expiry.cancel()
-            if run.workers:
-                expiry = loop.call_later(1800, idle)
-            else:
-                # A background lead can resume after its last specialist stops.
-                delay = 1800 if workers.handoffs else min(1800, run.timeout)
-                expiry = loop.call_later(delay, done.set)
+            # A background lead can resume after its last specialist stops.
+            expiry = loop.call_later(1800, idle if active else done.set)
         result = {'advice': advice} if advice else {}
         if host == 'pi' and event.get('child') and event['name'] == 'start':
             result['attached'] = identifier in run.workers
         if host == 'pi' and prompt is not None:
             result['assignment'] = run.assignment
-        if run.notice and (host != 'agy' or event['hookEventName'] == 'PreInvocation'):
-            result['notice'], run.notice = run.notice, None
+        if host != 'agy' or event['hookEventName'] == 'PreInvocation':
+            lead_event = (not event.get('child') and (event.get('agent_id') or root) == root
+                          and event.get('conversationId', root) == root)
+            activity = run.activity() if lead_event else None
+            if run.notice or activity:
+                result['notice'] = ' '.join(filter(None, (run.notice, activity)))
+                run.notice = None
         pending = host == 'agy' and (workers.handoffs or run.routed)
         if (not run.workers and not pending) or (host == 'pi' and root not in run.workers):
             done.set()

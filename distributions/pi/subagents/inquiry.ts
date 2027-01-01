@@ -200,12 +200,15 @@ function installation() {
   return { command, entry };
 }
 
-function controls() {
+function controls(ctx: ExtensionContext) {
   const args = piAgent.parseArgs(process.argv.slice(2));
+  // RPC clients can append instructions for the parent. The tool-free interviewer
+  // uses its own fixed prompt and never relaunches Pi or inherits parent context.
+  const rpcAppend = ctx.mode === "rpc" && args.mode === "rpc" && args.appendSystemPrompt?.length === 1;
   if (
-    args.apiKey ||
-    args.systemPrompt ||
-    args.appendSystemPrompt ||
+    args.apiKey !== undefined ||
+    args.systemPrompt !== undefined ||
+    (args.appendSystemPrompt && !rpcAppend) ||
     args.unknownFlags?.size ||
     args.diagnostics?.some((d) => d.type === "error")
   ) {
@@ -304,7 +307,7 @@ async function captureSession(ctx: ExtensionContext): Promise<InquirySession> {
       `Missing Pi trust, CLI or package discovery APIs. Use Pi ${VERIFIED_INQUIRY_PI_VERSION} or newer.`,
     );
   }
-  const base = { ...location(ctx), ...installation(), ...controls() };
+  const base = { ...location(ctx), ...installation(), ...controls(ctx) };
   if (base.denied && base.trusted) {
     throw new InquiryFailure("Pi trust conflicts with --no-approve. Start a fresh session.");
   }

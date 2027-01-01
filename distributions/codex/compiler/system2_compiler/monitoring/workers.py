@@ -47,8 +47,10 @@ class Workers:
         self.handoffs = {}
         self.scopes = {}
         self.pending_paths = {}
+        self.pending_spawns = []
         self.turns = {}
         self.children = 0
+        self.background = False
 
     def handle(self, event):
         if self.host in ('claude', 'codex') and event['session_id'] != self.root:
@@ -73,16 +75,15 @@ class Workers:
                 # V2 initial mail skips UserPromptSubmit. Never substitute the
                 # parent's task or an agent role while waiting for identity.
                 task = event.get('prompt') if name == 'UserPromptSubmit' else None
-                worker = self.run.start(key, task or 'Scope unavailable')
+                worker = self.run.start(key, task)
                 if not task and worker:
-                    worker.wait('scope')
                     self.bind_scope(worker, event)
             else:
                 prompts = self.handoffs.get(role, {})
                 task = next(iter(prompts.values())) if len(prompts) == 1 else role
                 if child and name == 'UserPromptSubmit':
                     task = event.get('prompt') or task
-                self.run.start(key, task if child else self.run.assignment)
+                self.run.start(key, (task or self.run.assignment) if child else self.run.assignment)
             return
         if turn and self.turns.get(key) not in (None, turn):
             return
@@ -105,15 +106,18 @@ class Workers:
             self.bind_scope(worker, event)
         if name in ('PermissionRequest', 'Elicitation') or (name == 'PreToolUse' and tool in (
                 'AskUserQuestion', 'ExitPlanMode', 'Agent', 'Task', 'request_user_input')):
-            worker.wait('batch')
             if name == 'PreToolUse' and tool in ('Agent', 'Task'):
+                worker.wait('subagent:batch')
                 call = event.get('tool_use_id', tool)
                 self.handoffs.setdefault(args.get('subagent_type'), {})[call] = args.get('prompt')
+            else:
+                worker.wait('batch')
             return
         # Neither PermissionRequest carries a tool-call ID. Wait for a
         # resolved batch, not an unrelated tool completion or a missing denial.
         if name in ('PostToolBatch', 'PreModelRequest'):
             worker.wait('batch', False)
+            worker.wait('subagent:batch', False)
             for call in event.get('tool_calls', []):
                 if call['tool_name'] in ('Agent', 'Task'):
                     role = call['tool_input'].get('subagent_type')
@@ -123,6 +127,14 @@ class Workers:
         if name in ('PostToolUse', 'PostToolUseFailure'):
             # No opaque Codex handoff bodies or embedded conversation histories.
             if tool in ('Agent', 'Task'):
+                if not codex:
+                    result = event.get('error', event.get('tool_response'))
+                    if isinstance(result, dict):
+                        result = result.get('content', result.get('status'))
+                    if isinstance(result, list):
+                        result = [part.get('text') for part in result
+                                  if isinstance(part, dict) and part.get('type') == 'text']
+                    worker.observe(tool, args.get('prompt'), result, failed=name == 'PostToolUseFailure')
                 return
             if codex and tool and tool.endswith(('spawn_agent', 'send_message', 'followup_task',
                                                 'wait_agent', 'send_input', 'resume_agent', 'close_agent')):
@@ -141,8 +153,7 @@ class Workers:
         if path:
             task = self.scopes.pop(path, None)
             if task:
-                worker.task = task
-                worker.wait('scope', False)
+                worker.scope(task)
                 return
             self.pending_paths[worker.key] = path
         if event['hook_event_name'] == 'PreModelRequest' and not worker.revision:
@@ -167,8 +178,7 @@ class Workers:
         for key, pending in self.pending_paths.items():
             if pending == path:
                 worker = self.run.workers[key]
-                worker.task = scope
-                worker.wait('scope', False)
+                worker.scope(scope)
                 del self.pending_paths[key]
                 return
         self.scopes[path] = scope
@@ -176,6 +186,10 @@ class Workers:
     def agy(self, event):
         key, name = event['conversationId'], event['hookEventName']
         worker = self.run.workers.get(key)
+        if key == self.root and name in ('PreInvocation', 'Stop'):
+            self.pending_spawns.clear()
+            if worker:
+                worker.wait('spawn', False)
         if name == 'Stop':
             # A lead may stop its own loop before a spawned child first runs.
             terminal = event.get('terminationReason') in ('USER_CANCELED', 'ERROR')
@@ -185,31 +199,61 @@ class Workers:
                 if terminal or event.get('fullyIdle') is True:
                     self.run.clear()
                     return
+                if worker and event.get('fullyIdle') is False and (
+                        self.handoffs or len(self.run.workers) > 1 or self.run.routed or worker.pending):
+                    # A native background wait is not an approval prompt or a new assignment.
+                    self.background = True
+                    worker.wait('tools', False)
+                    worker.wait('subagent:batch')
+                    return
+                self.background = False
             self.run.stop(key, cancel=terminal)
             self.handoffs.pop(key, None)
+            if self.background and event.get('fullyIdle') is True and not self.handoffs and not self.run.routed:
+                lead = self.run.workers.get(self.root)
+                if lead and len(self.run.workers) == 1 and not lead.pending:
+                    self.background = False
+                    self.run.stop(self.root)
         elif name == 'PreInvocation':
             handoff = self.handoffs.pop(key, None)
             prompt = self.run.assignment if key == self.root else (event.get('lastUserInput') or handoff)
             if not worker or (prompt and prompt != worker.task):
-                worker = self.run.start(key, prompt or 'Scope unavailable')
-                if not prompt:
-                    worker.wait('scope')
-            # No separate permission event; schedule only during model work.
+                worker = self.run.start(key, prompt)
+            if key == self.root:
+                self.background = False
+                worker.wait('subagent:batch', False)
             worker.wait('tools', False)
             return worker.take()
         elif worker:
             call = event['toolCall']
+            if isinstance(call, dict) and call.get('name') == 'invoke_subagent':
+                # agy has no permission hook. Only a confirmed spawn resolves its
+                # own wait, never a sibling spawn or an ordinary tool in this batch.
+                args = call.get('args')
+                prompt = args.get('Prompt') if isinstance(args, dict) else None
+                if key == self.root and name == 'PreToolUse':
+                    self.pending_spawns.append(prompt)
+                    worker.wait('spawn')
+                    return
+                confirmed = self.agy_handoff(prompt, event)
+                if key != self.root or not confirmed:
+                    worker.wait('tools')
+                    return
+                if prompt in self.pending_spawns:
+                    self.pending_spawns.remove(prompt)
+                worker.wait('spawn', bool(self.pending_spawns))
+                worker.wait('subagent:batch')
+                worker.observe(call['name'], prompt, 'spawned')
+                return
             worker.wait('tools')
             if name == 'PostToolUse':
-                # agy 1.6.7 leaves lastUserInput empty in native children.
-                if call['name'] == 'invoke_subagent':
-                    if not event.get('error'):
-                        self.agy_handoff(call['args'].get('Prompt'), event.get('result'))
-                    return
                 worker.observe(call['name'], call.get('args'), [event.get('error'), event.get('result')],
                                failed=bool(event.get('error')))
 
-    def agy_handoff(self, prompt, result):
+    def agy_handoff(self, prompt, event):
+        if event['hookEventName'] != 'PostToolUse' or event.get('error'):
+            return
+        result = event.get('result')
         if not isinstance(prompt, str) or not prompt.strip() or not isinstance(result, str):
             return
         try:
@@ -224,8 +268,8 @@ class Workers:
         if not worker:
             self.handoffs[child] = prompt
         elif 'scope' in worker.waits:
-            worker.task = prompt
-            worker.wait('scope', False)
+            worker.scope(prompt)
+        return True
 
     def pi(self, event):
         key, name = event['session'], event['name']
@@ -249,8 +293,11 @@ class Workers:
                         w.startswith('subagent:') for w in worker.waits):
                     self.children = 0
                 worker.wait(reason, name == 'wait')
-                if reason.startswith('subagent:') and name == 'resume' and not self.children and not any(
-                        w.startswith('subagent:') for w in worker.waits):
-                    self.run.notice = 'Pi specialist monitoring unavailable; check child extension discovery.'
+                if reason.startswith('subagent:') and name == 'resume':
+                    if 'result' in event:
+                        result = event['result']
+                        worker.observe('subagent', event.get('args'), result.get('text'), failed=result.get('error'))
+                    if not self.children and not any(w.startswith('subagent:') for w in worker.waits):
+                        self.run.notice = 'Pi specialist monitoring unavailable; check child extension discovery.'
             elif name == 'context':
                 return worker.take()

@@ -54,6 +54,58 @@ class PiContinuationGuardTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertIn("all 26 behavioral scenarios", result.stdout)
 
+    def test_monitor_settlement_drains_notices_only_for_current_assignment(self):
+        cmd = _node_ts_command()
+        if cmd is None:
+            self.skipTest("Node.js 22.6+ with TypeScript stripping is required")
+        script = """
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+const bridge = createRequire(import.meta.url)("./compiler/system2_compiler/monitoring/launcher.cjs");
+const sent = [], notices = [];
+bridge.request = async (_, input) => {
+  const { name } = JSON.parse(input);
+  sent.push(name);
+  if (name === "start") return { assignment: "test" };
+  if (name === "context") return { notice: "System2 monitor reviews: lead=1", advice: "late" };
+  if (name === "stop") return { notice: "Monitor timed out; work continues. System2 monitor reviews: failed=1" };
+  return {};
+};
+const { registerMonitor } = await import("./subagents/monitor.ts");
+const handlers = {};
+const monitor = registerMonitor({ on: (name, fn) => { handlers[name] = fn; } }, () => false);
+const ctx = { sessionManager: { getSessionId: () => "same" }, hasUI: true,
+              ui: { notify: (...args) => notices.push(args) } };
+await monitor.start(ctx, "test");
+const context = handlers.context({ messages: [] }, ctx);
+await handlers.agent_settled({}, ctx);
+assert.equal(await context, undefined);
+assert.deepEqual(sent, ["start", "context", "stop"]);
+assert.deepEqual(notices, [
+  ["System2 monitor reviews: lead=1", "info"],
+  ["Monitor timed out; work continues. System2 monitor reviews: failed=1", "warning"],
+]);
+await monitor.start(ctx, "old");
+const calls = run => ["read", "subagent"].map(toolName => ({ toolName, toolCallId: `${run}-${toolName}` }));
+const finish = call => handlers.tool_execution_end({ ...call, result: { content: [{ type: "text", text: call.toolCallId }] } }, ctx);
+for (const call of calls("old")) await handlers.tool_execution_start(call, ctx);
+await Promise.all([monitor.stop(ctx), monitor.start(ctx, "replacement")]);
+const boundary = sent.length;
+for (const call of calls("old")) await finish(call);
+assert.deepEqual(sent.slice(boundary), []);
+for (const call of calls("current")) {
+  await handlers.tool_execution_start(call, ctx);
+  await finish(call);
+}
+assert.deepEqual(sent.slice(boundary), ["tool", "wait", "resume"]);
+assert.equal(notices.length, 2);
+await handlers.context({ messages: [] }, ctx);
+assert.equal(notices.length, 3);
+"""
+        result = subprocess.run([*cmd, "--input-type=module"], input=script, text=True, capture_output=True,
+                                cwd=_REPO_ROOT / "distributions" / "pi", timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
     def test_inquiry_unit_suite_passes(self):
         cmd = _node_ts_command()
         if cmd is None:
