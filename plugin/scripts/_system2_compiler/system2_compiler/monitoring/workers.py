@@ -1,10 +1,47 @@
 """Translate native tool boundaries into observations and queued advisory context."""
 
+import json
+import os
+import re
+import stat
+
+
+def codex_path(event):
+    """Only the child's session_meta header, never transcript entries or messages."""
+    path = event.get('transcript_path')
+    if not isinstance(path, str) or not os.path.isabs(path):
+        return None
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(fd, 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+                return None
+            header = json.loads(stream.readline(256 * 1024))
+        meta = header['payload']
+        if (header['type'] == 'session_meta' and meta['session_id'] == event['session_id']
+                and meta['id'] == event['agent_id'] and isinstance(meta.get('agent_path'), str)):
+            return meta['agent_path']
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def codex_scope(path):
+    # The lead explicitly declares both objective and limits in a native V2
+    # task name. Neither a role nor an arbitrary task label is an assignment.
+    match = re.fullmatch(r's2_([a-z0-9]+(?:_[a-z0-9]+)*)__([a-z0-9]+(?:_[a-z0-9]+)*)',
+                         path.rsplit('/', 1)[-1])
+    if match:
+        return '; '.join(part.replace('_', ' ') for part in match.groups())
+
 
 class Workers:
     def __init__(self, run, host, root):
         self.run, self.host, self.root = run, host, root
         self.handoffs = {}
+        self.scopes = {}
+        self.pending_paths = {}
         self.turns = {}
         self.children = 0
 
@@ -23,31 +60,44 @@ class Workers:
         turn = event.get('turn_id')
         role = event.get('agent_type')
         child = key != self.root
+        codex = self.host == 'codex'
         if name in ('UserPromptSubmit', 'SubagentStart'):
-            prompts = self.handoffs.get(role, {})
-            task = next(iter(prompts.values())) if len(prompts) == 1 else role
-            if not child:
-                task = self.run.assignment
-            elif name == 'UserPromptSubmit':
-                task = event.get('prompt') or task
             self.turns[key] = turn
-            self.run.start(key, task)
+            self.pending_paths.pop(key, None)
+            if codex and child:
+                # V2 initial mail skips UserPromptSubmit. Never substitute the
+                # parent's task or an agent role while waiting for identity.
+                task = event.get('prompt') if name == 'UserPromptSubmit' else None
+                worker = self.run.start(key, task or 'Scope unavailable')
+                if not task and worker:
+                    worker.wait('scope')
+                    self.bind_scope(worker, event)
+            else:
+                prompts = self.handoffs.get(role, {})
+                task = next(iter(prompts.values())) if len(prompts) == 1 else role
+                if child and name == 'UserPromptSubmit':
+                    task = event.get('prompt') or task
+                self.run.start(key, task if child else self.run.assignment)
             return
         if turn and self.turns.get(key) not in (None, turn):
             return
         if name in ('SessionEnd', 'Interrupt', 'StopFailure') and not child:
             self.run.clear()
             self.handoffs.clear()
+            self.scopes.clear()
+            self.pending_paths.clear()
             return
         if name in ('Stop', 'SubagentStop', 'SessionEnd', 'Interrupt', 'StopFailure'):
             self.run.stop(key)
             self.turns.pop(key, None)
+            self.pending_paths.pop(key, None)
             return
         worker = self.run.workers.get(key)
         if not worker:
             return
         tool, args = event.get('tool_name'), event.get('tool_input', {})
-        codex = self.host == 'codex'
+        if codex and 'scope' in worker.waits and name == 'PreModelRequest':
+            self.bind_scope(worker, event)
         if name in ('PermissionRequest', 'Elicitation') or (name == 'PreToolUse' and tool in (
                 'AskUserQuestion', 'ExitPlanMode', 'Agent', 'Task', 'request_user_input')):
             worker.wait('batch')
@@ -66,7 +116,12 @@ class Workers:
             return
         if name in ('PostToolUse', 'PostToolUseFailure'):
             # No opaque Codex handoff bodies or embedded conversation histories.
-            if tool in ('Agent', 'Task', 'spawn_agent', 'send_message', 'followup_task', 'wait_agent'):
+            if tool in ('Agent', 'Task'):
+                return
+            if codex and tool and tool.endswith(('spawn_agent', 'send_message', 'followup_task',
+                                                'wait_agent', 'send_input', 'resume_agent', 'close_agent')):
+                if name == 'PostToolUse' and tool in ('spawn_agent', 'collaborationspawn_agent'):
+                    self.record_scope(args, event.get('tool_response'))
                 return
             result = event.get('error', event.get('tool_response'))
             failed = name == 'PostToolUseFailure'
@@ -75,15 +130,56 @@ class Workers:
             worker.observe(tool, args, result, failed=failed)
         return worker.take()
 
+    def bind_scope(self, worker, event):
+        path = codex_path(event)
+        if path:
+            task = self.scopes.pop(path, None)
+            if task:
+                worker.task = task
+                worker.wait('scope', False)
+                return
+            self.pending_paths[worker.key] = path
+        if event['hook_event_name'] == 'PreModelRequest' and not worker.revision:
+            self.run.notice = 'Codex specialist monitoring paused: no verified task scope.'
+
+    def record_scope(self, args, result):
+        # Only a deliberately shared line, never the rest of the spawn body.
+        try:
+            path = (json.loads(result) if isinstance(result, str) else result)['task_name']
+        except (ValueError, KeyError, TypeError):
+            return
+        if not isinstance(path, str) or not path.startswith('/root/') or not isinstance(args, dict):
+            return
+        if path.rsplit('/', 1)[-1] != args.get('task_name'):
+            return
+        scope = codex_scope(path)
+        message = args.get('message')
+        if isinstance(message, str) and message.startswith('System2 scope: '):
+            scope = message.partition('\n')[0].removeprefix('System2 scope: ').strip()
+        if not scope or len(scope) > 1200:
+            return
+        for key, pending in self.pending_paths.items():
+            if pending == path:
+                worker = self.run.workers[key]
+                worker.task = scope
+                worker.wait('scope', False)
+                del self.pending_paths[key]
+                return
+        self.scopes[path] = scope
+
     def agy(self, event):
         key, name = event['conversationId'], event['hookEventName']
         worker = self.run.workers.get(key)
         if name == 'Stop':
             self.run.stop(key)
+            self.handoffs.pop(key, None)
         elif name == 'PreInvocation':
-            prompt = event.get('lastUserInput')
-            if not worker or (key != self.root and prompt and prompt != worker.task):
-                worker = self.run.start(key, prompt if key != self.root else self.run.assignment)
+            prompt = self.run.assignment if key == self.root else (
+                event.get('lastUserInput') or self.handoffs.pop(key, None))
+            if not worker or (prompt and prompt != worker.task):
+                worker = self.run.start(key, prompt or 'Scope unavailable')
+                if not prompt:
+                    worker.wait('scope')
             # No separate permission event; schedule only during model work.
             worker.wait('tools', False)
             return worker.take()
@@ -91,8 +187,31 @@ class Workers:
             call = event['toolCall']
             worker.wait('tools')
             if name == 'PostToolUse':
+                # agy 1.6.7 leaves lastUserInput empty in native children.
+                if call['name'] == 'invoke_subagent':
+                    if not event.get('error'):
+                        self.agy_handoff(call['args'].get('Prompt'), event.get('result'))
+                    return
                 worker.observe(call['name'], call.get('args'), [event.get('error'), event.get('result')],
                                failed=bool(event.get('error')))
+
+    def agy_handoff(self, prompt, result):
+        if not isinstance(prompt, str) or not prompt.strip() or not isinstance(result, str):
+            return
+        try:
+            # Native response contains a JSON object between two prose lines.
+            data, _ = json.JSONDecoder().raw_decode(result, result.index('{'))
+            child = data['conversationId']
+        except (ValueError, TypeError, KeyError):
+            return
+        if not isinstance(child, str) or not child or child == self.root:
+            return
+        worker = self.run.workers.get(child)
+        if not worker:
+            self.handoffs[child] = prompt
+        elif 'scope' in worker.waits:
+            worker.task = prompt
+            worker.wait('scope', False)
 
     def pi(self, event):
         key, name = event['session'], event['name']

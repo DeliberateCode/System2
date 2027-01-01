@@ -1,6 +1,6 @@
 {
-  "source_sha256": "6572d1f8b9eb720f904da5adc237b3fd20bf32b3e137061a1dbb2e5de90098ec",
-  "artifact_sha256": "03cb2e561c565619533444b6e90784f569a025a134014bd432fa4c6d9b209d45",
+  "source_sha256": "02d5e63ee20beccb11aeadb269b152ddb36012e6cd28c4ca059f42b2e25fd3e5",
+  "artifact_sha256": "93515719ec091ff7b2aa99c8996d77bf01343e307a3d2c6a6657ba1a91bca5f8",
   "artifact_inventory": [
     "README.md",
     "agents/code-reviewer.md",
@@ -126,9 +126,9 @@
     "skills/system2/references/quality-and-spec-audit.md",
     "system2.antigravity.lock.json"
   ],
-  "generated_from": "System2@4ffaccb",
+  "generated_from": "System2@8a7cad0",
   "generator": "compiler/tools/regen_all.py",
   "channel_version": "1.8.0",
   "compiler_version": "0.1.0",
-  "generated_at": "2027-01-01T01:53:03.843700+00:00"
+  "generated_at": "2027-01-01T02:31:55.567674+00:00"
 }

@@ -48,6 +48,7 @@ class Runtime(IsolatedAsyncioTestCase):
 
         event('UserPromptSubmit')
         event('SubagentStart', 'child')
+        event('UserPromptSubmit', 'child', prompt='Review only')
         event('PermissionRequest', 'child', tool_name='Bash')
         event('PostToolUse', 'child', tool_name='Bash', tool_use_id='other')
         self.assertTrue(run.workers['child'].waits)
@@ -57,6 +58,58 @@ class Runtime(IsolatedAsyncioTestCase):
         self.assertIn('child', run.workers)
         event('Interrupt', 'child')
         self.assertEqual(list(run.workers), ['lead'])
+
+    @skipUnless(os.name == 'posix', 'Native hook requires POSIX file descriptors')
+    async def test_codex_concurrent_handoffs_require_verified_child_scope(self):
+        requests = {}
+        ready = asyncio.Event()
+
+        async def review(request):
+            requests[request['worker']] = request['task']
+            if len(requests) == 2:
+                ready.set()
+
+        run = Run('implement and review', .01, 1, review)
+        self.addAsyncCleanup(run.close)
+        bridge = Workers(run, 'codex', 'lead')
+
+        def event(name, child=None, **kw):
+            return bridge.handle(dict(session_id='lead', hook_event_name=name, turn_id='now',
+                                      agent_id=child, agent_type='default', **kw))
+
+        def spawn(label, message, tool='collaborationspawn_agent'):
+            event('PostToolUse', tool_name=tool, tool_input=dict(task_name=label, message=message),
+                  tool_response=json.dumps(dict(task_name='/root/' + label)))
+
+        event('UserPromptSubmit')
+        with tempfile.TemporaryDirectory() as directory:
+            def start(child, label, identity=None):
+                path = Path(directory, child)
+                header = dict(type='session_meta', payload=dict(id=identity or child, session_id='lead',
+                                                                agent_path='/root/' + label))
+                path.write_text(json.dumps(header) + '\nnot transcript evidence')
+                for name in ('SubagentStart', 'PreModelRequest'):
+                    event(name, child, transcript_path=str(path))
+                event('PostToolUse', child, tool_name='Bash', tool_response='observed')
+
+            editor = 's2_edit_parser__no_release'
+            spawn(editor, 'opaque payload')
+            start('audit', 'review')
+            start('wrong', editor, identity='edit')
+            start('edit', editor)
+            start('unknown', 'other')
+            spawn('other', 'opaque payload')
+            await asyncio.sleep(.03)
+            self.assertEqual(requests, {'edit': 'edit parser; no release'})
+            spawn('review', 'System2 scope: Review diff; no edits\nPrivate instructions', 'spawn_agent')
+            await asyncio.wait_for(ready.wait(), 1)
+            self.assertEqual(requests, {'edit': 'edit parser; no release', 'audit': 'Review diff; no edits'})
+            event('UserPromptSubmit', 'audit', prompt='Check tests only')
+            spawn('review', 'System2 scope: old scope')
+            self.assertEqual(run.workers['audit'].task, 'Check tests only')
+            for tool in ('collaborationsend_message', 'collaborationfollowup_task', 'wait_agent'):
+                event('PostToolUse', tool_name=tool, tool_input=dict(message='opaque'))
+            self.assertFalse(run.workers['lead'].history)
 
     async def test_interval_no_overlap_no_repeat_and_dedupe(self):
         started, release = asyncio.Event(), asyncio.Event()
@@ -172,6 +225,38 @@ class Runtime(IsolatedAsyncioTestCase):
                 advice = event('context')
                 await run.close()
                 self.assertEqual(bool(advice), deliver)
+
+    async def test_same_status_changed_content_supersedes_advice(self):
+        for queued in (False, True):
+            for tool, failed, before, after, deliver in (
+                    ('read', False, 'enabled=false', 'enabled=true', False),
+                    ('read', False, 'enabled=false', 'enabled=false', True),
+                    ('read', False, 'x' * 700 + 'off' + 'x' * 700, 'x' * 700 + 'on' + 'x' * 700, False),
+                    ('bash', True, 'missing file', 'permission denied', False)):
+                with self.subTest(queued=queued, tool=tool, after=after):
+                    ready = asyncio.Event()
+
+                    async def review(request):
+                        if not queued:
+                            observe(after)
+                        ready.set()
+                        return dict(NUDGE, action='Set enabled=true')
+
+                    run = Run('configure', .005, 1, review)
+                    self.addAsyncCleanup(run.close)
+                    bridge = Workers(run, 'pi', 'lead')
+                    bridge.pi(dict(session='lead', name='start', prompt='configure'))
+
+                    def observe(text):
+                        bridge.pi(dict(session='lead', name='tool', tool=tool, args={'path': 'config.json'},
+                                       result=dict(error=failed, text=[text])))
+
+                    observe(before)
+                    await asyncio.wait_for(ready.wait(), 1)
+                    if queued:
+                        observe(after)
+                    self.assertEqual(bool(bridge.pi(dict(session='lead', name='context'))), deliver)
+                    await run.close()
 
     async def test_pi_retry_and_history_rollover(self):
         for retry, reads, deliver in ((True, 0, True), (None, 10, True), (False, 10, False)):
@@ -351,9 +436,24 @@ class PackagedRoutes(TestCase):
                 child('start', prompt='Task: verify counts')
                 child('tool', tool='bash', args={'command': 'check'}, result={'error': True, 'text': ['failed']})
             elif worker == 'agy':
-                child('PreInvocation', lastUserInput='verify counts')
+                emit(conversationId=root, hookEventName='PostToolUse',
+                     toolCall=dict(name='invoke_subagent', args=dict(Prompt='verify counts')),
+                     result='Created the following subagent:\n{"conversationId": "child"}\nWait for result.')
+                child('PreInvocation', lastUserInput='')
+                emit(conversationId=root, hookEventName='Stop')
                 child('PostToolUse', toolCall={'name': 'run_command', 'args': 'check'}, result='failed')
-                child('PreInvocation', lastUserInput='verify counts')
+                child('PreInvocation', lastUserInput='')
+            elif worker == 'codex':
+                label = 's2_verify_counts__no_edits'
+                meta = Path(directory, root + '.jsonl')
+                meta.write_text(json.dumps(dict(type='session_meta', payload=dict(
+                    session_id=root, id='child', agent_path='/root/' + label))))
+                child('SubagentStart', agent_type='default', transcript_path=str(meta))
+                emit(session_id=root, hook_event_name='PostToolUse', tool_name='collaborationspawn_agent',
+                     tool_input=dict(task_name=label, message='opaque'),
+                     tool_response=json.dumps(dict(task_name='/root/' + label)))
+                child('PostToolUse', tool_name='Bash', tool_input={'command': 'check'},
+                      tool_response={'exit_code': 1, 'stdout': 'failed'})
             else:
                 child('SubagentStart', agent_type='test-engineer')
                 child('PostToolUse', tool_name='Bash', tool_input={'command': 'check'}, tool_response='failed')
@@ -362,7 +462,7 @@ class PackagedRoutes(TestCase):
                 if worker == 'pi':
                     result = child('context')
                 elif worker == 'agy':
-                    result = child('PreInvocation', lastUserInput='verify counts')
+                    result = child('PreInvocation', lastUserInput='')
                 else:
                     result = child('PreToolUse', tool_name='Read')
                 if result:
@@ -372,6 +472,11 @@ class PackagedRoutes(TestCase):
             name, request = json.loads(capture.read_text())
             self.assertEqual((monitor, 'child', 'audit; no edits'), (name, request['worker'], request['assignment']))
             self.assertIn('failed', str(request['evidence']))
+            if worker == 'agy':
+                self.assertEqual(request['task'], 'verify counts')
+            if worker == 'codex':
+                self.assertEqual(request['task'], 'verify counts; no edits')
+                self.assertNotIn('opaque', str(request))
         finally:
             if worker == 'pi':
                 emit(leadPid=root, session=root, name='stop')

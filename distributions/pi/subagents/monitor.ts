@@ -10,15 +10,12 @@ type Reply = { notice?: string; advice?: string; assignment?: string };
 // The bundled subagent runs a fresh Pi process. Its parent PID identifies the
 // local bridge; no process-wide environment mutation or change to upstream Pi.
 export function registerMonitor(pi: ExtensionAPI, specialist: (ctx: ExtensionContext) => boolean) {
-  let session: string | undefined;
-  let child = false;
+  let active: { session: string; child: boolean } | undefined;
   const calls = new Map<string, unknown>();
+  let queue = Promise.resolve();
 
-  async function send(ctx: ExtensionContext, name: string, data = {}): Promise<Reply> {
-    if (!session) return {};
-    const leadPid = child ? process.ppid : process.pid;
-    const input = JSON.stringify({ name, session, child, leadPid, ...data });
-    const reply = await new Promise<Reply>((resolve) => {
+  function request(input: string) {
+    return new Promise<Reply>((resolve) => {
       const proc = execFile("python3", ["-ISB", hook, "pi"], { timeout: 3000 }, (error, stdout) => {
         if (!error) {
           try { return resolve(JSON.parse(stdout)); } catch { /* report below */ }
@@ -27,6 +24,22 @@ export function registerMonitor(pi: ExtensionAPI, specialist: (ctx: ExtensionCon
       });
       proc.stdin?.on("error", () => {}).end(input);
     });
+  }
+
+  // Pi emits UI events without awaiting the previous handler. Serialize at
+  // dispatch, not socket arrival, including context requests and teardown.
+  async function send(ctx: ExtensionContext, name: string, data = {}): Promise<Reply> {
+    const run = active;
+    if (!run) return {};
+    const leadPid = run.child ? process.ppid : process.pid;
+    const input = JSON.stringify({ name, ...run, leadPid, ...data });
+    const pending = queue.then<Reply>(() => {
+      if (active !== run && name !== "stop") return {};
+      return request(input);
+    });
+    queue = pending.then(() => {}, () => {});
+    const reply = await pending;
+    if (active !== run) return {};
     if (reply.notice) {
       if (ctx.hasUI) ctx.ui.notify(reply.notice, reply.assignment ? "info" : "warning");
       else console.error(reply.notice);
@@ -35,17 +48,19 @@ export function registerMonitor(pi: ExtensionAPI, specialist: (ctx: ExtensionCon
   }
 
   async function stop(ctx: ExtensionContext) {
-    await send(ctx, "stop");
-    session = undefined;
+    const stopped = send(ctx, "stop");
+    active = undefined;
     calls.clear();
+    await stopped;
   }
 
   async function start(ctx: ExtensionContext, prompt: string, isChild = false) {
     if (process.env.S2_META_REVIEW) return;
-    child = isChild;
-    session = ctx.sessionManager.getSessionId();
+    const run = { session: ctx.sessionManager.getSessionId(), child: isChild };
+    active = run;
     const result = await send(ctx, "start", { prompt });
-    if (!result.assignment && !child) session = undefined;
+    if (active !== run) return;
+    if (!result.assignment && !isChild) active = undefined;
     return result;
   }
 
@@ -59,12 +74,12 @@ export function registerMonitor(pi: ExtensionAPI, specialist: (ctx: ExtensionCon
   pi.on("ui_prompt_start", async (_, ctx) => { await send(ctx, "wait", { reason: "ui" }); });
   pi.on("ui_prompt_end", async (_, ctx) => { await send(ctx, "resume", { reason: "ui" }); });
   pi.on("tool_execution_start", async (event, ctx) => {
-    if (!session) return;
+    if (!active) return;
     calls.set(event.toolCallId, event.args);
     if (event.toolName === "subagent") await send(ctx, "wait", { reason: `subagent:${event.toolCallId}` });
   });
   pi.on("tool_execution_end", async (event, ctx) => {
-    if (!session) return;
+    if (!active) return;
     const args = calls.get(event.toolCallId);
     calls.delete(event.toolCallId);
     if (event.toolName === "subagent") {

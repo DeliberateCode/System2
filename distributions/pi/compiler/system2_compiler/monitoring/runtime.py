@@ -15,6 +15,19 @@ def excerpt(value, limit=1200):
     return text[:limit // 2] + ' … ' + text[-limit // 2:]
 
 
+def result_key(tool, outcome, failed):
+    """Keep a local fingerprint even when the middle of a long result is elided."""
+    command = tool in ('bash', 'Bash', 'run_command', 'exec_command')
+    if command and isinstance(outcome, dict):
+        outcome = {k: v for k, v in outcome.items() if k not in ('duration_ms', 'wall_time_seconds')}
+    if not isinstance(outcome, str):
+        outcome = json.dumps(outcome, ensure_ascii=False, sort_keys=True)
+    if command:
+        outcome = re.sub(r'\b((?:FAILED|ERROR|passed|failed|errors?) in )\d+(?:\.\d+)?s\b',
+                         r'\1<duration>', outcome)
+    return failed, hash(outcome)
+
+
 def recommends_read(action, path):
     # Match the object of a read, not a file mentioned later as a comparison.
     verb = r'''(?i:\b(?:read|open|inspect|view)\s+(?:the )?(?:file )?(?:on )?)['"`]?(?:\./)?'''
@@ -40,9 +53,9 @@ class Worker:
             record['failed'] = failed
         # Remember a changed result even if a later batch evicts it before delivery.
         key = tool, record['input']
-        if self.review_outcomes and key in self.review_outcomes:
-            if self.review_outcomes[key] != record.get('failed', record['outcome']):
-                self.review_outcomes = None
+        result = result_key(tool, outcome, failed)
+        if self.review_outcomes and key in self.review_outcomes and self.review_outcomes[key] != result:
+            self.review_outcomes = None
         if not failed and tool in ('read', 'Read', 'view_file', 'read_file') and isinstance(args, dict):
             path = args.get('path') or args.get('file_path') or args.get('AbsolutePath')
             if isinstance(path, str) and path and self.review_outcomes:
@@ -51,7 +64,7 @@ class Worker:
                     self.review_reads.add(path)
                 elif self.pending and recommends_read(self.pending[1]['action'], path):
                     self.review_outcomes = None
-        self.history.append(record)
+        self.history.append((record, result))
         self.revision += 1
 
     def wait(self, reason, waiting=True):
@@ -70,9 +83,8 @@ class Worker:
             self.reviewed = self.revision
             self.pending = None
             request = dict(run=self.run.id, worker=self.key, assignment=self.run.assignment,
-                           task=self.task, evidence=list(self.history), prior=list(self.prior))
-            self.review_outcomes = {(r['tool'], r['input']): r.get('failed', r['outcome'])
-                                    for r in request['evidence']}
+                           task=self.task, evidence=[r for r, _ in self.history], prior=list(self.prior))
+            self.review_outcomes = {(r['tool'], r['input']): result for r, result in self.history}
             # Only the in-flight review needs paths; queued advice can be checked as reads arrive.
             self.review_reads = set()
             try:

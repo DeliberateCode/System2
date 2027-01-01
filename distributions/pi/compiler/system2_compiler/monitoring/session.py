@@ -83,6 +83,13 @@ async def serve(listener, host, root, owner):
             monitor, model = config.pop('host'), config.pop('model')
             run = Run(**config, review=partial(review, monitor, model))
             run.notice = f'System2 monitoring active: {monitor}. Disable with kill -USR1 {os.getpid()}.'
+            if host == 'codex':
+                run.notice += (
+                    ' For each monitored spawn_agent, state the bounded objective and restrictions '
+                    'on the first line of the handoff as "System2 scope: <objective>; <limits>". '
+                    'For opaque handoffs also express both in a unique, non-sensitive task_name '
+                    'like s2_review_parser_diff__no_edits. Keep the full handoff and permissions unchanged.'
+                )
             workers = Workers(run, host, root)
         if not run or done.is_set():
             return {}

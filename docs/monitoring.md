@@ -21,6 +21,12 @@ Use Core 1.8 on a POSIX host with `python3` 3.11+ on the worker's `PATH` and a c
 
 The three plugin hosts run small synchronous hook handlers to detect activation and route events. They don't install global or workspace settings. Review host trust prompts yourself. If you used the separate prototype, remove its project overlay and any corresponding `pi.js` or `hook.py` registrations after review; don't run both. Core does not import the prototype.
 
+### Codex specialist scope
+
+Codex can deliver a specialist's initial message without a child prompt hook. On monitored runs Core asks the lead to start each handoff with a shareable line such as `System2 scope: Review the parser diff; do not edit files.` and give the task a unique, descriptive name such as `s2_review_parser_diff__no_edits`. The name declares the same objective and limits when the message is opaque. Do not put secrets in either field. These summaries do not replace the actual handoff or change what the specialist may do.
+
+For native V2 spawns Core matches the returned canonical task path to the child's own session metadata, checking both session and thread IDs. It reads only the first metadata record at the hook-provided path, not conversation messages. Only the scope line or the explicitly formatted task name goes to the reviewer, never the spawn body. A direct child prompt takes precedence. Without a reliable match (for example, missing session metadata in an ephemeral run), specialist reviews stay paused rather than using the lead's objective. The specialist itself continues.
+
 ## Options and lifecycle
 
 - Use one of `claude`, `pi`, `codex`, `agy` after `--monitor`. Optionally add `--monitor-model ID` (exact `provider/id` for Pi), `--interval SECONDS` (default 900, or 15 minutes) and `--monitor-timeout SECONDS` (default 45). Times must be positive and finite. Omit the model for the CLI default outside the project. No fallback to another harness.
@@ -31,4 +37,8 @@ The three plugin hosts run small synchronous hook handlers to detect activation 
 
 ## Verification boundary
 
-The packaged adapter suite uses native event fixtures and simulated monitor CLIs for all 16 pairs. In development, Claude Code 2.1.358 → Claude Code and Pi 1.10.0 → Pi ran the actual native commands, delegated specialists and tool-free monitor CLIs with local scripted providers. The next specialist requests contained the advice. These tests check delivery, not model judgment. Antigravity 1.6.7 validated the plugin and supplied a real pre-invocation payload in a disposable hook probe. The Codex 0.179.0 hook contract was checked against the matching release; end-to-end use requires trusted hooks. These checks are not a live-provider matrix or validation of other versions.
+The packaged adapter suite uses native event fixtures and simulated monitor CLIs for all 16 pairs. In development, Claude Code 2.1.358 → Claude Code and Pi 1.10.0 → Pi ran the actual native commands, delegated specialists and tool-free monitor CLIs with local scripted providers. The next specialist requests contained the advice. These tests check delivery, not model judgment.
+
+Antigravity 1.6.7 → Codex 0.179.0 used disposable project hooks calling the packaged bridge, with slash expansion off, not an installed Core upgrade. A native research child quoted and applied scripted Codex advice before stopping. A separate run with the normal Codex provider returned no intervention. Antigravity's monitor CLI also produced a recommendation from synthetic observations.
+
+For Codex 0.179.0 as worker, a local scripted provider exercised a real V2 spawn and the child metadata lookup. Hook contracts were checked against the matching release. End-to-end Codex worker delivery still requires reviewed and trusted hooks; it has not been verified. These checks are not a live-provider matrix or validation of other versions.
