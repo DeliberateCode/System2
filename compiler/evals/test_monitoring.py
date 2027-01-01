@@ -268,8 +268,8 @@ class Runtime(IsolatedAsyncioTestCase):
         self.addAsyncCleanup(run.close)
         bridge = Workers(run, 'agy', 'lead')
 
-        def event(name, key='lead', **fields):
-            return bridge.handle(dict(conversationId=key, rootConversationId='lead', hookEventName=name, **fields))
+        def event(name, conversation='lead', **fields):
+            return bridge.handle(dict(conversationId=conversation, rootConversationId='lead', hookEventName=name, **fields))
 
         event('PreInvocation')
         lead = run.workers['lead']
@@ -658,8 +658,10 @@ class Runtime(IsolatedAsyncioTestCase):
                     ready = asyncio.Event()
 
                     async def review(request):
-                        # Check the original advice, not a second review of the new evidence.
-                        run.interval = 60
+                        # A coarse clock can fire another tick before the test resumes.
+                        # Only the original review should propose a change.
+                        if ready.is_set():
+                            return None
                         if not queued:
                             observe(after)
                         ready.set()
