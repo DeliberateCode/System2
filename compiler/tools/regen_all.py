@@ -218,17 +218,22 @@ def _channel_compiler_template(ctx: _Context) -> str:
 
 
 def _monitor_hooks(channel: str) -> dict:
-    script = "compiler/system2_compiler/monitoring/hook.py"
-    agy = channel == "antigravity"
-    command = (f"python3 -ISB ./{script} agy" if agy else
-               f'python3 -ISB "${{PLUGIN_ROOT}}/{script}" codex')
-    handler = {"type": "command", "command": command, "timeout": 5}
-    if agy:
+    folder = "compiler/system2_compiler/monitoring"
+    handler = {"type": "command", "timeout": 5}
+    if channel == "antigravity":
+        # agy invokes a fixed command via sh or cmd.exe, with no OS override.
+        # Preserve Python-only POSIX hosts. All event data stays on stdin.
+        # The shell stays alive for ||. Pass its parent, not the transient sh PID.
+        # cmd.exe passes a literal $PPID, ignored on Windows.
+        handler["command"] = (f'node ./{folder}/launcher.cjs agy "$PPID" || '
+                              f'python3 -ISB ./{folder}/hook.py agy "$PPID"')
         return {"system2-monitor": {
             "PreInvocation": [handler], "Stop": [handler],
             "PreToolUse": [{"matcher": "*", "hooks": [handler]}],
             "PostToolUse": [{"matcher": "*", "hooks": [handler]}],
         }}
+    handler["command"] = f'python3 -ISB "${{PLUGIN_ROOT}}/{folder}/hook.py" codex'
+    handler["commandWindows"] = f'node "${{PLUGIN_ROOT}}/{folder}/launcher.cjs" codex'
     return {"hooks": {name: [{"hooks": [handler]}] for name in (
         "UserPromptSubmit", "SubagentStart", "SubagentStop", "PreToolUse", "PostToolUse",
         "PermissionRequest", "PreModelRequest", "Stop", "Interrupt", "SessionEnd")}}

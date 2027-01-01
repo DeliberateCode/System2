@@ -59,7 +59,6 @@ class Runtime(IsolatedAsyncioTestCase):
         event('Interrupt', 'child')
         self.assertEqual(list(run.workers), ['lead'])
 
-    @skipUnless(os.name == 'posix', 'Native hook requires POSIX file descriptors')
     async def test_codex_concurrent_handoffs_require_verified_child_scope(self):
         requests = {}
         ready = asyncio.Event()
@@ -335,6 +334,7 @@ class Runtime(IsolatedAsyncioTestCase):
 
     async def test_pi_read_during_review_supersedes_only_matching_advice(self):
         for path, action, queued, deliver in (
+                (r'C:\work\receipt.txt', 'Read receipt.txt next.', False, False),
                 ('/tmp/receipt.txt', 'Read `receipt.txt` next.', False, False),
                 ('/tmp/receipt.txt', 'Read `receipt.txt` next.', True, False),
                 ('/tmp/other-receipt.txt', 'Read `receipt.txt` next.', False, True),
@@ -544,6 +544,28 @@ class PackagedRoutes(TestCase):
                     with self.subTest(worker=worker, monitor=monitor):
                         self.route(worker, monitor, directory)
 
+    def test_agy_owner_survives_hook_shell_with_and_without_node(self):
+        folder = ROOT / 'distributions/antigravity'
+        command = json.loads((folder / 'hooks.json').read_text())['system2-monitor']['PreInvocation'][0]['command']
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, 'python3').symlink_to(sys.executable)
+            for path in (os.environ['PATH'], directory):
+                with self.subTest(node=path != directory):
+                    root = uuid.uuid4().hex
+                    event = dict(conversationId=root, hookEventName='PreInvocation',
+                                 lastUserInput='/system2 --monitor pi check')
+                    result = subprocess.run(['/bin/sh', '-c', command], env=dict(os.environ, PATH=path),
+                                            input=json.dumps(event), cwd=folder, text=True,
+                                            capture_output=True, check=True, timeout=5)
+                    try:
+                        notice = json.loads(result.stdout)['injectSteps'][0]['systemMessage']['systemMessage']
+                        pid = notice.split('kill -USR1 ')[1].rstrip('.')
+                        args = subprocess.check_output(['ps', '-ww', '-p', pid, '-o', 'args='], text=True)
+                        self.assertEqual(args.split()[-1], str(os.getpid()))
+                    finally:
+                        handle('agy', dict(conversationId=root, hookEventName='Stop', fullyIdle=True))
+                    self.assert_closed(Path(endpoint('agy', root)))
+
     def test_agy_lead_stops_before_child_registers(self):
         with tempfile.TemporaryDirectory() as directory:
             tool = Path(directory, 'pi')
@@ -574,12 +596,24 @@ class PackagedRoutes(TestCase):
         folder = ROOT / 'distributions' / ('antigravity' if worker == 'agy' else worker) / 'compiler'
         if worker == 'claude':
             folder = ROOT / 'plugin/scripts/_system2_compiler'
-        script = folder / 'system2_compiler/monitoring/hook.py'
+        script = folder / 'system2_compiler/monitoring/launcher.cjs'
+        if worker == 'pi':
+            command = ['node', '-e', 'const {request} = require(process.argv[1]);'
+                       'request("pi",require("fs").readFileSync(0,"utf8")).then(r=>console.log(JSON.stringify(r)))',
+                       str(script)]
+        elif worker == 'agy':
+            manifest = json.loads((folder.parent / 'hooks.json').read_text())
+            command = ['/bin/sh', '-c', manifest['system2-monitor']['PreInvocation'][0]['command']]
+        else:
+            package = ROOT / 'plugin' if worker == 'claude' else folder.parent
+            manifest = json.loads((package / 'hooks/hooks.json').read_text())
+            env.update(CLAUDE_PLUGIN_ROOT=str(package), PLUGIN_ROOT=str(package))
+            command = ['/bin/sh', '-c', manifest['hooks']['UserPromptSubmit'][0]['hooks'][0]['command']]
 
         def emit(**fields):
-            result = subprocess.run([sys.executable, '-ISB', str(script), worker],
+            result = subprocess.run(command,
                                     input=json.dumps(fields), text=True, capture_output=True, check=True,
-                                    cwd=directory, timeout=6, env=env)
+                                    cwd=folder.parent if worker == 'agy' else directory, timeout=6, env=env)
             self.assertFalse(result.stderr)
             return json.loads(result.stdout)
 

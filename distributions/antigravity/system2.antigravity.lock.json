@@ -1,6 +1,6 @@
 {
   "backend": "antigravity",
-  "antigravity_plugin_version": "1.8.0",
+  "antigravity_plugin_version": "1.8.1",
   "enforcement": "host-managed",
   "subagent_isolation": "native-plugin-subagents",
   "delegation_mode": "native-subagents",
@@ -64,11 +64,11 @@
       },
       {
         "path": "plugin.json",
-        "sha256": "40155db863d7618ee8fd0d177b3b3c5a3b265f9052cb30438ff0fe2e4f0939e0"
+        "sha256": "d33d50ad82b2f3d5fc5ebe3ad62cbfb057346ec0e61aa6a7309375780ab4629c"
       },
       {
         "path": "README.md",
-        "sha256": "41d509e8d3f989612423757ed69a410ccf834ad4f54c23b5a32931788c867d31"
+        "sha256": "33f5eb87009c95780e279ff2990d779342be5f772c9dae20d1a3bda7f5a90f8d"
       },
       {
         "path": "assets/logo.svg",

@@ -5,8 +5,9 @@
         "hooks": [
           {
             "type": "command",
+            "timeout": 5,
             "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
-            "timeout": 5
+            "commandWindows": "node \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/launcher.cjs\" codex"
           }
         ]
       }
@@ -16,8 +17,9 @@
         "hooks": [
           {
             "type": "command",
+            "timeout": 5,
             "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
-            "timeout": 5
+            "commandWindows": "node \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/launcher.cjs\" codex"
           }
         ]
       }
@@ -27,8 +29,9 @@
         "hooks": [
           {
             "type": "command",
+            "timeout": 5,
             "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
-            "timeout": 5
+            "commandWindows": "node \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/launcher.cjs\" codex"
           }
         ]
       }
@@ -38,8 +41,9 @@
         "hooks": [
           {
             "type": "command",
+            "timeout": 5,
             "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
-            "timeout": 5
+            "commandWindows": "node \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/launcher.cjs\" codex"
           }
         ]
       }
@@ -49,8 +53,9 @@
         "hooks": [
           {
             "type": "command",
+            "timeout": 5,
             "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
-            "timeout": 5
+            "commandWindows": "node \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/launcher.cjs\" codex"
           }
         ]
       }
@@ -60,8 +65,9 @@
         "hooks": [
           {
             "type": "command",
+            "timeout": 5,
             "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
-            "timeout": 5
+            "commandWindows": "node \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/launcher.cjs\" codex"
           }
         ]
       }
@@ -71,8 +77,9 @@
         "hooks": [
           {
             "type": "command",
+            "timeout": 5,
             "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
-            "timeout": 5
+            "commandWindows": "node \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/launcher.cjs\" codex"
           }
         ]
       }
@@ -82,8 +89,9 @@
         "hooks": [
           {
             "type": "command",
+            "timeout": 5,
             "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
-            "timeout": 5
+            "commandWindows": "node \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/launcher.cjs\" codex"
           }
         ]
       }
@@ -93,8 +101,9 @@
         "hooks": [
           {
             "type": "command",
+            "timeout": 5,
             "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
-            "timeout": 5
+            "commandWindows": "node \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/launcher.cjs\" codex"
           }
         ]
       }
@@ -104,8 +113,9 @@
         "hooks": [
           {
             "type": "command",
+            "timeout": 5,
             "command": "python3 -ISB \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/hook.py\" codex",
-            "timeout": 5
+            "commandWindows": "node \"${PLUGIN_ROOT}/compiler/system2_compiler/monitoring/launcher.cjs\" codex"
           }
         ]
       }

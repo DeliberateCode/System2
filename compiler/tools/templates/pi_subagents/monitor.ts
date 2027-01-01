@@ -1,11 +1,9 @@
-import { execFile } from "node:child_process";
+import { request } from "../compiler/system2_compiler/monitoring/launcher.cjs";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-const hook = fileURLToPath(new URL("../compiler/system2_compiler/monitoring/hook.py", import.meta.url));
-type Reply = { notice?: string; advice?: string; assignment?: string };
+type Reply = { notice?: string; advice?: string; assignment?: string; attached?: boolean; disconnected?: boolean };
 
 // The bundled subagent runs a fresh Pi process. Its parent PID identifies the
 // local bridge; no process-wide environment mutation or change to upstream Pi.
@@ -13,18 +11,6 @@ export function registerMonitor(pi: ExtensionAPI, specialist: (ctx: ExtensionCon
   let active: { session: string; child: boolean } | undefined;
   const calls = new Map<string, unknown>();
   let queue = Promise.resolve();
-
-  function request(input: string) {
-    return new Promise<Reply>((resolve) => {
-      const proc = execFile("python3", ["-ISB", hook, "pi"], { timeout: 3000 }, (error, stdout) => {
-        if (!error) {
-          try { return resolve(JSON.parse(stdout)); } catch { /* report below */ }
-        }
-        resolve({ notice: "System2 monitor unavailable; check Python 3.11+ and the Core installation." });
-      });
-      proc.stdin?.on("error", () => {}).end(input);
-    });
-  }
 
   // Pi emits UI events without awaiting the previous handler. Serialize at
   // dispatch, not socket arrival, including context requests and teardown.
@@ -35,12 +21,16 @@ export function registerMonitor(pi: ExtensionAPI, specialist: (ctx: ExtensionCon
     const input = JSON.stringify({ name, ...run, leadPid, ...data });
     const pending = queue.then<Reply>(() => {
       if (active !== run && name !== "stop") return {};
-      return request(input);
+      return request("pi", input);
     });
     queue = pending.then(() => {}, () => {});
     const reply = await pending;
     if (active !== run) return {};
-    if (reply.notice) {
+    if (reply.disconnected) {
+      active = undefined;
+      calls.clear();
+    }
+    if (reply.notice && !(run.child && name === "start" && !reply.attached)) {
       if (ctx.hasUI) ctx.ui.notify(reply.notice, reply.assignment ? "info" : "warning");
       else console.error(reply.notice);
     }
@@ -60,12 +50,19 @@ export function registerMonitor(pi: ExtensionAPI, specialist: (ctx: ExtensionCon
     active = run;
     const result = await send(ctx, "start", { prompt });
     if (active !== run) return;
-    if (!result.assignment && !isChild) active = undefined;
+    if (isChild ? !result.attached : !result.assignment) active = undefined;
     return result;
   }
 
   pi.on("before_agent_start", async (event, ctx) => {
-    if (!specialist(ctx) || !event.prompt.startsWith("Task: ") || !process.getuid) return;
+    if (!specialist(ctx) || !event.prompt.startsWith("Task: ")) return;
+    if (process.platform === "win32") {
+      // The hook verifies pipe ownership before sending the task. Only a lead
+      // waiting on its native subagent can acknowledge registration.
+      await start(ctx, event.prompt, true);
+      return;
+    }
+    if (!process.getuid) return;
     const id = createHash("sha256").update(String(process.ppid)).digest("hex").slice(0, 32);
     if (existsSync(`/tmp/system2-monitor-${process.getuid()}/pi-${id}.sock`)) {
       await start(ctx, event.prompt, true);

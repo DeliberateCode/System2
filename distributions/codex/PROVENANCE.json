@@ -1,6 +1,6 @@
 {
-  "source_sha256": "b0c554a00ed88682707085963e1013fa05cf5d509ec5cc97526625da5d5573d6",
-  "artifact_sha256": "c8932c2865f4a19a822a2cb34d2502dea78846778b5a00b46a03a8b030ee1b9c",
+  "source_sha256": "27f44479237599942877ea304383f85f11a2f78ffe4346ac7ac030ce5319b659",
+  "artifact_sha256": "0b628228460ed78fbfb8043d1f988ec0044d0296e5e5d91e8528ab4cac83ad81",
   "artifact_inventory": [
     ".codex-plugin/plugin.json",
     "compiler/LICENSE",
@@ -66,10 +66,12 @@
     "compiler/system2_compiler/ir/profiles.py",
     "compiler/system2_compiler/monitoring/__init__.py",
     "compiler/system2_compiler/monitoring/hook.py",
+    "compiler/system2_compiler/monitoring/launcher.cjs",
     "compiler/system2_compiler/monitoring/monitors.py",
     "compiler/system2_compiler/monitoring/review.js",
     "compiler/system2_compiler/monitoring/runtime.py",
     "compiler/system2_compiler/monitoring/session.py",
+    "compiler/system2_compiler/monitoring/windows.py",
     "compiler/system2_compiler/monitoring/workers.py",
     "compiler/system2_compiler/plugin_adapter.py",
     "compiler/system2_compiler/quality/__init__.py",
@@ -138,9 +140,9 @@
     "skills/system2/agents/openai.yaml",
     "system2.codex.lock.json"
   ],
-  "generated_from": "System2@d5cf0fa",
+  "generated_from": "System2@b72fb18",
   "generator": "compiler/tools/regen_all.py",
-  "channel_version": "1.8.0",
+  "channel_version": "1.8.1",
   "compiler_version": "0.1.0",
-  "generated_at": "2027-01-01T05:01:08.851965+00:00"
+  "generated_at": "2027-01-01T05:55:15.614766+00:00"
 }

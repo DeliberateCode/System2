@@ -1,6 +1,6 @@
 {
-  "source_sha256": "d52666f8e6bd066acf8903f3d47415bd46ab8a8d618ea0a2a3f134c7863d3dd3",
-  "artifact_sha256": "e93439d8f5dc97a6ae55b65741454bcc309795671cfc71396035e3208359c794",
+  "source_sha256": "fffa3e36c3f37efc328f61ece310bb1ff3fb6f29506adef49f6516106d4101f6",
+  "artifact_sha256": "7c76854db473908ff49641e0a02a47f0a8ce64f391a8dc29376e72ace7bac8c5",
   "artifact_inventory": [
     "README.md",
     "agents/code-reviewer.md",
@@ -81,10 +81,12 @@
     "compiler/system2_compiler/ir/profiles.py",
     "compiler/system2_compiler/monitoring/__init__.py",
     "compiler/system2_compiler/monitoring/hook.py",
+    "compiler/system2_compiler/monitoring/launcher.cjs",
     "compiler/system2_compiler/monitoring/monitors.py",
     "compiler/system2_compiler/monitoring/review.js",
     "compiler/system2_compiler/monitoring/runtime.py",
     "compiler/system2_compiler/monitoring/session.py",
+    "compiler/system2_compiler/monitoring/windows.py",
     "compiler/system2_compiler/monitoring/workers.py",
     "compiler/system2_compiler/plugin_adapter.py",
     "compiler/system2_compiler/quality/__init__.py",
@@ -126,9 +128,9 @@
     "skills/system2/references/quality-and-spec-audit.md",
     "system2.antigravity.lock.json"
   ],
-  "generated_from": "System2@d5cf0fa",
+  "generated_from": "System2@b72fb18",
   "generator": "compiler/tools/regen_all.py",
-  "channel_version": "1.8.0",
+  "channel_version": "1.8.1",
   "compiler_version": "0.1.0",
-  "generated_at": "2027-01-01T05:01:08.780595+00:00"
+  "generated_at": "2027-01-01T05:55:15.524561+00:00"
 }

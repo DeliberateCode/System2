@@ -31,7 +31,8 @@ def result_key(tool, outcome, failed):
 def recommends_read(action, path):
     # Match the object of a read, not a file mentioned later as a comparison.
     verb = r'''(?i:\b(?:read|open|inspect|view)\s+(?:the )?(?:file )?(?:on )?)['"`]?(?:\./)?'''
-    target = rf"({re.escape(path)}|{re.escape(path.rsplit('/', 1)[-1])})"
+    basename = path.replace('\\', '/').rsplit('/', 1)[-1]
+    target = rf"({re.escape(path)}|{re.escape(basename)})"
     return re.search(verb + target + r'(?![\w/-]|\.\w)', action)
 
 
@@ -119,8 +120,17 @@ class Worker:
             except TimeoutError:
                 self.run.notice = 'Monitor timed out; work continues.'
                 continue
-            except Exception as error:
-                self.run.notice = f'Monitor unavailable ({type(error).__name__}); work continues.'
+            except (FileNotFoundError, PermissionError):
+                self.run.notice = 'Monitor harness unavailable; check executable and access. Work continues.'
+                continue
+            except ChildProcessError:
+                self.run.notice = 'Monitor process failed; work continues.'
+                continue
+            except (ValueError, KeyError, TypeError, IndexError):
+                self.run.notice = 'Monitor returned an invalid review; work continues.'
+                continue
+            except Exception:
+                self.run.notice = 'Monitor runtime unavailable; work continues.'
                 continue
             finally:
                 self.review_reads = self.lead_reads = None
