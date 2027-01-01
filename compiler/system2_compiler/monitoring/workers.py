@@ -39,6 +39,7 @@ def codex_scope(path):
 class Workers:
     def __init__(self, run, host, root):
         self.run, self.host, self.root = run, host, root
+        run.lead = root
         self.handoffs = {}
         self.scopes = {}
         self.pending_paths = {}
@@ -88,7 +89,7 @@ class Workers:
             self.pending_paths.clear()
             return
         if name in ('Stop', 'SubagentStop', 'SessionEnd', 'Interrupt', 'StopFailure'):
-            self.run.stop(key)
+            self.run.stop(key, cancel=name not in ('Stop', 'SubagentStop'))
             self.turns.pop(key, None)
             self.pending_paths.pop(key, None)
             return
@@ -113,7 +114,8 @@ class Workers:
                 if call['tool_name'] in ('Agent', 'Task'):
                     role = call['tool_input'].get('subagent_type')
                     self.handoffs.get(role, {}).pop(call['tool_use_id'], None)
-            return
+            # Claude accepts additionalContext here; Codex PreModelRequest does not.
+            return worker.take() if name == 'PostToolBatch' else None
         if name in ('PostToolUse', 'PostToolUseFailure'):
             # No opaque Codex handoff bodies or embedded conversation histories.
             if tool in ('Agent', 'Task'):
@@ -122,7 +124,7 @@ class Workers:
                                                 'wait_agent', 'send_input', 'resume_agent', 'close_agent')):
                 if name == 'PostToolUse' and tool in ('spawn_agent', 'collaborationspawn_agent'):
                     self.record_scope(args, event.get('tool_response'))
-                return
+                return worker.take()
             result = event.get('error', event.get('tool_response'))
             failed = name == 'PostToolUseFailure'
             if codex and isinstance(result, dict):
@@ -172,14 +174,14 @@ class Workers:
         worker = self.run.workers.get(key)
         if name == 'Stop':
             # A lead may stop its own loop before a spawned child first runs.
+            terminal = event.get('terminationReason') in ('USER_CANCELED', 'ERROR')
             if key == self.root:
-                terminal = event.get('terminationReason') in ('USER_CANCELED', 'ERROR')
                 if terminal or event.get('fullyIdle') is not False:
                     self.handoffs.clear()
                 if terminal or event.get('fullyIdle') is True:
                     self.run.clear()
                     return
-            self.run.stop(key)
+            self.run.stop(key, cancel=terminal)
             self.handoffs.pop(key, None)
         elif name == 'PreInvocation':
             handoff = self.handoffs.pop(key, None)

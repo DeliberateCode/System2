@@ -18,7 +18,7 @@ from system2_compiler.monitoring.workers import Workers
 ROOT = Path(__file__).resolve().parents[2]
 
 
-NUDGE = dict(evidence='exit 1', problem='untested', action='read log')
+NUDGE = dict(recipient='worker', evidence='exit 1', problem='untested', action='read log')
 
 
 class Runtime(IsolatedAsyncioTestCase):
@@ -110,6 +110,111 @@ class Runtime(IsolatedAsyncioTestCase):
             for tool in ('collaborationsend_message', 'collaborationfollowup_task', 'wait_agent'):
                 event('PostToolUse', tool_name=tool, tool_input=dict(message='opaque'))
             self.assertFalse(run.workers['lead'].history)
+
+    async def test_orchestration_advice_at_native_lead_boundary(self):
+        for host in COMMAND:
+            with self.subTest(host=host):
+                ready = asyncio.Event()
+
+                async def review(request):
+                    ready.set()
+                    return dict(NUDGE, recipient='orchestrator', action='Withdraw registry prerequisite')
+
+                run = Run('warn on all four hosts', .005, 1, review)
+                self.addAsyncCleanup(run.close)
+                bridge = Workers(run, host, 'lead')
+                task = 'build registry; no edits'
+
+                def hook(name, agent=None, **fields):
+                    return bridge.handle(dict(session_id='lead', agent_id=agent, hook_event_name=name, **fields))
+
+                if host == 'pi':
+                    bridge.pi(dict(session='lead', name='start', prompt=run.assignment))
+                    bridge.pi(dict(session='lead', name='wait', reason='subagent:job'))
+                    bridge.pi(dict(session='child', name='start', prompt='Task: ' + task))
+                elif host == 'agy':
+                    bridge.agy(dict(conversationId='lead', hookEventName='PreInvocation'))
+                    bridge.agy(dict(conversationId='child', hookEventName='PreInvocation', lastUserInput=task))
+                    bridge.agy(dict(conversationId='lead', hookEventName='Stop', fullyIdle=False))
+                else:
+                    hook('UserPromptSubmit')
+                    if host == 'claude':
+                        hook('PreToolUse', tool_name='Agent', tool_input=dict(prompt=task, subagent_type='executor'))
+                        hook('SubagentStart', 'child', agent_type='executor')
+                    else:
+                        hook('UserPromptSubmit', 'child', prompt=task)
+                        hook('PreToolUse', tool_name='collaborationwait_agent')
+                child = run.workers['child']
+                child.observe('check', 'registry', 'exit 1')
+                await asyncio.wait_for(ready.wait(), 1)
+                self.assertIsNone(child.take())
+                if host == 'pi':
+                    bridge.pi(dict(session='child', name='stop'))
+                    self.assertIsNone(bridge.pi(dict(session='lead', name='context')))
+                    bridge.pi(dict(session='lead', name='resume', reason='subagent:job'))
+                    message = bridge.pi(dict(session='lead', name='context'))
+                elif host == 'agy':
+                    bridge.agy(dict(conversationId='child', hookEventName='Stop'))
+                    message = bridge.agy(dict(conversationId='lead', hookEventName='PreInvocation'))
+                else:
+                    hook('SubagentStop', 'child')
+                    if host == 'claude':
+                        self.assertIsNone(hook('PostToolUse', tool_name='Agent'))
+                        message = hook('PostToolBatch')
+                    else:
+                        message = hook('PostToolUse', tool_name='collaborationwait_agent')
+                for value in ('child', task, 'exit 1', 'Withdraw registry prerequisite'):
+                    self.assertIn(value, message)
+                self.assertIsNone(run.workers['lead'].take())
+                await run.close()
+
+    async def test_routed_advice_lifetime_and_deduplication(self):
+        for case in ('retry', 'lead-read', 'replace-child', 'replace-run', 'cancel', 'complete',
+                     'expired', 'duplicate', 'self'):
+            with self.subTest(case=case):
+                ready = asyncio.Event()
+
+                async def review(request):
+                    ready.set()
+                    return dict(NUDGE, recipient='orchestrator')
+
+                run = Run('audit', .005, 1, review)
+                self.addAsyncCleanup(run.close)
+                bridge = Workers(run, 'claude', 'lead')
+                lead = run.start('lead', 'audit')
+                source = lead if case == 'self' else run.start('child', 'check')
+                source.observe('check', 'A', 1)
+                await asyncio.wait_for(ready.wait(), 1)
+                self.assertIsNone(bridge.handle(dict(session_id='other', hook_event_name='PreToolUse')))
+                if case == 'retry':
+                    source.observe('check', 'A', 0)
+                elif case == 'lead-read':
+                    run.stop('child')
+                    lead.observe('Read', {'file_path': 'log'}, 'ok')
+                elif case == 'replace-child':
+                    run.start('child', 'different')
+                elif case == 'replace-run':
+                    lead = run.start('lead', 'other')
+                elif case == 'cancel':
+                    bridge.handle(dict(session_id='lead', hook_event_name='Interrupt', agent_id='child'))
+                elif case == 'complete':
+                    await run.close()
+                elif case == 'expired':
+                    source.pending = (time.monotonic() - 2, source.pending[1])
+                elif case == 'duplicate':
+                    ready.clear()
+                    run.start('second', 'another check').observe('check', 'B', 1)
+                    await asyncio.wait_for(ready.wait(), 1)
+                lead.wait('approval')
+                self.assertIsNone(lead.take())
+                lead.wait('approval', False)
+                result = lead.take()
+                if case in ('self', 'duplicate'):
+                    self.assertEqual(result.count('read log'), 1)
+                else:
+                    self.assertIsNone(result)
+                self.assertIsNone(lead.take())
+                await run.close()
 
     async def test_interval_no_overlap_no_repeat_and_dedupe(self):
         started, release = asyncio.Event(), asyncio.Event()
@@ -316,7 +421,12 @@ class Runtime(IsolatedAsyncioTestCase):
 
     async def test_contract_default_model_and_recursion(self):
         self.assertIsNone(parse('{"status":"no_intervention"}'))
-        for invalid in ('failed', '{}', '{"status":"advice","action":"edit"}'):
+        for recipient in ('worker', 'orchestrator'):
+            advice = dict(NUDGE, recipient=recipient)
+            self.assertEqual(parse(json.dumps(dict(advice, status='advice'))), advice)
+        for invalid in ('failed', '{}', '{"status":"advice","action":"edit"}',
+                        '{"status":"advice","evidence":"x","problem":"y","action":"z"}',
+                        json.dumps(dict(NUDGE, status='advice', recipient='some-session'))):
             with self.assertRaises(ValueError):
                 parse(invalid)
         with mock.patch('system2_compiler.monitoring.monitors.execute', return_value='{"status":"no_intervention"}') as cli:
@@ -374,7 +484,7 @@ if name == 'agy':
     text = json.loads(text)['message']['content']
 payload = json.loads(text.splitlines()[-1])
 Path(os.environ['CAPTURE']).write_text(json.dumps([name, payload]))
-reply = json.dumps(dict(status='advice', evidence='failed', problem='not checked', action='inspect counts'))
+reply = json.dumps(dict(status='advice', recipient='worker', evidence='failed', problem='not checked', action='inspect counts'))
 if name == 'agy':
     reply = json.dumps(dict(result=dict(status='SUCCESS',response=reply)))
 print(reply)

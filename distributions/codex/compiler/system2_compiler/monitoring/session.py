@@ -103,13 +103,18 @@ async def serve(listener, host, root, owner):
         # liveness or repeated Stop events. Registration restores normal expiry.
         if was_active or run.workers:
             expiry.cancel()
-            expiry = loop.call_later(1800, idle if run.workers else done.set)
+            if run.workers:
+                expiry = loop.call_later(1800, idle)
+            else:
+                # A background lead can resume after its last specialist stops.
+                delay = 1800 if workers.handoffs else min(1800, run.timeout)
+                expiry = loop.call_later(delay, done.set)
         result = {'advice': advice} if advice else {}
         if host == 'pi' and prompt is not None:
             result['assignment'] = run.assignment
         if run.notice and (host != 'agy' or event['hookEventName'] == 'PreInvocation'):
             result['notice'], run.notice = run.notice, None
-        pending = host == 'agy' and workers.handoffs
+        pending = host == 'agy' and (workers.handoffs or run.routed)
         if (not run.workers and not pending) or (host == 'pi' and root not in run.workers):
             done.set()
         return result
