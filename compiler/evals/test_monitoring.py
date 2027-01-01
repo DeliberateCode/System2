@@ -168,6 +168,44 @@ class Runtime(IsolatedAsyncioTestCase):
                 self.assertIsNone(run.workers['lead'].take())
                 await run.close()
 
+    async def test_lead_activity_during_specialist_review(self):
+        for recipient in ('orchestrator', 'worker'):
+            for activity in ('read', 'changed', 'unrelated'):
+                with self.subTest(recipient=recipient, activity=activity):
+                    started, release, returned = asyncio.Event(), asyncio.Event(), asyncio.Event()
+                    action = 'Read requirements.md before adding the registry'
+
+                    async def review(request):
+                        if request['worker'] == 'lead':
+                            return None
+                        started.set()
+                        await release.wait()
+                        returned.set()
+                        return dict(NUDGE, recipient=recipient, action=action)
+
+                    run = Run('audit', .005, 1, review)
+                    self.addAsyncCleanup(run.close)
+                    run.lead = 'lead'
+                    lead = run.start('lead', 'audit')
+                    child = run.start('child', 'check registry')
+                    child.observe('check', 'registry', 'missing')
+                    await asyncio.wait_for(started.wait(), 1)
+                    if activity == 'read':
+                        lead.observe('Read', {'file_path': 'requirements.md'}, 'ok')
+                    elif activity == 'changed':
+                        lead.observe('check', 'registry', 'present')
+                    else:
+                        lead.observe('check', 'registry', 'missing')
+                        lead.observe('Read', {'file_path': 'other.md'}, 'ok')
+                    # The relevant observation must survive history rollover.
+                    for i in range(8):
+                        lead.observe('check', str(i), 'ok')
+                    release.set()
+                    await asyncio.wait_for(returned.wait(), 1)
+                    self.assertEqual(bool(child.take()), recipient == 'worker')
+                    self.assertEqual(bool(lead.take()), recipient == 'orchestrator' and activity == 'unrelated')
+                    await run.close()
+
     async def test_routed_advice_lifetime_and_deduplication(self):
         for case in ('retry', 'lead-read', 'replace-child', 'replace-run', 'cancel', 'complete',
                      'expired', 'duplicate', 'self'):

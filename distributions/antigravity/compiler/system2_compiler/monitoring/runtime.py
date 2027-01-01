@@ -41,6 +41,7 @@ class Worker:
         self.history = deque(maxlen=8)
         self.review_outcomes = {}
         self.review_reads = None
+        self.lead_reads = None
         self.prior = deque(maxlen=3)
         self.pending = None
         self.waits = set()
@@ -55,21 +56,30 @@ class Worker:
         key = tool, record['input']
         result = result_key(tool, outcome, failed)
         self.check_freshness(key, result, args)
-        if self.key == self.run.lead:
+        if self.key == self.run.lead and self.run.workers.get(self.key) is self:
+            for source in self.run.workers.values():
+                if source is not self and source.lead_reads is not None:
+                    source.check_freshness(key, result, args, lead_only=True)
             for source in self.run.routed.values():
                 source.check_freshness(key, result, args)
         self.history.append((record, result))
         self.revision += 1
 
-    def check_freshness(self, key, result, args):
+    def check_freshness(self, key, result, args, *, lead_only=False):
         tool, failed = key[0], result[0]
         if self.review_outcomes and key in self.review_outcomes and self.review_outcomes[key] != result:
-            self.review_outcomes = None
+            if lead_only:
+                self.lead_reads = None  # A changed result rules out only lead-directed advice.
+            else:
+                self.review_outcomes = None
+            return
         if not failed and tool in ('read', 'Read', 'view_file', 'read_file') and isinstance(args, dict):
             path = args.get('path') or args.get('file_path') or args.get('AbsolutePath')
             if isinstance(path, str) and path and self.review_outcomes:
                 path = excerpt(path, 240)
-                if self.review_reads is not None:
+                if lead_only:
+                    self.lead_reads.add(path)
+                elif self.review_reads is not None:
                     self.review_reads.add(path)
                 elif self.pending and recommends_read(self.pending[1]['action'], path):
                     self.review_outcomes = None
@@ -95,9 +105,15 @@ class Worker:
             self.review_outcomes = {(r['tool'], r['input']): result for r, result in self.history}
             # Only the in-flight review needs paths; queued advice can be checked as reads arrive.
             self.review_reads = set()
+            # The recipient is unknown until the review returns.
+            self.lead_reads = set()
             try:
                 async with asyncio.timeout(self.run.timeout):
                     result = await self.run.review(request)
+                if result and result['recipient'] == 'orchestrator':
+                    if self.lead_reads is None:
+                        continue
+                    self.review_reads.update(self.lead_reads)
                 if result and any(recommends_read(result['action'], path) for path in self.review_reads):
                     self.review_outcomes = None
             except TimeoutError:
@@ -107,7 +123,7 @@ class Worker:
                 self.run.notice = f'Monitor unavailable ({type(error).__name__}); work continues.'
                 continue
             finally:
-                self.review_reads = None
+                self.review_reads = self.lead_reads = None
             if self.run.workers.get(self.key) is not self:
                 return
             if result is None or self.review_outcomes is None:
