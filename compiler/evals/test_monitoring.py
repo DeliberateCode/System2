@@ -66,8 +66,7 @@ class Runtime(IsolatedAsyncioTestCase):
 
         async def review(request):
             requests[request['worker']] = request['task']
-            if len(requests) == 2:
-                ready.set()
+            ready.set()
 
         run = Run('implement and review', .01, 1, review)
         self.addAsyncCleanup(run.close)
@@ -88,6 +87,11 @@ class Runtime(IsolatedAsyncioTestCase):
                 header = dict(type='session_meta', payload=dict(id=identity or child, session_id='lead',
                                                                 agent_path='/root/' + label))
                 path.write_text(json.dumps(header) + '\nnot transcript evidence')
+                if os.name == 'nt':
+                    # Elevated runners can create files owned by Administrators, not the user.
+                    from system2_compiler.monitoring.windows import sid_string, user_sid
+                    subprocess.run(['icacls', path, '/setowner', '*' + sid_string(user_sid())],
+                                   check=True, capture_output=True)
                 for name in ('SubagentStart', 'PreModelRequest'):
                     event(name, child, transcript_path=str(path))
                 event('PostToolUse', child, tool_name='Bash', tool_response='observed')
@@ -99,7 +103,8 @@ class Runtime(IsolatedAsyncioTestCase):
             start('edit', editor)
             start('unknown', 'other')
             spawn('other', 'opaque payload')
-            await asyncio.sleep(.03)
+            await asyncio.wait_for(ready.wait(), 1)
+            ready.clear()
             self.assertEqual(requests, {'edit': 'edit parser; no release'})
             spawn('review', 'System2 scope: Review diff; no edits\nPrivate instructions', 'spawn_agent')
             await asyncio.wait_for(ready.wait(), 1)
@@ -381,6 +386,8 @@ class Runtime(IsolatedAsyncioTestCase):
                     ready = asyncio.Event()
 
                     async def review(request):
+                        # Check the original advice, not a second review of the new evidence.
+                        run.interval = 60
                         if not queued:
                             observe(after)
                         ready.set()
