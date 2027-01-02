@@ -1,6 +1,6 @@
 {
   "backend": "codex",
-  "codex_plugin_version": "1.8.2",
+  "codex_plugin_version": "1.8.3",
   "enforcement": "host-managed",
   "subagent_isolation": "separate-thread-context",
   "delegation_mode": "native-subagents",
@@ -56,7 +56,7 @@
       },
       {
         "path": ".codex-plugin/plugin.json",
-        "sha256": "832997e897d1d445160c4d72d8821b359a988d68f931c0cebcc30635c0969145"
+        "sha256": "14a2189a2c282b79e33cc7e4107481221aac1a3224c0d20f7825fc0d3d507f70"
       },
       {
         "path": "skills/system2-doctor/SKILL.md",
@@ -172,7 +172,7 @@
       },
       {
         "path": "skills/system2-role-code-reviewer/SKILL.md",
-        "sha256": "14e52da98f40b61e121b02e37ac656ad932b0d5193a45d105085b6b2061b3830"
+        "sha256": "2e7e651b1ca5e51b6b56874dc209b21b0721c047bf6ce14320d6a414dc93b134"
       },
       {
         "path": "skills/system2-role-code-reviewer/agents/openai.yaml",

@@ -7,6 +7,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.8.3] - 2027-01-02
+
+### Fixed
+
+- Normal code review no longer requires defensive changes or tests for merely hypothetical failures. Reviewers can still block on a reachable failure path, a binding obligation, or a demonstrated need for correctness or safety without requiring a reproducer.
+
 ## [1.8.2] - 2027-01-01
 
 ### Fixed

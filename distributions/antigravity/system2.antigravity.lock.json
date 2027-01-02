@@ -1,6 +1,6 @@
 {
   "backend": "antigravity",
-  "antigravity_plugin_version": "1.8.2",
+  "antigravity_plugin_version": "1.8.3",
   "enforcement": "host-managed",
   "subagent_isolation": "native-plugin-subagents",
   "delegation_mode": "native-subagents",
@@ -64,11 +64,11 @@
       },
       {
         "path": "plugin.json",
-        "sha256": "f73d66e6663aeccfdfa19758f8170ab993068e4666f7015fa05c511c7cbee02e"
+        "sha256": "a99bf4ed687e98d6f895490cf5a9dea048aa089aea6301b3ef0d869721cae813"
       },
       {
         "path": "README.md",
-        "sha256": "dd8a59535bcaf14529f6f5d2076b0a459b99f2fb73071844fbc7cb0570068e3c"
+        "sha256": "8ed794273872327de9b90e200f0e4ec674323c8e3cc42941cde64c543e0b8291"
       },
       {
         "path": "assets/logo.svg",
@@ -136,7 +136,7 @@
       },
       {
         "path": "agents/code-reviewer.md",
-        "sha256": "f1907c30bae85b37337efe0483bc5872fad0cf468a545279065489b9a735f3e2"
+        "sha256": "eee741b23703994f9d003d70dcf4d097a52a2eca130d97ad58918899ee66b2e8"
       },
       {
         "path": "agents/postmortem-scribe.md",
