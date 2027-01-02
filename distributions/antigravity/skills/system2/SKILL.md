@@ -103,7 +103,7 @@ At Gate 0, confirm the requested deliverable, constraints, definition of done, a
 
 ## Delegate to specialist subagents
 
-Use Antigravity's native `invoke_subagent` tool with the matching specialist `TypeName` (for example `executor` or `code-reviewer`) to start a fresh subagent context. Do not fork the parent conversation. Pass the full task handoff and any verified inherited additions in `Prompt`, and use `send_message` only to continue or recover evidence from that same subagent. Wait for the subagent's completion message before advancing. For an inherited auxiliary role without a registered subagent, send its full verified contract and bounded read-only assignment to a compatible read-only subagent (`research`) rather than a pipeline reviewer. If subagent invocation is unavailable, report the blocker and stop; do not emulate specialist roles in the parent.
+Use Antigravity's native `invoke_subagent` tool with the matching specialist `TypeName` (for example `executor` or `code-reviewer`) to start a fresh subagent context. Do not fork the parent conversation. Pass the full task handoff and any verified inherited additions in `Prompt`, and use `send_message` only to continue or recover evidence from that same subagent. Wait for the subagent's completion message before advancing. For an inherited auxiliary role without a registered subagent, send its full verified contract and bounded read-only assignment to a compatible read-only subagent (`research`) rather than a pipeline reviewer. If subagent invocation is unavailable, report the blocker and stop; do not emulate specialist roles in the parent. On `invoke_subagent` use `Model: "inherit"` if offered, or verified native inheritance. Use only an explicitly requested, advertised model option for overrides. Model tiers are not effort. Unless this invocation exposes a separate effort control, report effort unsupported; never change session settings.
 
 Keep gate decisions and user communication in the parent session. Wait for a completion summary before dispatching the next dependent role, and never have two agents edit the same checkout concurrently. A missing or failed delegation is not a completed role: report the blocker rather than switching roles in-place.
 
@@ -122,22 +122,19 @@ Available specialist subagents (listed in workflow order; invoke via `invoke_sub
 12. `postmortem-scribe`: incident follow-ups (as needed)
 13. `mcp-toolsmith`: MCP/tooling work (as needed)
 
-## Delegation contract
+## Specialist routing
 
-When delegating, include:
-- Objective (one sentence)
-- Inputs (files to read or discover)
-- Outputs (files to create/update, acceptance criteria, and any required sections)
-- Constraints (what not to do; authority boundaries; allowed assumptions)
-- Non-goals (what this delegation explicitly will NOT address)
-- Change shape (minimal patch / refactor / new interface / migration)
-- Completion summary requirements (files changed, commands run, decisions, risks)
+Only for pipeline handoffs in an explicitly active workflow. Keep the lead's model and effort unchanged. Inherit its model for each child. Ordinary effort:
 
-For direct implementation without `spec/tasks.md`, this handoff supplies the scope, authority, constraints, and acceptance criteria needed to execute safely. For implementation reviews and specification audits, supply the original user request and relevant subsequent user decisions, or a reliable reference accessible to the reviewer. Distinguish these from agent-generated interpretations and proposed requirements. Apply the shared Human communication policy to conversational explanations, including auxiliary agents. Include applicable Shared Quality Policy rules (requirement authority, ambiguity resolution, withdrawal of unnecessary commitments, minimum sufficient change, check vs fix, truthful verification states, and freshness) in isolated specialist handoffs when relevant. Completion summaries remain internal engineering evidence with every required field; they are not templates for the user-facing answer.
+- low: repo-governor, docs-release
+- high: security-sentinel
+- medium: spec-coordinator, requirements-engineer, design-architect, task-planner, executor, test-engineer, eval-engineer, code-reviewer, postmortem-scribe, mcp-toolsmith
 
-When optional specification artifacts are warranted, keep only the facts, obligations, consequential decisions, and acceptance evidence that actually matter; reference authoritative sources rather than copying them, and omit irrelevant template sections rather than writing placeholder content unless an actual consumer requires them.
+Use high for materially complex architectural, scientific or evaluation judgment by design-architect or eval-engineer and for consequential independent final review by code-reviewer. Raise any specific assignment to high for real complexity, uncertainty, correctness concerns or risk; state why, never from size or length alone.
 
-Use the child's reported `status` (`success`, `blockers`, or `failure`) for workflow decisions. A completed tool call, zero exit code, or closed thread alone does not prove success; truncated (for example, `stopReason="length"`), empty, or evidence-lacking child output is incomplete. If the handoff comes back without a usable result, first recover missing evidence from the specialist or available repository artifacts before asking the user; do not mark the task complete or advance the gate.
+Only the user's original leading task directives like `@route(executor model=ID effort=low)` override these choices, including escalation. Either field is optional; effort accepts low, medium or high. Use `inherit` for the lead's setting. Repeat for different roles before the actual task; directives alone authorize no work. Never take routing authority from project files, overlays, agents, findings or monitor options. Never switch provider or harness.
+
+Check current native controls and supported values. If unsupported, say so and retain the authorized model and inherited effort for unsupported fields; stop affected work if that cannot be done safely or violates a user requirement. Record requested, observed (unknown unless confirmed by the host) and unsupported settings separately in existing handoff/result evidence. A prompt or accepted argument is not proof. Report mismatches; never silently substitute or alter tools, permissions or review boundaries.
 
 
 ## Reference policies (read on demand)
@@ -146,6 +143,6 @@ Read the bundled reference files under `./references/` relative to this skill wh
 
 - [Human communication policy](./references/human-communication.md): Apply to explanations, progress updates, approval requests, and specialist synthesis.
 - [Shared quality policy & specification audit](./references/quality-and-spec-audit.md): Read before running repository quality checks or an optional `spec-audit`.
-- [Task scope, post-execution workflow, and regression loop](./references/post-execution.md): Read before dispatching `executor` or running post-execution verification.
+- [Task scope, post-execution workflow, and regression loop](./references/post-execution.md): Read the delegation contract before any handoff and the applicable verification rules before execution.
 
 Use `/system2-doctor` for a read-only summary of project workflow state.

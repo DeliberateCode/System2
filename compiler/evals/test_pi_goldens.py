@@ -63,6 +63,8 @@ class PiProjectionTest(unittest.TestCase):
         self.assertIn('`subagent` in single mode with `agent: "system2-specialist"`', text)
         self.assertIn('`agentScope: "user"`', text)
         self.assertIn("absolute role `SKILL.md` path", text)
+        self.assertIn("Start `task` with `Read <absolute path>/system2-role-<role>/SKILL.md first.` on its own line", text)
+        self.assertIn("prepend one line: `Escalate: <reason>`", text)
         self.assertIn("do not use chain mode across approval gates", text)
         self.assertIn("unavailable after automatic setup", text)
         self.assertIn("`system2_compiler_path`", text)

@@ -8,6 +8,7 @@ import {
   type ExtensionContext,
   type SessionBoundaryDraft,
 } from "@earendil-works/pi-coding-agent";
+import * as ai from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { discoverAgents } from "./upstream/agents.ts";
 import registerSubagent from "./upstream/index.ts";
@@ -73,6 +74,120 @@ ${SPECIALIST_SIGNATURE} If it is missing or unreadable, report that blocker with
 `;
 
 const ACTION_TOOL_NAMES = new Set(["write", "edit"]);
+
+// build_pi_package.py fills this from the canonical workflow's ordinary efforts.
+const ordinary: Record<string, "low" | "medium" | "high"> = {"code-reviewer": "medium", "design-architect": "medium", "docs-release": "low", "eval-engineer": "medium", "executor": "medium", "mcp-toolsmith": "medium", "postmortem-scribe": "medium", "repo-governor": "low", "requirements-engineer": "medium", "security-sentinel": "high", "spec-coordinator": "medium", "task-planner": "medium", "test-engineer": "medium"};
+
+// Locate the task in the original command even if monitoring never starts.
+// The monitor owns validation; skip only its leading option/value pairs.
+function activationTask(input: string): string {
+  let task = input.trim().replace(/^\/system2\s+(?:--no-default\s+)?/, "");
+  const monitor = /^--monitor\s+(?:claude|pi|codex|agy)\s+/.exec(task);
+  if (monitor) {
+    task = task.slice(monitor[0].length);
+    const option = /^--(?:monitor-model|interval|monitor-timeout)\s+(?![-@])\S+\s+/;
+    while (option.test(task)) task = task.replace(option, "");
+  }
+  return task.replace(/^--\s+/, "");
+}
+
+function activationRoutes(task: string): WorkflowState["specialistRoutes"] {
+  const routes: NonNullable<WorkflowState["specialistRoutes"]> = {};
+  while (task.startsWith("@route(")) {
+    const match = /^@route\(([a-z0-9-]+)(?:\s+model=([\w.+:/-]+))?(?:\s+effort=(low|medium|high|inherit))?\)\s+/.exec(task);
+    if (!match || !Object.hasOwn(ordinary, match[1]) || Object.hasOwn(routes, match[1]) || !(match[2] || match[3])) {
+      return undefined;
+    }
+    const [, role, model, effort] = match;
+    routes[role] = { model, effort: effort as typeof routes[string]["effort"] };
+    task = task.slice(match[0].length);
+  }
+  return task && Object.keys(routes).length ? routes : undefined;
+}
+
+function specialistRoute(ctx: ExtensionContext, state: WorkflowState, role: string, escalate: boolean) {
+  const lead = ctx.model;
+  if (!lead || lead.api === "pi-virtual") throw new Error("Unsupported: cannot pin the lead model for this handoff.");
+  const override = state.specialistRoutes?.[role];
+  const requested = override?.model ?? "inherit";
+  const unsupported: string[] = [];
+  let model = lead;
+  if (requested !== "inherit") {
+    const exact = (m: ai.Model<ai.Api>) => m.provider === lead.provider && `${m.provider}/${m.id}` === requested;
+    const candidate = ctx.modelRegistry?.getAvailable?.().find(exact);
+    if (candidate && candidate.api !== "pi-virtual" && ctx.scopedModels &&
+        (!ctx.scopedModels.length || ctx.scopedModels.some(entry => exact(entry.model)))) {
+      model = candidate;
+    } else {
+      unsupported.push("model");
+    }
+  }
+  const effort = override?.effort ?? (escalate ? "high" : ordinary[role]);
+  let thinkingLevel = effort === "inherit" ? ctx.thinkingLevel : effort;
+  const levels = ai.getSupportedThinkingLevels?.(model);
+  if (!levels?.includes(thinkingLevel)) {
+    unsupported.push("effort");
+    thinkingLevel = ctx.thinkingLevel;
+    if (levels?.length === 1 && levels[0] === "off") thinkingLevel = "off";
+    else if (model !== lead && !levels?.includes(thinkingLevel)) {
+      unsupported.push("model with inherited effort");
+      model = lead;
+    }
+  }
+  return { model, thinkingLevel, requested, effort, unsupported };
+}
+
+// Leave the pinned example, its schema, and every other tool call intact. The
+// example passes this call's context to the child as --model and --thinking.
+function registerBundledSubagent(pi: ExtensionAPI) {
+  registerSubagent({
+    ...pi,
+    registerTool(tool) {
+      pi.registerTool({
+        ...tool,
+        async execute(id, params, signal, update, ctx) {
+          const input = params as { agent?: string; task?: string };
+          if (input.agent !== agent || isSpecialistContext(ctx)) {
+            return tool.execute(id, params, signal, update, ctx);
+          }
+          const { state } = reconstructWorkflowStateFromBranch(getBranchEntries(ctx));
+          if (!isWorkflowOpenForCompactionReminder(state)) return tool.execute(id, params, signal, update, ctx);
+
+          const [first, second] = (input.task ?? "").split(/\r?\n/, 2);
+          const escalate = /^Escalate:[ \t]+\S/.test(first);
+          // Stop at the first skill path; a second path is not part of a valid header.
+          const header = /^Read ((?:\/|[A-Za-z]:[\\/]|\\\\).*?[\\/]SKILL\.md)(.*)$/.exec(escalate ? second : first);
+          if (!header || header[2].trimEnd() !== " first.") {
+            throw new Error("Start the handoff with 'Read <absolute path>/SKILL.md first.' on its own line, " +
+              "optionally preceded by 'Escalate: <reason>'.");
+          }
+          const role = header[1].match(/[\\/]system2-role-([a-z0-9-]+)[\\/]SKILL\.md$/)?.[1];
+          if (!role || !Object.hasOwn(ordinary, role)) return tool.execute(id, params, signal, update, ctx);
+          const { model, thinkingLevel, requested, effort, unsupported } = specialistRoute(ctx, state, role, escalate);
+          const result = await tool.execute(id, params, signal, update, { ...ctx, model, thinkingLevel });
+          const details = result.details as { results?: { messages?: ai.Message[] }[]; isError?: boolean };
+          const selected = `${model.provider}/${model.id}`;
+          const observed = new Set<string>();
+          let mismatch = false;
+          for (const message of details?.results?.[0]?.messages ?? []) {
+            if (message.role !== "assistant") continue;
+            const actual = message.provider && message.model ? `${message.provider}/${message.model}` : undefined;
+            if (actual && actual !== selected) mismatch = true;
+            observed.add(`model=${actual ?? "unknown"} effort=${message.providerThinkingLevel ?? "unknown"}` +
+              (message.responseModel ? ` responseModel=${message.responseModel}` : "") +
+              (message.thinkingLevel ? ` Pi request=${message.thinkingLevel}` : ""));
+          }
+          if (mismatch) details.isError = true;
+          result.content.push({ type: "text", text:
+            `System2 ${role}: requested model=${requested} effort=${effort}; child --model ${selected} --thinking ${thinkingLevel}; ` +
+            `observed ${[...observed].join(", ") || "unknown"}; unsupported: ${unsupported.join(", ") || "none"}` +
+            (mismatch ? "; model mismatch, do not rely on this result." : "") });
+          return result;
+        },
+      });
+    },
+  });
+}
 
 function isSpecialistContext(ctx: ExtensionContext): boolean {
   try {
@@ -283,7 +398,7 @@ export default function (pi: ExtensionAPI) {
   let bundledSubagentRegistered = false;
   let inquiry: ReturnType<typeof registerInquiry> | undefined;
   const monitor = registerMonitor(pi, isSpecialistContext);
-  let pendingSystem2Activation: { generation: number; objective: string; request?: string } | null = null;
+  let pendingSystem2Activation: { generation: number; objective: string; request?: string; task: string } | null = null;
   let runStartTaskFingerprint = "";
   let runHadActionToolSuccess = false;
   let runHadDirectActionToolSuccess = false;
@@ -758,7 +873,7 @@ export default function (pi: ExtensionAPI) {
     // Other extensions register their tools before session_start. Do not replace one.
     if (!pi.getAllTools().some((tool) => tool.name === "subagent")) {
       bundledSubagentRegistered = true;
-      registerSubagent(pi);
+      registerBundledSubagent(pi);
     } else {
       bundledSubagentRegistered = false;
     }
@@ -815,7 +930,8 @@ export default function (pi: ExtensionAPI) {
         event.text.trim().replace(/^\/system2(?:\s+|$)/, "").trim().split("\n")[0].trim().slice(0, 160) ||
         "System2 workflow";
       const request = /^\s*\/system2\s+(?:--no-default\s+)?--monitor(?:\s|$)/.test(event.text) ? event.text : undefined;
-      pendingSystem2Activation = { generation: sessionGeneration, objective: rawObjective, request };
+      const task = activationTask(event.text);
+      pendingSystem2Activation = { generation: sessionGeneration, objective: rawObjective, request, task };
       return;
     }
 
@@ -848,6 +964,13 @@ export default function (pi: ExtensionAPI) {
         extracted !== "System2 workflow" ? extracted : activation.objective || "System2 workflow";
       const monitoring = activation.request ? await monitor.start(ctx, activation.request) : undefined;
       const initial: WorkflowState = createActivatedState(monitoring?.assignment?.slice(0, 160) || objective, nowIso);
+      // Only the original activation input, never the expanded prompt or a tool patch.
+      initial.specialistRoutes = activationRoutes(activation.task);
+      if (activation.task.startsWith("@route(") && !initial.specialistRoutes) {
+        const warning = "Invalid System2 routing directives; no overrides applied. Use @route(role model=ID effort=high) followed by a task.";
+        if (ctx.hasUI) ctx.ui.notify(warning, "warning");
+        else console.error(warning);
+      }
       pi.appendEntry(WORKFLOW_STATE_ENTRY_TYPE, initial);
       syncWorkflowStatusUI(ctx, initial);
       if (monitoring?.notice) {
@@ -935,7 +1058,13 @@ export default function (pi: ExtensionAPI) {
         };
       }
       if (!event.isError && inspection.completedCount > 0 && !isSpecialistContext(ctx)) {
+        if (bundledSubagentRegistered && (event.details as { isError?: boolean })?.isError) return { isError: true };
         runHadActionToolSuccess = true;
+        if ((!bundledSubagentRegistered || event.input.agent !== agent) &&
+            isWorkflowOpenForCompactionReminder(reconstructWorkflowStateFromBranch(getBranchEntries(ctx)).state)) {
+          const text = "System2 routing unsupported by the bundled adapter for this dispatch. Verify external controls separately.";
+          return { content: [...event.content, { type: "text", text }], structuredContent: event.structuredContent };
+        }
       }
       return;
     }

@@ -36,6 +36,20 @@ An orchestrator drives the workflow and delegates specialist work to subagents. 
 
 The active harness controls which tools are available to these roles.
 
+### Specialist model and effort
+
+Only an explicit workflow routes pipeline specialists. The lead keeps your model and effort. Specialists inherit its model. Ordinary effort is low for repository discovery and release documentation, high for security review, and medium otherwise. The lead requests high for complex design or evaluation judgments, consequential independent final review, and other assignments where uncertainty, correctness or risk warrants it.
+
+To override one role for this run, start the task after any options with `@route(role model=ID effort=LEVEL)`. Omit either field to keep its default. Use `inherit` to follow the lead instead of the role policy. Repeat for distinct roles. For example, in Pi:
+
+```text
+/system2 @route(executor effort=high) @route(code-reviewer effort=inherit) Fix the export bug
+```
+
+Use an exact available model on the same provider (Pi: `provider/id` within the session's model scope). Effort choices are `low`, `medium`, `high` and `inherit`. These directives do not configure ordinary sessions, direct role requests, monitors or the interviewer.
+
+Claude Code and Codex use per-call fields on `Agent` and `spawn_agent` when enabled. Pi's bundled single-agent tool passes `--model` and `--thinking` to the child; a separately configured tool is not replaced. Antigravity uses the model options exposed by `invoke_subagent`; a model tier is not an effort control. Unsupported settings are reported, not approximated by switching models. Handoff evidence distinguishes the request from settings confirmed by the host.
+
 ### Quality gates
 
 Work uses explicit approval checkpoints where they add real control:

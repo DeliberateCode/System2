@@ -117,6 +117,7 @@ export interface WorkflowState {
   objectiveId: string;
   objective: string;
   status: WorkflowStatus;
+  specialistRoutes?: Record<string, { model?: string; effort?: "low" | "medium" | "high" | "inherit" }>;
   authorization?: AuthorizationProvenance;
   tasks: WorkflowTask[];
   pendingRequest?: PendingUserRequest;

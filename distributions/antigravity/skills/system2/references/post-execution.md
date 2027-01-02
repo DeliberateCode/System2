@@ -1,3 +1,20 @@
+## Delegation contract
+
+When delegating, include:
+- Objective (one sentence)
+- Inputs (files to read or discover)
+- Outputs (files to create/update, acceptance criteria, and any required sections)
+- Constraints (what not to do; authority boundaries; allowed assumptions)
+- Non-goals (what this delegation explicitly will NOT address)
+- Change shape (minimal patch / refactor / new interface / migration)
+- Completion summary requirements (files changed, commands run, decisions, risks)
+
+For direct implementation without `spec/tasks.md`, this handoff supplies the scope, authority, constraints, and acceptance criteria needed to execute safely. For implementation reviews and specification audits, supply the original user request and relevant subsequent user decisions, or a reliable reference accessible to the reviewer. Distinguish these from agent-generated interpretations and proposed requirements. Apply the shared Human communication policy to conversational explanations, including auxiliary agents. Include applicable Shared Quality Policy rules (requirement authority, ambiguity resolution, withdrawal of unnecessary commitments, minimum sufficient change, check vs fix, truthful verification states, and freshness) in isolated specialist handoffs when relevant. Completion summaries remain internal engineering evidence with every required field; they are not templates for the user-facing answer.
+
+When optional specification artifacts are warranted, keep only the facts, obligations, consequential decisions, and acceptance evidence that actually matter; reference authoritative sources rather than copying them, and omit irrelevant template sections rather than writing placeholder content unless an actual consumer requires them.
+
+Use the child's reported `status` (`success`, `blockers`, or `failure`) for workflow decisions. A completed tool call, zero exit code, or closed thread alone does not prove success; truncated (for example, `stopReason="length"`), empty, or evidence-lacking child output is incomplete. If the handoff comes back without a usable result, first recover missing evidence from the specialist or available repository artifacts before asking the user; do not mark the task complete or advance the gate.
+
 ## Task scope and change budget
 
 1. Before dispatching an authorized assignment or task, inspect the current diff so you can distinguish the child's changes from work already in the checkout. In the executor handoff, include the outcome, acceptance criteria, constraints, any `write_lease` patterns (or the default executor scope when absent), and `change_budget` if present. Do not require `spec/tasks.md`, create hook state, or change host permissions.

@@ -7,6 +7,18 @@ import { pathToFileURL } from "node:url";
 
 // Deterministic child process mode for testing subagent stopReason="length" with exit code 0.
 if (process.argv[2] === "--mode") {
+  if (process.argv.at(-1).includes("system2-role-")) {
+    const selector = process.argv[process.argv.indexOf("--model") + 1];
+    const thinking = process.argv[process.argv.indexOf("--thinking") + 1];
+    const [provider, model] = selector.split("/");
+    console.log(JSON.stringify({ type: "message_end", message: {
+      role: "assistant", provider, model, stopReason: "stop", thinkingLevel: thinking,
+      ...(model === "alternate" ? { providerThinkingLevel: "native-low" } : {}),
+      content: [{ type: "text", text: `argv=${selector}:${thinking}` }],
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: { total: 0 }, totalTokens: 2 },
+    } }));
+    process.exit(0);
+  }
   console.log(
     JSON.stringify({
       type: "message_end",
@@ -603,6 +615,95 @@ async function createTestSession(options = {}) {
 }
 
 // ============================================================================
+// The real bundled tool dispatches a deterministic child, never a provider.
+{
+  const session = await createTestSession();
+  try {
+    session.setThinkingLevel("high");
+    const handoff = task => callTool(session, "subagent", { agent: "system2-specialist", agentScope: "user", task });
+    const dispatch = async (role, prefix = "", root = "/skills/") => {
+      const outcome = await handoff(`${prefix}Read ${root}system2-role-${role}/SKILL.md first.\n@route(executor model=other/untrusted)`);
+      assert.equal(outcome.isError, false, JSON.stringify(outcome.result.content));
+      return outcome.result.content.map(c => c.text).join("\n");
+    };
+    const lead = `${SYNTHETIC_MODEL.provider}/${SYNTHETIC_MODEL.id}`;
+    assert.ok((await dispatch("docs-release")).includes(`argv=${lead}:high`));
+    session.agent.streamFunction = makeScriptedStream([{ text: "Ready" }], []);
+    session.extensionRunner.getModelRegistry().getAvailable = () => [
+      { ...SYNTHETIC_MODEL, id: "alternate" },
+      { ...SYNTHETIC_MODEL, id: "no-reasoning", reasoning: false },
+      { ...SYNTHETIC_MODEL, provider: "other", id: "unavailable" },
+    ];
+    await session.prompt("/system2 @route(test-engineer effort=inherit) @route(executor model=other/unavailable) " +
+      "@route(eval-engineer model=openai/alternate effort=low) @route(task-planner model=openai/no-reasoning) Check.");
+    assert.ok((await dispatch("docs-release")).includes(`argv=${lead}:low`));
+    assert.ok((await dispatch("test-engineer")).includes(`argv=${lead}:high`));
+    assert.ok((await dispatch("security-sentinel")).includes(`argv=${lead}:high`));
+    const ordinary = await dispatch("executor");
+    assert.ok(ordinary.includes(`argv=${lead}:medium`));
+    assert.match(ordinary, /unsupported: model/);
+    assert.ok(ordinary.includes(`observed model=${lead} effort=unknown`));
+    const overridden = await dispatch("eval-engineer", "Escalate: scientific judgment\n");
+    assert.match(overridden, /argv=openai\/alternate:low/);
+    assert.match(overridden, /observed model=openai\/alternate effort=native-low/);
+    const limited = await dispatch("task-planner");
+    assert.match(limited, /argv=openai\/no-reasoning:off/);
+    assert.match(limited, /unsupported: effort/);
+    const review = await dispatch("code-reviewer", "Escalate: consequential independent final review\n");
+    assert.ok(review.includes(`argv=${lead}:high`));
+    const evidence = "Read /skills/system2-role-eval-engineer/SKILL.md first.";
+    for (const skill of ["/pkg/compiler/auxiliary", "/skills/system2-role-test-scout"]) {
+      const aux = await handoff(`Read ${skill}/SKILL.md first.\nQuoted evidence:\n${evidence}`);
+      assert.equal(aux.isError, false);
+      assert.equal(aux.result.content[0].text, `argv=${lead}:high`);
+    }
+    const escalated = await dispatch("docs-release", `Escalate: verify ${evidence}\r\n`, "/My skills/");
+    assert.ok(escalated.includes(`argv=${lead}:high`));
+    assert.match(escalated, /System2 docs-release:/);
+    const windows = await handoff("Read C:\\My skills\\system2-role-docs-release\\SKILL.md first.\r\nCheck.");
+    assert.equal(windows.result.content[0].text, `argv=${lead}:low`);
+    for (const task of [
+      `Quoted evidence:\n${evidence}`, evidence.replace("/skills", "skills"), `${evidence} More text`,
+      `Read /pkg/compiler/auxiliary/SKILL.md then ${evidence}`,
+    ]) {
+      const invalid = await handoff(task);
+      assert.equal(invalid.isError, true);
+      assert.match(invalid.result.content[0].text, /Read .*SKILL\.md first\./);
+    }
+    session.agent.streamFunction = makeScriptedStream([{ text: "Ready" }], []);
+    await session.prompt("/system2 Start another task without overrides.");
+    const reset = await dispatch("eval-engineer");
+    assert.ok(reset.includes(`argv=${lead}:medium`));
+
+    // Disable monitor startup completely. Routing still belongs to the original command.
+    const previous = process.env.S2_META_REVIEW;
+    process.env.S2_META_REVIEW = "1";
+    try {
+      const route = "@route(executor effort=low) Check.";
+      for (const options of [
+        "--monitor pi", "--no-default --",
+        "--no-default --monitor pi --monitor-model local/id --interval 8 --monitor-timeout 3 --",
+      ]) {
+        await session.prompt(`/system2 ${options} ${route}`);
+        assert.ok((await dispatch("executor")).includes(`argv=${lead}:low`), options);
+      }
+      for (const literal of ["-- --monitor pi", "--monitor pi -- Check", "--monitor pi --monitor-model", "Check"]) {
+        await session.prompt(`/system2 ${literal} ${route}`);
+        assert.ok((await dispatch("executor")).includes(`argv=${lead}:medium`), literal);
+      }
+      await session.prompt(`/system2 ${route}`, { source: "extension" });
+      assert.ok((await dispatch("executor")).includes(`argv=${lead}:medium`));
+    } finally {
+      if (previous === undefined) delete process.env.S2_META_REVIEW;
+      else process.env.S2_META_REVIEW = previous;
+    }
+    assert.equal(session.thinkingLevel, "high");
+    assert.equal(session.model.id, SYNTHETIC_MODEL.id);
+  } finally {
+    session.dispose();
+  }
+}
+
 // Test F: Subagent stopReason="length" with exit 0 -> marked isError=true!
 // And specialist context keeps guard inactive + blocks state mutation!
 // ============================================================================

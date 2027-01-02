@@ -75,6 +75,14 @@ def _load_descriptor() -> dict:
         return json.load(stream)
 
 
+_ROUTING = (
+    " On `invoke_subagent` use `Model: \"inherit\"` if offered, or verified native "
+    "inheritance. Use only an explicitly requested, advertised model option for "
+    "overrides. Model tiers are not effort. Unless this invocation exposes a separate "
+    "effort control, report effort unsupported; never change session settings."
+)
+
+
 def _map_tools(source_tools: Sequence[str]) -> List[str]:
     mapped: List[str] = []
     for tool in source_tools:
@@ -111,8 +119,9 @@ _REFERENCE_GROUPS = (
     (
         "post-execution.md",
         "Task scope, post-execution workflow, and regression loop",
-        "Read before dispatching `executor` or running post-execution verification.",
+        "Read the delegation contract before any handoff and the applicable verification rules before execution.",
         (
+            "## Delegation contract",
             "## Task scope and change budget",
             "## Post-Execution Workflow",
             "## Maintenance / Regression Loop",
@@ -245,7 +254,7 @@ def _build_orchestrator_files(
         lines.extend(render_orchestrator_guidance(
             ir,
             lambda name: f"`.system2/antigravity/agents/{name}.md`",
-            _WORKSPACE_DISPATCH,
+            _WORKSPACE_DISPATCH + _ROUTING,
             content,
             role_heading=(
                 "Available composed specialist definitions (listed in workflow "
@@ -262,7 +271,7 @@ def _build_orchestrator_files(
         guidance = render_orchestrator_guidance(
             ir,
             lambda name: f"`{name}`",
-            _DISPATCH,
+            _DISPATCH + _ROUTING,
             content,
             role_heading=(
                 "Available specialist subagents (listed in workflow order; "
