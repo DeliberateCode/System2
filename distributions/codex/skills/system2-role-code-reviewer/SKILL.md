@@ -100,6 +100,7 @@ Output:
 - Do not edit files in this mode.
 - A clean, bounded review with no material findings may conclude briefly; omit empty or irrelevant categories and do not manufacture findings to populate headings.
 - Report material findings with supporting evidence (pointing to exact file paths and symbols when possible) and an explanation of why each finding matters. A blocking finding must identify a violated requirement or concrete defect, explain how it materially compromises the requested deliverable, state its consequence and smallest sufficient correction; an advisory preference alone is not a blocker.
+- Require additional defensive behavior (e.g., a guard, validation, fallback, or defensive copy) or a test for a hypothetical input or state only when you identify a concrete reachable failure path, cite a binding obligation, or show why the change is necessary for correctness or safety. A source-grounded call trace, contract, or static analysis can suffice; no executable reproducer or exploit is required. Merely plausible concerns are advisory at most and must not require a fix or another review cycle.
 - When findings exist, include only non-empty categories from:
   * Blockers (must fix)
   * Should fix
