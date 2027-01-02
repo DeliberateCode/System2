@@ -223,6 +223,7 @@ def render_orchestrator_guidance(
         suffix = f": {responsibility}" if responsibility else ""
         lines.append(f"{index}. {skill_ref(role)}{suffix}")
     lines.extend([
+        "", *_template_section(ir, "Specialist routing").splitlines(),
         "", *_template_section(ir, "Delegation contract").splitlines(),
         "", "Use the child's reported `status` (`success`, `blockers`, or `failure`) "
         "for workflow decisions. A completed tool call, zero exit code, or closed "

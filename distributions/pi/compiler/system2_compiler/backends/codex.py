@@ -46,6 +46,15 @@ _DISPATCH = (
 )
 
 
+_ROUTING = (
+    " This skill explicitly requests the specialist routing below. On `spawn_agent` "
+    "set `fork_turns: \"none\"` and pass `reasoning_effort` and `model` as native "
+    "arguments where supported. Check the live schema and `list_agent_models` when "
+    "available. Pin the exact current model for inheritance if child defaults differ; "
+    "omit inherited fields only when they follow the lead. Do not set service tiers."
+)
+
+
 def _load_descriptor() -> dict:
     with open(_DESCRIPTOR_PATH, "r", encoding="utf-8") as stream:
         return json.load(stream)
@@ -104,7 +113,7 @@ def _build_orchestrator_skill(ir: System2Graph, workspace: bool, content=None) -
             "Read it and pass its full guidance and the task handoff in the spawn message; "
             "these project files are not registered Codex skills. Wait for the result "
             "and close the completed thread after collecting evidence. If delegation "
-            "is unavailable, report it and stop.", content,
+            "is unavailable, report it and stop." + _ROUTING, content,
         ))
     else:
         lines.extend(use_workspace_overlay(
@@ -112,7 +121,7 @@ def _build_orchestrator_skill(ir: System2Graph, workspace: bool, content=None) -
             "`$system2:system2-compose`",
         ))
         lines.extend(render_orchestrator_guidance(
-            ir, lambda name: f"`$system2:system2-role-{name}`", _DISPATCH, content
+            ir, lambda name: f"`$system2:system2-role-{name}`", _DISPATCH + _ROUTING, content
         ))
     lines.extend([
         "",

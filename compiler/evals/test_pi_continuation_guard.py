@@ -130,6 +130,13 @@ assert.equal(notices.length, 3);
             self.assertTrue(template_file.is_file(), f"Missing template file: {rel}")
             self.assertTrue(dist_file.is_file(), f"Missing dist file: {rel}")
             expected = template_file.read_text(encoding="utf-8")
+            if rel == "index.ts":
+                roles = json.loads((_REPO_ROOT / "evals/goldens/agent_inventory.json").read_text())["agents"]
+                defaults = {Path(name).stem: "medium" for name in roles}
+                defaults.update({"docs-release": "low", "repo-governor": "low", "security-sentinel": "high"})
+                marker = "{/*__SPECIALIST_EFFORTS__*/}"
+                self.assertEqual(expected.count(marker), 1)
+                expected = expected.replace(marker, json.dumps(defaults, sort_keys=True))
             if rel == "inquiry.ts":
                 agent = (_REPO_ROOT / "plugin" / "agents" / "deliberate-interviewer.md").read_text(encoding="utf-8")
                 contract = json.dumps(agent.split("\n---\n", 1)[1].strip(), ensure_ascii=False)

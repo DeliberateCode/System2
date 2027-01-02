@@ -38,12 +38,17 @@ _RUNTIME_BOUNDARY = (
 )
 _DISPATCH = (
     "Call `subagent` in single mode with `agent: \"system2-specialist\"`, "
-    "`agentScope: \"user\"`, and `task` containing the absolute role `SKILL.md` "
-    "path and the handoff below. Keep the project working directory. Instruct the "
-    "child to read that skill before acting and wait for its returned summary; "
-    "do not use chain mode across approval gates. If the tool or agent is "
-    "unavailable after automatic setup, ask the user to check it with `/system2-setup`; do not do the work in "
-    "the parent."
+    "`agentScope: \"user\"`. Start `task` with `Read <absolute path>/system2-role-<role>/SKILL.md first.` "
+    "on its own line, then the handoff below. Use the actual absolute role `SKILL.md` path "
+    "(the reader path for inherited auxiliaries), without quotes. For high beyond ordinary "
+    "effort, prepend one line: `Escalate: <reason>`. Keep the project working directory. "
+    "Wait for the child's returned summary; do not use chain mode across approval gates. "
+    "If the tool or agent is unavailable after automatic setup, ask the user to check it "
+    "with `/system2-setup`; do not do the work in the parent. The bundled tool routes only "
+    "by that leading skill line. It sets child `--model` and "
+    "`--thinking`; model overrides require an exact in-scope provider/id from the "
+    "user's activation. If a separately configured tool is active, report routing "
+    "unsupported unless its native controls are verified."
 )
 
 

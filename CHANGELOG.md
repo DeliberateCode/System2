@@ -7,6 +7,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.8.4] - 2027-01-02
+
+### Added
+
+- [Specialist routing](README.md#specialist-model-and-effort) in explicitly activated workflows. Specialists keep the lead model by default and request effort by role and assignment. Per-role user overrides take precedence. The lead's settings stay unchanged, and unsupported controls are reported rather than treated as applied.
+
 ## [1.8.3] - 2027-01-02
 
 ### Fixed

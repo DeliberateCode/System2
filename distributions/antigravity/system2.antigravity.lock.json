@@ -1,6 +1,6 @@
 {
   "backend": "antigravity",
-  "antigravity_plugin_version": "1.8.3",
+  "antigravity_plugin_version": "1.8.4",
   "enforcement": "host-managed",
   "subagent_isolation": "native-plugin-subagents",
   "delegation_mode": "native-subagents",
@@ -48,7 +48,7 @@
     "artifacts": [
       {
         "path": "skills/system2/SKILL.md",
-        "sha256": "852b07e1ac9477345ab7f13994dd065ad9afc5570730e1f8a84dd42611db878a"
+        "sha256": "ccba4ea8dd7d911064d143ae49fe970936a0afae0efd5c15b0b97907864204ef"
       },
       {
         "path": "skills/system2/references/human-communication.md",
@@ -60,15 +60,15 @@
       },
       {
         "path": "skills/system2/references/post-execution.md",
-        "sha256": "285924d779af98d0d0621d137887a6ecc717c745ce623574f269d25d606a8446"
+        "sha256": "adec695b55d046659896a38754f01f1fe574afe02b174db88cdbe659081e6884"
       },
       {
         "path": "plugin.json",
-        "sha256": "a99bf4ed687e98d6f895490cf5a9dea048aa089aea6301b3ef0d869721cae813"
+        "sha256": "645b24255cc0afe9204d4b11f7bbba8252329acd77435b450fbaeb5afd0ab9d3"
       },
       {
         "path": "README.md",
-        "sha256": "8ed794273872327de9b90e200f0e4ec674323c8e3cc42941cde64c543e0b8291"
+        "sha256": "05a1a64fae36843ba55b74ce1f53f8d6a80e2cb2528000788e4bc344021c50be"
       },
       {
         "path": "assets/logo.svg",

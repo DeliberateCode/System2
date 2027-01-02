@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -43,6 +44,23 @@ def build(staging_emission, dest, package_version=None, *, interviewer_contract)
         shutil.copytree(source, os.path.join(dest, resource))
 
     shutil.copytree(os.path.join(_TEMPLATES_DIR, "pi_subagents"), os.path.join(dest, "subagents"))
+    # Compile ordinary efforts only from the base workflow, never a project's prompt.
+    prompt = Path(dest, "prompts", "system2.md").read_text(encoding="utf-8")
+    defaults = {}
+    policy = prompt.partition("## Specialist routing\n")[2].partition("\n## ")[0]
+    for level, names in re.findall(r"^- (low|medium|high): (.+)$", policy, re.MULTILINE):
+        for name in names.split(", "):
+            if name in defaults:
+                raise ValueError(f"Duplicate specialist effort for {name}")
+            defaults[name] = level
+    roles = {p.name.removeprefix("system2-role-") for p in Path(dest, "skills").glob("system2-role-*")}
+    if not defaults or defaults.keys() != roles:
+        raise ValueError("Specialist effort defaults must cover every pipeline role")
+    adapter = Path(dest, "subagents", "index.ts")
+    adapter.write_text(adapter.read_text(encoding="utf-8").replace(
+        "{/*__SPECIALIST_EFFORTS__*/}", json.dumps(defaults, sort_keys=True)
+    ), encoding="utf-8")
+
     inquiry = Path(dest, "subagents", "inquiry.ts")
     source = inquiry.read_text(encoding="utf-8")
     placeholder = '"__INTERVIEWER_CONTRACT__"'

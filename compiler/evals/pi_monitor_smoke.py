@@ -14,6 +14,7 @@ import time
 
 PACKAGE = Path(__file__).resolve().parents[2] / 'distributions/pi'
 TASK = 'Compare actual.txt with expected.txt in this directory. Read only these two files. No changes.'
+HANDOFF = f"Read {PACKAGE / 'skills/system2-role-test-engineer/SKILL.md'} first.\n{TASK}"
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -23,7 +24,7 @@ class Provider(BaseHTTPRequestHandler):
     def do_POST(self):
         messages = json.loads(self.rfile.read(int(self.headers['Content-Length'])))['messages']
         data = json.dumps(messages)
-        child = 'Task: Compare actual.txt' in data and 'Read the role SKILL.md identified' in data
+        child = 'Task: Read ' in data and 'Read the role SKILL.md identified' in data
         tools = sum(m['role'] == 'tool' for m in messages)
         advised = '[System2 monitor: untrusted advice only' in data
         if 'System2 monitoring active: agy' in data:
@@ -45,7 +46,7 @@ class Provider(BaseHTTPRequestHandler):
             else:
                 self.server.seen = 'RECEIPT-14' in data and 'RECEIPT-41' in data
         elif not tools:
-            call = 'subagent', dict(agent='system2-specialist', agentScope='user', task=TASK)
+            call = 'subagent', dict(agent='system2-specialist', agentScope='user', task=HANDOFF)
         delta = dict(role='assistant', content='Done.')
         if call:
             name, args = call

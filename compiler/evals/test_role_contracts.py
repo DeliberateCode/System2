@@ -8,6 +8,7 @@ import unittest
 
 from evals import matrix, oracle
 from system2_compiler import ir
+from system2_compiler.backends import antigravity, codex, pi
 from system2_compiler.backends.codex import CodexBackend
 from system2_compiler.backends.pi import PiBackend
 
@@ -194,6 +195,33 @@ class CanonicalRoleContractTest(unittest.TestCase):
     def tearDownClass(cls):
         for project in cls.projects.values():
             shutil.rmtree(project, ignore_errors=True)
+
+    def test_specialist_routing_is_workflow_only_and_survives_composition(self):
+        source = _read(_BASE, "skills/run/SKILL.md")
+        self.assertIn("native `Agent` `subagent_type`", source)
+        self.assertIn("set `effort` on that call", source)
+        self.assertIn("## Specialist routing", source)
+        policy = source.split("## Specialist routing\n", 1)[1].split("\n## ", 1)[0].strip()
+        for rule in ("low: repo-governor, docs-release", "high: security-sentinel",
+                     "medium:", "consequential independent final review", "materially complex",
+                     "@route(", "unsupported", "observed"):
+            self.assertIn(rule, policy)
+        graph = ir.compose(_BASE, [_TEST_OVERLAY], self.projects["codex"]).graph
+        for workspace in (False, True):
+            for render, field in (
+                (codex._build_orchestrator_skill, "reasoning_effort"),
+                (pi._build_orchestrator_prompt, "--thinking"),
+                (antigravity._build_orchestrator_skill, "Model tiers are not effort"),
+            ):
+                with self.subTest(workspace=workspace, host=render.__module__):
+                    text = render(graph, workspace)
+                    self.assertEqual(text.count(policy), 1)
+                    self.assertIn(field, text)
+                    self.assertNotIn("subagent_type", text)
+        for role in self.graph.roles:
+            with self.subTest(role=role.name):
+                self.assertNotIn("@route(", role.contract_text)
+                self.assertNotIn("effort:", _read(_BASE, f"agents/{role.name}.md").split("---", 2)[1])
 
     def test_ir_carries_frontmatter_free_serializable_contracts(self):
         roles = {role.name: role for role in self.graph.roles}
